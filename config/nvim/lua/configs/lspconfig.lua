@@ -1,6 +1,6 @@
 require("nvchad.configs.lspconfig").defaults()
 
-local servers = { "html", "cssls" }
+local servers = { "html", "cssls", "tinymist" }
 vim.lsp.enable(servers)
 vim.lsp.enable({'lua_ls', 'pyright'})
 

@@ -19,7 +19,7 @@ sudo xbps-install -y \
   neomutt msmtp pass gettext isync goimapnotify pam-gnupg lynx notmuch \
   urlview abook w3m mesa-vulkan-intel vulkan-loader mesa-vulkan-lavapipe \
   ripgrep pinentry-qt wireless-regdb dpkg syncthing nextcloud-client jq \
-  botui
+  botui tree-sitter-cli typst tinymist
 
 # X11 batch
 sudo xbps-install -y \
