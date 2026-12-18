@@ -30,48 +30,16 @@ declare -A GIT_SOURCES=(
 # file in /etc/xbps.d -> repository URL
 declare -A XBPS_REPOS=(
   [jake-void-repo]="https://codeberg.org/JakeAtLinux/void-repo/raw/branch/main/x86_64"
-  # The address the redirect leads to, not repo.voiders.dev itself.
-  #
-  # repo.voiders.dev answers every request with a 302 to the git forge below,
-  # and xbps does not survive it: the connection stays open and nothing arrives.
-  # It has hung an image build for a quarter of an hour and a mirror build for
-  # seven minutes. The same file over the direct address comes back in a third
-  # of a second.
-  [10-voiders-community]="https://git.voiders.dev/voiders-community/repository/raw/branch/binpkgs"
   [omvoid]="https://raw.githubusercontent.com/gAlleb/omvoid-repo/repository-x86_64-glibc"
-)
-
-# Repositories that must not be synced while the install runs.
-#
-# git.voiders.dev is not reachable from every network -- that is part of what
-# mihomo is for -- and mihomo is installed later than this step and is not
-# running during the install at all. The sync does not fail quickly either: the
-# connection is accepted and then nothing arrives, which has hung a build for a
-# quarter of an hour and a mirror for seven minutes.
-#
-# The configuration is still written, so the installed machine updates from it
-# normally once the proxy is up. Nothing installed here comes from it: brave
-# comes from jake-void-repo, noctalia from omvoid's own.
-declare -A XBPS_REPOS_DEFERRED=(
-  [10-voiders-community]=1
 )
 
 # Which key directory belongs to which repository file.
 declare -A XBPS_REPO_KEYS=(
   [jake-void-repo]="jake"
-  [10-voiders-community]="noctalia"
   [omvoid]="omvoid"
 )
 
-# Their templates, kept for reference only.
-#
-# omvoid does not build these: the people who maintain them follow the releases,
-# and we take their packages as published. The templates sit in srcpkgs/ so it
-# is possible to see how a package is made without going to look for it, and
-# omvoid-pkg-build never touches them -- it builds only what it is told to.
-#
-#   brave-origin-bin  https://codeberg.org/JakeAtLinux/void-repo
-#   noctalia          https://git.voiders.dev/voiders-community/repository
+# Jake publishes brave-origin-bin. Its template in srcpkgs/ is for reference.
 
 # --- what used to be fetched here ---------------------------------------------
 #

@@ -49,16 +49,9 @@ sudo xbps-install -y \
 # installer could not find "wal" at the one moment it needed it.
 sudo xbps-install -y python3-pywal16
 
-# Brave and noctalia. Each used to be a step of its own -- development/brave-repo.sh
-# and development/noctalia.sh -- holding one install line and a note saying the
-# repository was configured elsewhere. Two extra xbps transactions for two
-# packages, in a step that already installs from those repositories.
-#
-# No -S: on an install from the image these are already in place from the
-# medium's mirror, and syncing would reach for a network that may not be there.
-# Their repositories and keys come from development/omvoid-repo.sh, which runs
-# first in this block.
-sudo xbps-install -y brave-origin-bin noctalia
+# omvoid-repo.sh already synced Jake's repository on network installs.
+# The ISO supplies Brave from its local mirror.
+sudo xbps-install -y brave-origin-bin
 
 xdg-user-dirs-update 
 

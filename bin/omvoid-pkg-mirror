@@ -68,9 +68,7 @@ mapfile -t packages < <("$OMVOID_PATH/bin/omvoid-iso-packages")
 #
 # xbps has no timeout of its own: a repository that accepts the connection and
 # then says nothing stops the whole thing, with no message and no way to tell it
-# apart from a slow download. That is not hypothetical -- git.voiders.dev is
-# blocked from some networks at the TLS handshake, and it hung this for seven
-# minutes before anyone knew why.
+# apart from a slow download.
 #
 # So each one is asked first, with a deadline. A repository that is unreachable
 # from here is skipped and said out loud: the packages it holds must then come

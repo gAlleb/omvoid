@@ -44,15 +44,12 @@ genuinely absent.
 4. creates the user;
 5. runs `install.sh` inside the new system, as that user, with
    `OMVOID_IN_CHROOT=1` set;
-6. writes the repository configuration and their keys, so the installed
-   machine gets updates from the people who maintain those packages.
+6. removes the temporary mirror configuration before unmounting the medium.
 
-Step 6 is last for a reason. `install.sh` calls `xbps-install -S` in several
-places, which syncs every configured repository; with the third-party ones
-already written that means reaching over a network the machine may not have,
-and `repo.voiders.dev` does not refuse — it redirects and goes quiet, which has
-hung a build for a quarter of an hour. Until then the only repository the new
-system has is the mirror, which syncs instantly and offline.
+During step 5, `development/omvoid-repo.sh` installs the keys and configuration
+for Jake's repository and OMVOID. It skips the network sync in the chroot so
+the installation can run offline. The installed system uses those repositories
+for updates.
 
 ## Writing install steps that survive a chroot
 
@@ -82,10 +79,9 @@ list for the image is read out of the `xbps-install` lines in `install/` by
 `omvoid-iso-packages`, so adding a package to an install step is all that is
 needed — there is no second list to keep in step.
 
-Two templates in `srcpkgs/` are references only, never built here:
-`brave-origin-bin` and `noctalia` come from their own maintainers, who follow
-their releases. `omvoid-pkg-build` requires names, so it never builds them by
-accident.
+Jake's repository supplies `brave-origin-bin`. Noctalia is temporarily
+excluded from the installation until a build compatible with the current
+Void libraries is available. Its template remains in `srcpkgs/`.
 
 ## Traps already fallen into
 
