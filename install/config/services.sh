@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Install packages
-sudo xbps-install -y chrony dbus elogind polkit rtkit NetworkManager dbus-elogind cronie turnstile libspa-bluetooth bluez
+sudo xbps-install -y chrony dbus elogind polkit rtkit NetworkManager cronie turnstile libspa-bluetooth bluez
 # bluez-deprecated bluez-hid2hci are in bluez
 
 # Enabled through omvoid-service-enable, not by linking into /var/service.
