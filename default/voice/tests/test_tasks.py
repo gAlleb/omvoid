@@ -107,7 +107,7 @@ class VoiceTasks(unittest.TestCase):
     def test_no_execution_of_partial_or_negated_plans(self):
         for text in ("Open the browser and don't open files", "Open terminal and delete a folder",
                      "Open files and dictate Hello", "Don't open browser and open terminal"):
-            self.assertEqual(session.route(text, self.cfg)["route"], "answer")
+            self.assertEqual(session.route(text, self.cfg)["route"], "unknown")
         self.answer.assert_not_called()
         self.execute.assert_not_called()
 

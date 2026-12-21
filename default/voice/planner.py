@@ -71,19 +71,31 @@ _JOIN = {
 
 def local_steps(text, language, *, multiple=False):
     # Require every clause to match. Never run a partial command.
+    if not text.isprintable():
+        return []
     parts = re.split(r"(?:[,;.!?]\s+|\s+)(?:(?:" + _JOIN[language] + r")\s+)|[,;.!?]\s+",
                      text.strip(), flags=re.I)
-    if len(parts) > 5 or (multiple and len(parts) < 2):
+    if len(parts) > 5:
         return []
     result = []
-    for part in parts:
-        step = actions.parse(part, language)
+    while parts:
+        part = parts.pop(0)
+        # The caller already tried the complete phrase. A recognizer may omit
+        # commas: split only after a complete built-in action, never an app name.
+        step = None if multiple and not parts and not result else actions.parse(part, language)
+        if not step and len(result) + len(parts) < 4:
+            words = part.split()
+            for end in range(min(12, len(words) - 1), 0, -1):
+                step = actions.parse(" ".join(words[:end]), language, fixed_only=True)
+                if step:
+                    parts.insert(0, " ".join(words[end:]))
+                    break
         if not step or step["action"] not in _ALLOWED | {"app", "window"}:
             return []
         if step["action"] == "window" and step["value"] is None:
             return []
         result.append(step)
-    return result
+    return result if not multiple or len(result) > 1 else []
 
 
 def run(cfg, text, confirm, request) -> bool:

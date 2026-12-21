@@ -3,6 +3,13 @@
   "dictate": ["dictado", "dicta", "copia al portapapeles", "copia en el portapapeles"],
   "please": ["por favor"],
   "requests": ["puedes", "podrías", "podrias", "me puedes", "me podrías"],
+  "questions": [
+    "qué", "que", "quién", "quiénes", "cómo", "como", "cuándo", "dónde", "cuál", "cuáles",
+    "por qué", "para qué", "cuánto", "cuánta", "cuántos", "cuántas", "es", "son", "hay", "puedo",
+    "explica", "explícame", "explicar", "cuéntame", "dime", "compara", "describe", "analiza",
+    "traduce", "traducir", "calcula", "escribe", "escribir", "resume", "recomienda", "ayúdame",
+    "busca", "resuelve", "pregunta"
+  ],
   "navigate": [
     "ve al", "ir al", "vuelve al", "cambia al", "cámbiame al", "cambiar al", "pasa al", "pasar al",
     "llévame al", "llevame al", "muévete al", "cambia a", "cambia a la", "ve a la", "ve a", "al"

@@ -15,7 +15,7 @@ import actions
 import brains
 import planner
 import status_answers
-from settings import RUNTIME, provider, tr
+from settings import RUNTIME, provider, source_name, tr
 from speech import Speech
 
 HERE = Path(__file__).resolve().parent
@@ -41,6 +41,9 @@ def route(text, cfg, *, screen=False, dictate=False):
         steps = planner.local_steps(text, language, multiple=True)
         if steps:
             return {"route": "plan", "steps": steps}
+        # Silence, clipped commands and unknown apps are not evidence of a question.
+        if cfg["mode"] == "hybrid" and not actions.is_question(text, language):
+            return {"route": "unknown"}
     brain = provider(cfg)
     if brain != "off":
         return {"route": "answer", "provider": brain}
@@ -103,7 +106,7 @@ class Display:
                 self.hud.stdin.write(json.dumps(event) + "\n")
                 self.hud.stdin.flush()
 
-    def show(self, state, label, text=""):
+    def show(self, state, label, text="", *, source=""):
         title = tr(self.cfg, label)
         # Only non-sensitive state reaches Waybar. Text stays in the overlay.
         status = dict(pid=os.getpid(), state=state, title=title, brain=provider(self.cfg))
@@ -111,8 +114,8 @@ class Display:
         tmp.write_text(json.dumps(status))
         tmp.replace(STATE)
         if (self.hud is None or self.hud.poll() is not None) and sys.stderr.isatty():
-            print(title, text, file=sys.stderr, flush=True)
-        self.send(state=state, title=title, text=text)
+            print(title, source, text, file=sys.stderr, flush=True)
+        self.send(state=state, title=title, text=text, source=source)
 
     def close(self):
         if self.hud:
@@ -184,7 +187,13 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
     speech = Speech(cfg)
     speech.load()
     history, job = [], None
-    pending = ""
+    local = tr(cfg, "local")
+    pending = tr(cfg, task) if task else ""
+    source = ""
+
+    def listening():
+        display.show("listening", "dictating" if dictate else "listening", pending, source=source)
+
     try:
         while True:
             if job and (once or job.ready()):
@@ -193,14 +202,16 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     if not image:
                         history.extend([dict(role="user", content=job.text), dict(role="assistant", content=answer)])
                         history = history[-8:]
-                    display.show("speaking", "done", answer)
+                    source = source_name(cfg)
+                    display.show("speaking", "done", answer, source=source)
                     if cfg["speak"]:
                         speech.say(answer)
                     elif once:
                         time.sleep(min(45, max(3, len(answer) / 16)))
                     pending = answer
                 except RuntimeError as error:
-                    display.show("error", "error", str(error))
+                    pending, source = str(error), source_name(cfg)
+                    display.show("error", "error", pending, source=source)
                     time.sleep(3)
                 finally:
                     job.close()
@@ -208,16 +219,20 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 if once:
                     break
 
-            display.show("listening", "dictating" if dictate else "listening", tr(cfg, task) if task else pending)
-            audio = speech.listen(lambda v: display.send(level=v), job.ready if job else None)
+            audio = speech.listen(lambda v: display.send(level=v), job.ready if job else None,
+                                  on_ready=listening)
             if audio is None:
                 if job and job.ready():
                     continue
                 break
             display.show("processing", "processing")
+            pending = source = ""
             text = speech.transcribe(audio)
             if not text:
+                display.show("error", "unknown", source=local)
+                pending, source = tr(cfg, "unknown"), local
                 if once or task:
+                    time.sleep(1.5)
                     break
                 continue
             if task:
@@ -235,25 +250,27 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             if decision["route"] == "stop" or locked():
                 break
             if decision["route"] == "answer":
+                source = source_name(cfg)
                 if job:
                     pending = tr(cfg, "busy")
                     continue
-                display.show("processing", "thinking", text)
+                display.show("processing", "thinking", text, source=source)
                 job = Answer(cfg, text, history, image)
-                pending = tr(cfg, "thinking") + " · " + provider(cfg)
+                pending = tr(cfg, "thinking") + " · " + text
                 continue
+            source = local
             if decision["route"] == "plan":
                 import tasks
                 try:
                     done = tasks.run(cfg, display, "plan", text, steps=decision["steps"])
                     pending = done or tr(cfg, "cancelled")
-                    display.show("speaking", "done" if done else "cancelled")
+                    display.show("speaking", "done" if done else "cancelled", source=local)
                 except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                     pending = str(error)
-                    display.show("error", "error", pending)
+                    display.show("error", "error", pending, source=local)
             elif decision["route"] == "info":
                 pending = decision["text"]
-                display.show("speaking", "done", pending)
+                display.show("speaking", "done", pending, source=local)
                 if cfg["speak"]:
                     speech.say(pending)
                 elif once:
@@ -262,17 +279,18 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 try:
                     actions.execute(decision)
                     result = "copied" if decision["action"] == "dictate" else "done"
-                    display.show("speaking", result, text)
+                    display.show("speaking", result, text, source=local)
                     pending = text
                 except (subprocess.SubprocessError, OSError, RuntimeError) as e:
                     pending = str(e)
-                    display.show("error", "error", pending)
+                    display.show("error", "error", pending, source=local)
             else:
                 pending = tr(cfg, "unknown") + " · " + text
-                display.show("error", "unknown", text)
-            time.sleep(1.2 if once else 0.25)
+                display.show("error", "unknown", text, source=local)
             if once:
+                time.sleep(2.5 if decision["route"] == "unknown" else 1.2)
                 break
+            time.sleep(0.25)
     finally:
         if job:
             job.close()

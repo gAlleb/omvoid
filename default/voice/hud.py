@@ -92,7 +92,7 @@ class HUD(Gtk.Window):
         self.hiding, self.closing = True, False
         self.opacity = self.power = self.level = 0
         self.heading, self.body = Fade(), Fade()
-        self.text = None
+        self.text = self.source = None
         GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self.read)
 
     def read(self, fd, condition):
@@ -127,8 +127,13 @@ class HUD(Gtk.Window):
         # Keep Pango's original line breaks, including long words and multibyte text.
         self.index = index
         count = (self.lines.get_line_count() + 1) // 2
-        number = self.layout(f"{index + 1} / {count}", "Medium 12px") if count > 1 else None
-        self.body.target = self.lines, index, number, bool(self.text)
+        number = f"{index + 1} / {count}" if count > 1 else ""
+        label = "   ·   ".join(filter(None, (self.source, number)))
+        detail = self.layout(label, "Medium 12px", 150) if label else None
+        if detail:
+            # Keep the page number visible even with a long provider name.
+            detail.set_ellipsize(Pango.EllipsizeMode.START)
+        self.body.target = self.lines, index, detail, bool(self.text)
         if index + 1 < count:
             self.deadline = time.monotonic() + 4
         else:
@@ -147,21 +152,28 @@ class HUD(Gtk.Window):
             self.bg, self.fg, self.accent = palette()
         if isinstance(event.get("level"), (int, float)):
             self.level = min(1, max(0, event["level"]))
-        if not self.hiding and (changed or "title" in event or "text" in event):
+        if self.hiding:
+            self.source = None
+        elif any(key in event for key in ("state", "title", "text", "source")):
+            source = event.get("source")
+            source = " ".join(source.split()) if isinstance(source, str) else ""
+            source_changed = source != self.source
+            self.source = source
             if changed or "title" in event:
                 title = event.get("title") or TITLES.get(state, "OMVOID Voice")
                 if not self.heading.target or self.heading.target.get_text() != title:
-                    self.heading.target = self.layout(title, "Semi-Bold 16px", RIGHT - LEFT - 54)
+                    self.heading.target = self.layout(title, "Semi-Bold 16px")
                     self.heading.target.set_ellipsize(Pango.EllipsizeMode.END)
-            if changed or "text" in event:
-                text = " ".join((event.get("text") or "").split())
-                if text != self.text:
-                    self.text = text
-                    self.lines = self.layout(text or "OMVOID Voice", "14px", RIGHT - LEFT)
-                    self.page(0)
-                elif changed and (self.index + 1) * 2 >= self.lines.get_line_count():
-                    # An answer can continue across the transition back to listening.
-                    self.expire_last_page()
+            text = " ".join((event.get("text") or "").split()) if changed or "text" in event else self.text
+            if text != self.text:
+                self.text = text
+                self.lines = self.layout(text or "OMVOID Voice", "14px", RIGHT - LEFT)
+                self.page(0)
+            elif source_changed:
+                self.page(self.index)
+            elif changed and (self.index + 1) * 2 >= self.lines.get_line_count():
+                # An answer can continue across the transition back to listening.
+                self.expire_last_page()
             self.show()
         if not self.timer and self.get_visible():
             self.last = time.monotonic()
@@ -209,17 +221,23 @@ class HUD(Gtk.Window):
         cr.set_line_width(1.25)
         cr.set_source_rgba(*self.accent, 0.38)
         cr.stroke()
+        detail = self.body.current[2] if self.body.current else None
+        detail_width = detail.get_pixel_size()[0] if detail else 0
         if self.heading.current:
+            # Measure the visible page, since heading and body fade independently.
+            available = (RIGHT - LEFT - detail_width - 12) * Pango.SCALE
+            if self.heading.current.get_width() != available:
+                self.heading.current.set_width(available)
             cr.set_source_rgba(*self.fg, smooth(self.heading.alpha))
             cr.move_to(LEFT, 17)
             PangoCairo.show_layout(cr, self.heading.current)
         if self.body.current:
-            lines, page, number, has_text = self.body.current
+            lines, page, detail, has_text = self.body.current
             alpha = smooth(self.body.alpha)
-            if number:
+            if detail:
                 cr.set_source_rgba(*self.accent, alpha)
-                cr.move_to(RIGHT - number.get_pixel_size()[0], 20)
-                PangoCairo.show_layout(cr, number)
+                cr.move_to(RIGHT - detail_width, 20)
+                PangoCairo.show_layout(cr, detail)
             cr.set_source_rgba(*(self.fg if has_text else self.accent), 0.85 * alpha)
             first = page * 2
             baseline = 56 if lines.get_line_count() == 1 else 51

@@ -3,6 +3,12 @@
   "dictate": ["diktat", "diktiere", "in die zwischenablage", "kopiere in die zwischenablage"],
   "please": ["bitte"],
   "requests": ["kannst du", "könntest du", "würdest du"],
+  "questions": [
+    "wie", "wer", "was", "welcher", "welches", "welche", "wo", "woher", "wohin", "wieso", "wann",
+    "warum", "wozu", "ist", "sind", "gibt es", "kann ich", "kann man", "soll ich", "erkläre", "erklären",
+    "erklär", "erzähl", "erzähle", "vergleiche", "beschreibe", "analysiere", "übersetze", "berechne",
+    "schreibe", "schreib", "empfiehl", "hilf mir", "finde", "sag mir", "fasse", "frag die ki", "frage"
+  ],
   "navigate": [
     "wechsle zu", "wechsle zum", "wechsle zur", "wechsel zu", "wechsel zum", "wechsel zur",
     "wechsle auf", "wechsle auf die", "wechsle auf den", "geh zu", "geh zum", "geh zur",

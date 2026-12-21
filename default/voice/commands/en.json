@@ -3,10 +3,18 @@
   "dictate": ["dictate", "dictation", "copy to clipboard", "copy to the clipboard"],
   "please": ["please"],
   "requests": ["can you", "could you", "would you", "will you", "would you mind"],
+  "questions": [
+    "what", "what's", "where", "where's", "why", "when", "who", "who's", "whose", "how", "how's",
+    "is", "are", "was", "were", "does", "do i", "do you", "do we", "do they", "did", "can i",
+    "can we", "should", "would it", "will it", "which", "question",
+    "tell me", "explain", "describe", "compare", "analyze", "analyse", "summarize", "summarise",
+    "translate", "calculate", "write", "draft", "suggest", "recommend", "find", "help", "give me",
+    "list", "research", "check", "solve", "generate", "plan", "ask ai", "ask the ai"
+  ],
   "navigate": [
     "switch to", "switch to the", "switch me to", "switch me to the", "go to", "go to the",
     "take me to", "take me to the", "move to", "move to the", "jump to", "jump to the",
-    "change to", "change to the", "twitch to", "twitch to the"
+    "change to", "change to the", "switch", "to the", "to"
   ],
   "numbers": [
     ["one", "first", "1st"], ["two", "second", "2nd"], ["three", "third", "3rd"],

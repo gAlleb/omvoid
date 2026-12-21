@@ -55,6 +55,36 @@ def _request(text, rules):
     return key
 
 
+def is_question(text: str, language: str) -> bool:
+    """Allow recognizable questions and reasoning requests, never a miss by default."""
+    rules = _rules(language)[3]
+    key = _request(text.replace("’", "'"), rules)
+    # A navigation request can start with a question verb, e.g. "переведи меня на".
+    if language == "ru":
+        key = key.removeprefix("а ")
+    if any(key == p or key.startswith(p + " ") for p in rules["navigate"]):
+        return False
+    # "Switch to Brave" can lose its first consonant. Never treat it as a question.
+    if language == "en" and key.startswith("which to "):
+        return False
+    return any(key.startswith(p + " ") or key.startswith(p + ": ") for p in rules["questions"])
+
+
+def _command_words(key, language):
+    # Only repair known transcription errors. Keep numbers, negations and
+    # unknown words intact. The whole command must still match.
+    if language == "ru":
+        key = re.sub(r"^(?:пей?ди ?на|пе иди на) ", "перейди на ", key)
+        key = re.sub(r"^(?:пиключись|переключайсь) на ", "переключись на ", key)
+        key = re.sub(r"\bрабочий (?:сто|в стол)$", "рабочий стол", key)
+        key = re.sub(r"\b([1-9])[- ]?(?:ый|ой|ий|й)\b", r"\1", key)
+    elif language == "en":
+        key = re.sub(r"^[tpf]witch ", "switch ", key)
+        key = re.sub(r"\bdesk (?:top|thelp)\b", "desktop", key)
+        key = re.sub(r"\bwork[ -]spaces?\b|\bworkspaces\b", "workspace", key)
+    return key
+
+
 @lru_cache(maxsize=4)
 def _rules(language: str):
     if language not in ("en", "ru", "de", "es"):
@@ -89,7 +119,7 @@ def _rules(language: str):
     return phrases, dictate, {_normalize(p) for p in data["stop"]}, data
 
 
-def parse(text: str, language: str) -> dict | None:
+def parse(text: str, language: str, *, fixed_only=False) -> dict | None:
     phrases, dictate, _, rules = _rules(language)
     text = text.strip()
     if any(ord(c) < 32 for c in text):
@@ -101,20 +131,22 @@ def parse(text: str, language: str) -> dict | None:
             return {"action": "dictate", "value": payload}
         return None
     key = _request(text, rules)
-    command = phrases.get(key)
+    destination = _command_words(key, language)
+    command = phrases.get(destination)
     if not command:
         # Strip a single navigation verb only from a complete destination.
-        # Parakeet can hear "switch to" as "twitch to" in short phrases.
         for prefix in rules["navigate"]:
-            if key.startswith(prefix + " "):
-                target = phrases.get(key[len(prefix) + 1:])
+            if destination.startswith(prefix + " "):
+                target = phrases.get(destination[len(prefix) + 1:])
                 if target and (target[0] == "workspace" or target in (("focus", "next"), ("focus", "previous"))):
                     command = target
                     break
     if not command:
+        if fixed_only:
+            return None
         import desktop
         import windows
-        return desktop.match(key, language) or windows.match(key, language)
+        return desktop.match(key, language) or windows.match(destination, language)
     name, value = command
     return {"action": name} if value is None else {"action": name, "value": value}
 

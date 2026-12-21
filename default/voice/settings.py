@@ -78,12 +78,20 @@ def provider(cfg):
     return cfg["brain"]
 
 
+def source_name(cfg):
+    brain = provider(cfg)
+    if brain in INTERNAL or brain == "off":
+        return tr(cfg, "local")
+    return {"openai": "OpenAI", "openrouter": "OpenRouter", "custom": "HTTPS"}.get(brain, brain.title())
+
+
 def tr(cfg, key, reply=False):
     code = cfg["reply_language" if reply else "language"]
     return STRINGS[key][LANGUAGES.index(code)]
 
 
 STRINGS = {
+    "local": ("Local", "Локально", "Lokal", "Local"),
     "listening": ("Listening", "Слушаю", "Höre zu", "Escuchando"),
     "dictating": ("Dictate to clipboard", "Диктуй в буфер обмена", "In die Zwischenablage diktieren",
                   "Dictar al portapapeles"),
@@ -99,7 +107,7 @@ STRINGS = {
     "done": ("Done", "Готово", "Erledigt", "Listo"),
     "stopped": ("Microphone off", "Микрофон выключен", "Mikrofon aus", "Micrófono apagado"),
     "copied": ("Copied to clipboard", "Текст в буфере обмена", "Text kopiert", "Texto copiado"),
-    "unknown": ("No matching command", "Команда не распознана", "Unbekannter Befehl", "Comando no reconocido"),
+    "unknown": ("Please repeat the command", "Повтори команду", "Bitte Befehl wiederholen", "Repite el comando"),
     "cancel": ("Cancel", "Отмена", "Abbrechen", "Cancelar"),
     "download": ("Download", "Скачать", "Herunterladen", "Descargar"),
     "offline_ai": ("Optional offline answers", "Ответы без интернета по желанию",

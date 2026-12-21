@@ -6,11 +6,13 @@ import re
 import subprocess
 
 from actions import _normalize
+from desktop import SPOKEN_NAMES
 
 
 _PREFIXES = {
     "en": ("switch to", "focus on", "focus", "return to", "go back to"),
-    "ru": ("переключись на", "переключись в", "вернись в", "вернись к", "фокус на"),
+    "ru": ("переключись на", "переключись в", "переключи на", "переключи меня на", "перейди в",
+           "вернись в", "вернись к", "фокус на"),
     "de": ("wechsle zu", "wechsel zu", "fokussiere", "zurück zu", "geh zurück zu"),
     "es": ("cambia a", "vuelve a", "regresa a", "enfoca en", "enfoca"),
 }
@@ -26,8 +28,7 @@ _PRODUCTS = {
 }
 _ALIASES = {
     "brave browser": "brave", "brave origin": "brave", "telegram desktop": "telegram",
-    "брейв": "brave", "брэйв": "brave", "телеграм": "telegram", "телеграмм": "telegram",
-    "обсидиан": "obsidian", "наутилус": "nautilus", "калькулятор": "calculator",
+    **SPOKEN_NAMES,
 }
 _APP_ID = re.compile(r"[\w][\w.+-]{0,127}")
 _RESERVED = set("""

@@ -5,7 +5,7 @@ import brains
 import planner
 import project
 import review
-from settings import provider, tr
+from settings import provider, source_name, tr
 
 _SELECT = ("Select up to six paths relevant to the request. Output only a JSON array "
            "of exact strings from the supplied list. Return [] if none apply.")
@@ -48,7 +48,7 @@ def run(cfg, display, task, text, *, steps=None):
     def request(instructions, payload):
         if session.locked():
             raise RuntimeError("The session is locked")
-        display.show("processing", "thinking", text)
+        display.show("processing", "thinking", text, source=source_name(cfg))
         return brains.ask(json.dumps(payload, ensure_ascii=False), {**cfg, "language": language},
                           [], task=instructions)
 

@@ -18,6 +18,14 @@ _PRODUCTS = {
     "files": ("nautilus",),
     "terminal": ("alacritty",),
 }
+# Share spoken product names with Mango's exact window lookup.
+SPOKEN_NAMES = {
+    "брейв": "brave", "брэйв": "brave", "брев": "brave", "бревь": "brave", "брей": "brave",
+    "брейф": "brave", "бреев": "brave",
+    "браузер брейв": "brave", "браузер brave": "brave", "браузер брев": "brave",
+    "телеграм": "telegram", "телеграмм": "telegram", "обсидиан": "obsidian", "наутилус": "nautilus",
+    "калькулятор": "calculator",
+}
 _BLOCKED = re.compile(r"(?<![\w-])(?:sudo|sudoedit|su|doas|pkexec|gksu|gksudo|kdesu|run0|runuser|"
                       r"sh|bash|dash|zsh|fish|systemctl|loginctl|shutdown|reboot|poweroff|halt|xdg-open|gio)(?![\w-])")
 
@@ -96,6 +104,7 @@ def _names(key, label, aliases):
     for product, variants in _PRODUCTS.items():
         if short in variants:
             names.add(product)
+    names.update(alias for alias, product in SPOKEN_NAMES.items() if product in names)
     for product, words in aliases.items():
         if product in names:
             names.update(_normalize(word) for word in words)

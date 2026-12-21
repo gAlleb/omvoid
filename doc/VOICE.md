@@ -14,7 +14,9 @@ Start listening separately after setup.
 | Screen, projects and apps → Ask about the screen | Confirm the provider, select a region and speak one question |
 
 The panel stays the same size. Long answers turn over two lines at a time.
-Wait for the listening indicator before speaking. Pause briefly after a
+Wait for **Listening** before speaking. Voice shows it after the first audio
+frame arrives from PipeWire. The top right shows who handled the last phrase,
+such as **Local** or **Codex**. Pause briefly after a
 phrase. Say “stop listening” or press Super+V to finish. The default idle
 timeout is 45 seconds. Recording pauses during spoken replies. A new question
 while the previous one is pending needs to be repeated after the reply.
@@ -89,8 +91,17 @@ are atomic per file. A later failure can leave earlier steps completed.
 | Mode | Behavior |
 | --- | --- |
 | Local (default) | Match commands and system questions on the device. Other phrases can use the optional built-in model or a selected loopback service. External providers stay disabled. |
-| Hybrid | Handle known commands and system questions locally, then send unmatched phrases as text to the selected provider. |
+| Hybrid | Run commands and answer system questions locally. Send recognized questions and reasoning requests as text to the selected provider. Ask for a repeat when unsure. |
 | Chat only (`cloud`) | Send every phrase except the stop command to the selected external provider. Desktop actions are disabled. |
+
+Hybrid checks how a phrase begins in the selected input language. For example,
+“Open Brave” stays on the device, while “How do I open Brave?” asks the model.
+An unknown app, an incomplete command or a question mark alone does not
+trigger a request. If recognition fails, read the transcript on the panel
+and repeat the command when **Listening** returns. For a free-form question,
+say “Question”, “Вопрос”, “Frage” or “Pregunta” followed by the request in
+one phrase. A mistaken transcription can still change the meaning. Choose
+**Private** to disable external answers or **Chat only** for open conversation.
 
 The default provider is off. The menu asks for consent before enabling an
 external provider. Selecting a provider on the command line resets the mode
