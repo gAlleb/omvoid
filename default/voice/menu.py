@@ -3,6 +3,7 @@
 from html import escape
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from urllib.parse import urlsplit
 
@@ -34,6 +35,10 @@ LABELS = {
     "once": ("Listen once", "Принять одну фразу", "Einmal zuhören", "Escuchar una vez"),
     "screen": ("Ask about the screen…", "Задать вопрос об экране…",
                "Frage zum Bildschirm…", "Preguntar sobre la pantalla…"),
+    "freefall": ("Control the screen with Freefall", "Управление экраном через Freefall",
+                 "Bildschirm mit Freefall steuern", "Controlar la pantalla con Freefall"),
+    "install_freefall": ("Install Freefall…", "Установить Freefall…",
+                         "Freefall installieren…", "Instalar Freefall…"),
     "examples": ("Example commands", "Примеры команд", "Beispielbefehle", "Ejemplos de comandos"),
     "setup": ("Download models…", "Скачать модели…", "Modelle herunterladen…", "Descargar modelos…"),
     "doctor": ("Diagnostics", "Диагностика", "Diagnose", "Diagnóstico"),
@@ -92,7 +97,7 @@ def dialog(t, title, options=None, message=""):
         style = 'entry { placeholder: "' + t["search"] + '"; }'
         # Show the voice controls below the tenth row even on a 720p display.
         if len(options) > 10:
-            style += ' listview { lines: 13; } element { padding: 4px 10px; }'
+            style += ' listview { lines: 14; } element { padding: 3px 10px; }'
         args += ["-no-custom", "-format", "i", "-theme-str", style]
     result = subprocess.run(args, input="\n".join(options.values()) if options else "",
                             stdout=subprocess.PIPE, text=True)
@@ -158,6 +163,15 @@ def profile_names(cfg):
             "parakeet": f"Parakeet v3 · {LABELS['detect'][i]}", "tiny": f"Whisper Tiny · {lang.upper()}"}
 
 
+def freefall_command():
+    # Older OMVOID installs have the tray helper but no symlink on PATH.
+    folder = Path.home() / ".local/share/freefall-skydive"
+    if all(shutil.which(str(folder / name)) for name in ("mango-tray", "freefall")):
+        return [folder / "mango-tray"]
+    binary = shutil.which("freefall")
+    return [binary, "--mode", "linux", "--bar"] if binary else None
+
+
 def menu(cfg, save, run):
     while True:
         language = cfg["language"]
@@ -173,6 +187,8 @@ def menu(cfg, save, run):
                   "speak": t["on" if cfg["speak"] else "off"]}
         rows = {k: t[k] for k in ("toggle", "once")}
         rows["tasks"] = tr(cfg, "tasks")
+        freefall = freefall_command()
+        rows["freefall"] = t["freefall" if freefall else "install_freefall"]
         rows.update({k: t[k] for k in ("examples", "setup")})
         rows.update({k: f"{t[k]}   ·   {value}" for k, value in values.items()})
         rows["doctor"] = t["doctor"]
@@ -193,9 +209,14 @@ def menu(cfg, save, run):
                 return
             cfg = configured
             continue
-        if key == "doctor":
-            subprocess.run([ROOT / "bin/omvoid-launch-tui", ROOT / "bin/omvoid-menu", "--run",
-                            ROOT / "bin/omvoid-voice", "doctor"], env=dict(os.environ, TERMINAL="alacritty"))
+        if key == "freefall" and freefall:
+            subprocess.Popen(freefall, stdin=subprocess.DEVNULL, start_new_session=True)
+            return
+        if key in ("doctor", "freefall"):
+            command = ([ROOT / "bin/omvoid-voice", "doctor"] if key == "doctor"
+                       else [ROOT / "bin/omvoid-install-freefall"])
+            subprocess.run([ROOT / "bin/omvoid-launch-tui", ROOT / "bin/omvoid-menu", "--run", *command],
+                           env=dict(os.environ, TERMINAL="alacritty"), check=True)
             return
         if key == "examples":
             dialog(t, t[key], dict(enumerate(actions.examples(language))))

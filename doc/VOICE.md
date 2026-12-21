@@ -12,6 +12,13 @@ Start listening separately after setup.
 | Ctrl+Super+V | Dictate one phrase directly to the clipboard, even in chat mode |
 | Middle click | Listen for a single command or question |
 | Screen, projects and apps → Ask about the screen | Confirm the provider, select a region and speak one question |
+| Control the screen with Freefall | Open the separate Skydive control bar. Start a session from the bar when ready. |
+
+If Freefall is missing, the same row reads **Install Freefall…** and opens
+the interactive installer in a terminal. It asks whether to enable ydotoold
+for your user. Open the Voice menu again after installation to launch the bar.
+OMVOID uses its Mango tray helper when available. This shortcut is independent
+of the selected Voice provider and does not pass along the conversation.
 
 The panel stays the same size. Long answers turn over two lines at a time.
 Wait for **Listening** before speaking. Voice shows it after the first audio
@@ -80,6 +87,8 @@ shortcut for private text so a misheard prefix cannot turn it into a question.
 This submenu offers separate, one-shot tasks. For a project or desktop task,
 wait for the listening indicator, speak your request, then review the result.
 The microphone closes while you work with the dialogs. Escape cancels.
+Voice waits for Mango to dismiss the dialog before running a plan or
+listening again.
 
 | Command | What happens |
 | --- | --- |

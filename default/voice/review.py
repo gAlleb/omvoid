@@ -16,6 +16,14 @@ def _gtk():
     return Gdk, Gtk, Pango
 
 
+def _close(dialog):
+    # No GTK loop runs while Voice listens. Finish the Wayland unmap before
+    # the next desktop action can change focus or the microphone reopens.
+    display = dialog.get_display()
+    dialog.destroy()
+    display.sync()
+
+
 def choose_folder(cfg) -> Path | None:
     _, Gtk, _ = _gtk()
     lang = LANGUAGES.index(cfg["language"])
@@ -33,7 +41,7 @@ def choose_folder(cfg) -> Path | None:
                 return Path(path)
         return None
     finally:
-        dialog.destroy()
+        _close(dialog)
 
 
 def _fill(view, content, diff):
@@ -101,4 +109,4 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
         response = dialog.run()
         return bool(accept) and response == Gtk.ResponseType.ACCEPT
     finally:
-        dialog.destroy()
+        _close(dialog)
