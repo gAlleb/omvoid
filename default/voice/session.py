@@ -13,6 +13,7 @@ import time
 
 import actions
 import brains
+import planner
 import status_answers
 from settings import RUNTIME, provider, tr
 from speech import Speech
@@ -37,6 +38,9 @@ def route(text, cfg, *, screen=False, dictate=False):
         answer = status_answers.reply(text, language, cfg["reply_language"])
         if answer:
             return {"route": "info", "text": answer}
+        steps = planner.local_steps(text, language, multiple=True)
+        if steps:
+            return {"route": "plan", "steps": steps}
     brain = provider(cfg)
     if brain != "off":
         return {"route": "answer", "provider": brain}
@@ -174,7 +178,7 @@ def worker():
     print(json.dumps(result, ensure_ascii=False))
 
 
-def conversation(cfg, display, once, image, dictate=False):
+def conversation(cfg, display, once, image, dictate=False, task=None):
     if locked():
         raise RuntimeError("The session is locked")
     speech = Speech(cfg)
@@ -204,7 +208,7 @@ def conversation(cfg, display, once, image, dictate=False):
                 if once:
                     break
 
-            display.show("listening", "dictating" if dictate else "listening", pending)
+            display.show("listening", "dictating" if dictate else "listening", tr(cfg, task) if task else pending)
             audio = speech.listen(lambda v: display.send(level=v), job.ready if job else None)
             if audio is None:
                 if job and job.ready():
@@ -213,9 +217,20 @@ def conversation(cfg, display, once, image, dictate=False):
             display.show("processing", "processing")
             text = speech.transcribe(audio)
             if not text:
-                if once:
+                if once or task:
                     break
                 continue
+            if task:
+                if actions.is_stop(text, cfg["language"]) or locked():
+                    break
+                import tasks
+                result = tasks.run(cfg, display, task, text)
+                display.show("speaking", "done" if result else "cancelled", result or "")
+                if result and cfg["speak"]:
+                    speech.say(result[:900])
+                else:
+                    time.sleep(1.5)
+                break
             decision = route(text, cfg, screen=image is not None, dictate=dictate)
             if decision["route"] == "stop" or locked():
                 break
@@ -227,7 +242,16 @@ def conversation(cfg, display, once, image, dictate=False):
                 job = Answer(cfg, text, history, image)
                 pending = tr(cfg, "thinking") + " · " + provider(cfg)
                 continue
-            if decision["route"] == "info":
+            if decision["route"] == "plan":
+                import tasks
+                try:
+                    done = tasks.run(cfg, display, "plan", text, steps=decision["steps"])
+                    pending = done or tr(cfg, "cancelled")
+                    display.show("speaking", "done" if done else "cancelled")
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                    pending = str(error)
+                    display.show("error", "error", pending)
+            elif decision["route"] == "info":
                 pending = decision["text"]
                 display.show("speaking", "done", pending)
                 if cfg["speak"]:
@@ -254,7 +278,7 @@ def conversation(cfg, display, once, image, dictate=False):
             job.close()
 
 
-def run(cfg, once=False, image=None, dictate=False):
+def run(cfg, once=False, image=None, dictate=False, task=None):
     RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
     with LOCK.open("a+") as lock:
         try:
@@ -270,7 +294,7 @@ def run(cfg, once=False, image=None, dictate=False):
         try:
             display.show("loading", "loading")
             threading.Thread(target=guard_lock, args=(done,), daemon=True).start()
-            conversation(cfg, display, once, image, dictate)
+            conversation(cfg, display, once, image, dictate, task)
         except KeyboardInterrupt:
             pass
         finally:

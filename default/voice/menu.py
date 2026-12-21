@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import actions
 import brains
 import models
+from settings import tr
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -160,13 +161,22 @@ def menu(cfg, save, run):
                   "language": LANGUAGES[language], "reply_language": LANGUAGES[cfg["reply_language"]],
                   "profile": profiles[cfg["profile"]], "voice": voices[cfg["voice"]],
                   "speak": t["on" if cfg["speak"] else "off"]}
-        rows = {k: t[k] for k in ("toggle", "once", "screen", "examples", "setup")}
+        rows = {k: t[k] for k in ("toggle", "once")}
+        rows["tasks"] = tr(cfg, "tasks")
+        rows.update({k: t[k] for k in ("examples", "setup")})
         rows.update({k: f"{t[k]}   ·   {value}" for k, value in values.items()})
         rows["doctor"] = t["doctor"]
         key = dialog(t, "OMVOID Voice", rows, t["keys"])
         if not key:
             return
-        if key in ("toggle", "once", "screen", "setup"):
+        if key == "tasks":
+            choices = {"screen": t["screen"], "project": tr(cfg, "project"), "code": tr(cfg, "code")}
+            if cfg["mode"] != "cloud":
+                choices["plan"] = tr(cfg, "plan")
+            key = dialog(t, tr(cfg, "tasks"), choices)
+            if not key:
+                continue
+        if key in ("toggle", "once", "screen", "setup", "project", "code", "plan"):
             # A completed first download returns to the menu with the mic still off.
             configured = run(key)
             if not configured:

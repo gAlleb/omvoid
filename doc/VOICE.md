@@ -11,7 +11,7 @@ Start listening separately after setup.
 | Super+Shift+V or right click | Open the settings menu |
 | Ctrl+Super+V | Dictate one phrase directly to the clipboard, even in chat mode |
 | Middle click | Listen for a single command or question |
-| Ask about the screen | Confirm the provider, select a region and speak one question |
+| Screen, projects and apps → Ask about the screen | Confirm the provider, select a region and speak one question |
 
 The panel stays the same size. Long answers turn over two lines at a time.
 Wait for the listening indicator before speaking. Pause briefly after a
@@ -47,13 +47,42 @@ focus unchanged.
 
 Numbers from one through nine work as digits, words and ordinals. You can
 say “Could you switch to workspace number three, please?” or “Переключи меня
-на третий рабочий стол”. The local matcher expects one complete request.
+на третий рабочий стол”. Try “Go to workspace three, open the browser and
+lower the volume” for a local three-step plan. Check the steps and choose
+**Run actions**. If any part is unrecognized, no partial plan runs.
 `omvoid-voice examples` lists phrases for the current input language.
 `omvoid-voice test "open browser"` previews routing and the argument list
 without executing anything. Recognition can make mistakes. The command list
 excludes closing windows, deletion and arbitrary shell commands. Clipboard
 history such as cliphist can retain dictated text. Use the dedicated dictation
 shortcut for private text so a misheard prefix cannot turn it into a question.
+
+## Screen, projects and apps
+
+This submenu offers separate, one-shot tasks. For a project or desktop task,
+wait for the listening indicator, speak your request, then review the result.
+The microphone closes while you work with the dialogs. Escape cancels.
+
+| Command | What happens |
+| --- | --- |
+| `omvoid-voice screen` | Share one region with a vision-capable provider for one question. |
+| `omvoid-voice project` | Ask a question, choose a project folder and inspect the files that would be shared. The response opens in a scrollable window. |
+| `omvoid-voice code` | Propose file edits in the selected folder. Review the colored diff and choose **Apply changes** to write them. |
+| `omvoid-voice plan` | Review up to five desktop actions. Known steps stay local. If needed, you can approve sharing your request and a list of available actions and app names with the selected model. Review the resulting plan separately before running it. |
+
+For a project, Voice uses ripgrep to list likely source files. It skips hidden
+files, ignored paths, links and common secret names. Always check the preview
+for sensitive data. If there are more than six files you can first share an
+index of names so the model can suggest a subset. The final request contains
+up to six reviewed text files totaling 96 KB. For large projects, choose a
+subfolder. The built-in 0.6B model handles only very small inputs and can
+produce invalid suggestions. A more capable model is useful for coding.
+
+Edits must match the reviewed source exactly. Voice can also propose a new
+source file in an existing directory. It checks Python, JSON and Bash syntax
+where applicable and refuses stale edits. It does not run the generated
+program, execute a model-provided shell command or commit changes. Writes
+are atomic per file. A later failure can leave earlier steps completed.
 
 ## Choose where questions go
 
@@ -97,8 +126,8 @@ to `omvoid-voice start` in that terminal. External providers can charge for
 use, apply account limits and retain requests according to their own settings.
 
 Speech input and synthesis run on the CPU. The provider gets the question
-and up to four recent question/answer pairs from this session. Model output
-is used for replies only. Screen input is a separate, explicit action for
+and up to four recent question/answer pairs from this session. Ordinary chat
+replies cannot run actions. Screen input is a separate, explicit action for
 models that support images. It sends one PNG of the selected region and
 one question. The built-in Qwen model and Gemini CLI accept text only.
 For loopback services, check how the service itself handles data and which

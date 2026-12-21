@@ -121,7 +121,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
 
 def doctor(cfg):
     tools = ["pw-record", "pw-play", "mmsg", "rofi", "wl-copy", "swayosd-client",
-             "playerctl", "grim", "slurp", "pgrep"]
+             "playerctl", "grim", "slurp", "pgrep", "rg"]
     try:
         import gi
         gi.require_version("GtkLayerShell", "0.1")
@@ -181,6 +181,11 @@ def screen_region(cfg, gui=False):
 def start(cfg, command, gui=False):
     if session.active():
         raise RuntimeError("Already listening. Stop with Super+V first.")
+    task = command if command in ("plan", "project", "code") else None
+    if task in ("project", "code") and provider(cfg) == "off":
+        raise RuntimeError(tr(cfg, "choose"))
+    if task == "plan" and cfg["mode"] == "cloud":
+        raise RuntimeError("Choose local or hybrid mode to control the desktop")
     if command == "dictate":
         cfg = {**cfg, "mode": "local", "brain": "off", "speak": False}
     if models.missing(cfg) or ai_size(cfg):
@@ -197,7 +202,7 @@ def start(cfg, command, gui=False):
         if image is None:
             return
     session.run(cfg, once=command in ("once", "screen", "dictate"), image=image,
-                dictate=command == "dictate")
+                dictate=command == "dictate", task=task)
 
 
 def select_brain(args):
@@ -227,6 +232,9 @@ def parser():
     commands = p.add_subparsers(dest="command")
     for name in ("toggle", "start", "stop", "once", "dictate", "menu", "status", "doctor", "examples", "screen", "waybar"):
         commands.add_parser(name)
+    commands.add_parser("project", help="ask about files in a folder you select")
+    commands.add_parser("code", help="review proposed edits before applying them")
+    commands.add_parser("plan", help="review a plan of desktop actions before running it")
     q = commands.add_parser("setup", help="download local speech models and exit with the microphone off")
     q.add_argument("--yes", action="store_true", help="download the configured profile without prompts")
     for key in ("mode", "language", "reply_language", "profile"):
@@ -265,7 +273,7 @@ def main(*argv, gui=False):
         return menu.menu(cfg, save, lambda command: main(command, gui=True))
     if cmd == "setup":
         return setup(cfg, args.yes, gui)
-    if cmd in ("start", "once", "toggle", "screen", "dictate"):
+    if cmd in ("start", "once", "toggle", "screen", "dictate", "project", "code", "plan"):
         return start(cfg, cmd, gui)
     if cmd in ("status", "doctor"):
         output = doctor(cfg) if cmd == "doctor" else session.active() or {"state": "idle"}
