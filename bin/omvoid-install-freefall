@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+
+(( EUID != 0 )) || { echo "Запусти без sudo."; exit 1; }
+repo=$(dirname "$(realpath "$0")")/..
+dir="$HOME/.local/share/freefall-skydive"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/freefall/config.toml"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+
+read -r url digest < <(
+  curl -fsSL https://api.github.com/repos/colonelpanic8/freefall/releases/latest |
+    jq -er '.assets[] | select(.name | endswith("-linux-x86_64.tar.gz")) | [.browser_download_url, .digest] | @tsv'
+)
+curl -fL "$url" -o "$tmp"
+echo "${digest#sha256:}  $tmp" | sha256sum -c -
+
+mkdir -p "$dir" "$HOME/.local/bin" "$HOME/.local/share/applications"
+tar -xzf "$tmp" --strip-components=1 -C "$dir"
+install -m755 "$repo/default/freefall/mango-tray" "$dir/mango-tray"
+[[ -e $config ]] || install -Dm600 "$repo/config/freefall/config.toml" "$config"
+ln -sfn "$dir/freefall" "$HOME/.local/bin/freefall"
+sed -e "s|^Exec=freefall --mode linux --bar$|Exec=\"$dir/mango-tray\"|" \
+  -e "s|^Exec=freefall |Exec=\"$dir/freefall\" |; s|^Icon=freefall$|Icon=$dir/freefall.png|" \
+  "$dir/freefall.desktop" > "$HOME/.local/share/applications/freefall-bar.desktop"
+echo "Freefall установлен."
+
+if read -rp "Дать $(id -un) доступ к ydotool и включить ydotoold? [y/N] " answer && [[ $answer == [yYдД] ]]; then
+  conf=/etc/sv/ydotoold/conf
+  sudo sed -i '/^YDOTOOL_SOCKET_OWNER=/d' "$conf"
+  echo "YDOTOOL_SOCKET_OWNER=$(id -u):$(id -g)" | sudo tee -a "$conf" >/dev/null
+  if [[ -e /var/service/ydotoold ]]; then
+    sudo sv restart /var/service/ydotoold
+  else
+    omvoid-service-enable ydotoold
+  fi
+fi

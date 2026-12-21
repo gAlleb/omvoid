@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+"""Connect Freefall 0.14's tray menu to Mango on native Wayland."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import dbus
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+DBusGMainLoop(set_as_default=True)
+bus = dbus.SessionBus()
+loop = GLib.MainLoop()
+exe = Path(__file__).resolve().with_name("freefall")
+app = subprocess.Popen([str(exe), "--mode", "linux", "--bar", "--bar-theme", "dark"])
+menu = None
+hidden = None
+
+
+def sync_window():
+    global hidden
+    try:
+        # Read only the visibility action of our own StatusNotifierItem.
+        _, layout = menu.GetLayout(0, 1, dbus.Array(["label"], signature="s"), timeout=1)
+        label = str(layout[2][0][1].get("label", ""))
+        if label not in ("Show control bar", "Hide control bar"):
+            return False
+        hide = label == "Show control bar"
+        if hide == hidden:
+            return False
+        raw = subprocess.check_output(["mmsg", "get", "all-clients"], timeout=2)
+        target = next((w for w in json.loads(raw)["clients"]
+                       if w["pid"] == app.pid and w["appid"] == "freefall-bar"
+                       and not w["is_xwayland"]), None)
+        if target is None:
+            return False
+        def dispatch(action):
+            output = subprocess.check_output(["mmsg", "dispatch", action,
+                                              "client," + str(target["id"])], timeout=2)
+            if not json.loads(output).get("success"):
+                raise ValueError("Mango did not accept " + action)
+        if hide:
+            if not target["is_minimized"]:
+                dispatch("minimized")
+        else:
+            if target["is_minimized"]:
+                dispatch("focusid")
+            if not target["is_floating"]:
+                dispatch("togglefloating")
+            dispatch("centerwin")
+        hidden = hide
+    except (OSError, ValueError, KeyError, IndexError, dbus.DBusException, subprocess.SubprocessError) as e:
+        print("Freefall tray:", e, file=sys.stderr)
+    return False
+
+
+def changed(*_):
+    GLib.idle_add(sync_window)
+
+
+def tick():
+    global menu
+    if app.poll() is not None:
+        loop.quit()
+        return False
+    try:
+        if menu is None:
+            prefix = "org.kde.StatusNotifierItem-" + str(app.pid) + "-"
+            name = next((str(n) for n in bus.list_names() if n.startswith(prefix)), None)
+            if not name:
+                return True
+            owner = bus.get_name_owner(name)
+            db = dbus.Interface(bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus"),
+                                "org.freedesktop.DBus")
+            if int(db.GetConnectionUnixProcessID(owner)) != app.pid:
+                return True
+            menu = dbus.Interface(bus.get_object(owner, "/MenuBar"), "com.canonical.dbusmenu")
+            for event in ("LayoutUpdated", "ItemsPropertiesUpdated"):
+                menu.connect_to_signal(event, changed)
+        if hidden is None:
+            sync_window()
+    except dbus.DBusException as e:
+        print("Freefall tray:", e, file=sys.stderr)
+    return True
+
+
+GLib.timeout_add(450, tick)
+loop.run()
+sys.exit(app.returncode)

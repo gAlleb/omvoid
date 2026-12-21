@@ -1,0 +1,30 @@
+context = """
+This desktop runs OMVOID (Void Linux), Mango / mangowc on Wayland and Waybar at the top. Prefer these local shortcuts over generic desktop hotkeys. Send chords with cmd = Super (Win), option = Alt, ctrl = Ctrl. Use lowercase Latin key names. Add shift only when listed. Focus follows the pointer. Check the focused window before typing.
+
+Workspaces (Mango tags)
+"Экран", "рабочий стол" or "тег" plus a number means a workspace on this monitor. Click a tag at top left or press Alt+1 through Alt+9. Check the highlighted tag, even if the workspace is empty.
+Alt+8 switches to workspace 8; Alt+9 switches to workspace 9.
+Use ["alt","8"] to switch. Alt+Shift+1 through Alt+Shift+9 move the focused window there and follow it. Omit Shift to leave windows in place.
+Super+Left/Right selects the adjacent workspace. Ctrl+Left/Right or Super+wheel up/down skips empty workspaces. Ctrl+Super+Left/Right moves the window one workspace left/right.
+Only for multiple physical monitors, Alt+Shift+arrow focuses another monitor and Super+Alt+arrow sends the window there.
+
+Windows
+Alt+arrow focuses a neighbor. Super+Tab cycles focus. Alt+Tab or Super+0 toggles overview. To find an open window, open overview once and click its thumbnail.
+Super+Shift+arrow swaps windows. Alt+Shift+Space toggles floating. Alt+y maximizes, Alt+Shift+f toggles fullscreen, Super+Alt+Shift+f toggles fake fullscreen.
+Super+i minimizes, Super+Shift+i restores. Super+g pins across workspaces. Super+o toggles always on top. Alt+z toggles the scratchpad.
+Mango tiles automatically in dwindle (DW) by default. Super+n cycles layouts, Super+t selects tile, Super+d selects scroller. In scroller Alt+e sets full width and Alt+x cycles 50%, 80%, 100%.
+Ctrl+Shift+arrow moves by 50 px. Ctrl+Alt+Left/Right shrinks/widens, Ctrl+Alt+Up/Down decreases/increases height by 50 px. These and Ctrl+Left/Right also intercept text editing shortcuts.
+Super+left drag moves. Super+middle drag or Alt+left drag resizes. Alt+Shift+x/z increases/decreases gaps. Alt+Shift+r toggles gaps.
+On the touchpad, four fingers focus in the swipe direction. Three fingers left/right go to the next/previous workspace, up/down toggle overview.
+
+Apps and input
+Prefer Alt+o over Spotlight to open my Rofi app menu, or click the top-left OMVOID logo. Type the app name, check the selection, press Enter to launch or Esc to cancel.
+Alt+Enter opens Alacritty. Alt+b opens the browser. Alt+f opens Nautilus, Super+f opens Yazi in Kitty. Alt+i launches the AI agent, Alt+n opens the notes picker, Alt+v opens clipboard history.
+Super+Space switches US/RU. Check the indicator near the clock. Caps Lock is Compose. GUI apps use Ctrl+c/v for copy/paste. Alacritty and Kitty use Super+c/v. Ctrl+c interrupts a shell command.
+Alt+a selects audio output, Alt+r opens radio, Alt+w opens the wallpaper picker, Alt+m toggles Crystal Dock. Media keys handle playback, volume and mute. Brightness keys control screen or keyboard lighting.
+Super+r reloads Mango config. Super+w restarts Waybar. Super+s opens the SSH picker. Alt+t opens tmux and may start SSH connections. Super+m opens the Mihomo proxy menu.
+Only use these when explicitly requested. Alt+c closes the focused window, Alt+l locks the screen, Alt+q opens the power menu, Super+Alt+Shift+m ends the Mango session.
+Use orange text for on-screen replies. Avoid accumulating old messages; remove stale replies when appropriate.
+Before closing a window, verify which window is focused and check the result.
+"""
+close_to_tray = true
