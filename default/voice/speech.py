@@ -98,7 +98,7 @@ class Speech:
             subprocess.run(["pw-play", "--raw", "--rate", str(rate), "--channels", "1",
                             "--format", "s16", "-"], input=pcm, check=True, timeout=90)
 
-    def listen(self, level, ready=None):
+    def listen(self, level, ready=None, *, on_ready=None):
         self.vad.reset()
         # Never feed a spoken answer back into the recognizer. The recording process
         # is gone before running an action, sending text to a provider or playing audio.
@@ -107,7 +107,7 @@ class Speech:
             cmd += ["--target", self.cfg["microphone"]]
         process = subprocess.Popen([*cmd, "-"], stdout=subprocess.PIPE, bufsize=0)
         try:
-            return self.segment(process.stdout, level, ready)
+            return self.segment(process.stdout, level, ready, on_ready=on_ready)
         finally:
             process.terminate()
             try:
@@ -117,11 +117,12 @@ class Speech:
                 process.wait()
             process.stdout.close()
 
-    def segment(self, source, level, ready=None):
+    def segment(self, source, level, ready=None, *, on_ready=None):
         window = 512 * 2
         buf = bytearray()
         # Keep the onset of short commands even if VAD fires after the first word.
-        recent = deque(maxlen=820)
+        recent = deque(maxlen=math.ceil(30 * 16000 * 2 / window))
+        captured = 0
         start = time.monotonic()
         idle = self.cfg["idle_timeout"]
         last_meter = 0
@@ -141,15 +142,24 @@ class Speech:
             recent.append(bytes(buf))
             frame = samples(buf)
             buf.clear()
+            captured += len(frame)
             self.vad.accept_waveform(frame)
+            # PipeWire can still be connecting after pw-record starts. Announce
+            # listening only once the first full frame is safely in the buffer.
+            if on_ready is not None:
+                on_ready()
+                on_ready = None
             now = time.monotonic()
             if now - last_meter >= 0.06:
                 level(min(1.0, math.sqrt(sum(x*x for x in frame) / len(frame)) * 8))
                 last_meter = now
             if not self.vad.empty():
-                # VAD waits for a pause. Trim most of it to avoid spurious words.
-                pause = self.cfg["silence_ms"] * 16
-                count = len(self.vad.front.samples) + 6400 + pause
+                # Silero shortens its silence threshold on long utterances. Use
+                # its actual boundaries with 400 ms of pre-roll and 100 ms after.
+                detected = self.vad.front
+                offset = captured - len(recent) * len(frame)
+                first = detected.start - offset
+                last = first + len(detected.samples)
                 self.vad.pop()
-                return samples(b"".join(recent)[-2 * count : -2 * (pause - 1600)])
+                return samples(b"".join(recent)[2 * max(0, first - 6400) : 2 * (last + 1600)])
         return None
