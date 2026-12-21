@@ -278,7 +278,7 @@ def main(*argv, gui=False):
         text = " ".join(args.text)
         if cmd == "test":
             decision = session.route(text, cfg)
-            if decision["route"] == "command" and decision["action"] != "app":
+            if decision["route"] == "command" and decision["action"] not in ("app", "window"):
                 decision["argv"] = actions.prepare(decision)
             print(json.dumps(decision, ensure_ascii=False))
         elif cmd == "ask":

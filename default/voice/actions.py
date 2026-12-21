@@ -113,7 +113,8 @@ def parse(text: str, language: str) -> dict | None:
                     break
     if not command:
         import desktop
-        return desktop.match(key, language)
+        import windows
+        return desktop.match(key, language) or windows.match(key, language)
     name, value = command
     return {"action": name} if value is None else {"action": name, "value": value}
 
@@ -140,6 +141,9 @@ def prepare(action: dict) -> list[str]:
 
 
 def execute(action: dict) -> None:
+    if action.get("action") == "window":
+        import windows
+        return windows.focus(action.get("value"), action.get("name"))
     if action.get("action") == "app":
         import desktop
         return desktop.launch(action.get("value"))

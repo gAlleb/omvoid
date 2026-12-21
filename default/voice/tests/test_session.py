@@ -74,6 +74,15 @@ class VoiceSession(unittest.TestCase):
             self.assertEqual(settings.provider(run.call_args.args[0]), "off")
             self.assertTrue(run.call_args.kwargs["once"] and run.call_args.kwargs["dictate"])
 
+    def test_exact_window_or_local_ambiguity_without_a_provider_request(self):
+        cfg = settings.resolve(dict(brain="codex", mode="hybrid"))
+        editor = {"id": 13, "appid": "org.telegram.desktop"}
+        with patch("windows.clients", return_value=[editor]):
+            answer = session.route("Переключись на Телеграм", cfg)
+            self.assertEqual(answer, dict(route="command", action="window", name=editor["appid"], value=13))
+        with patch("windows.clients", return_value=[editor, {**editor, "id": 15}]):
+            self.assertEqual(session.route("Вернись в Telegram", cfg)["route"], "info")
+
     def test_screen_input_is_explicit(self):
         cfg = settings.resolve({"brain": "builtin"})
         with self.assertRaises(RuntimeError):

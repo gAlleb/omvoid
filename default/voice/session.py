@@ -31,6 +31,8 @@ def route(text, cfg, *, screen=False, dictate=False):
     if not screen and cfg["mode"] != "cloud":
         action = actions.parse(text, language)
         if action:
+            if action["action"] == "window" and action["value"] is None:
+                return {"route": "info", "text": tr(cfg, "ambiguous", reply=True)}
             return {"route": "command", **action}
         answer = status_answers.reply(text, language, cfg["reply_language"])
         if answer:
