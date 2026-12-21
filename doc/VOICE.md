@@ -32,10 +32,15 @@ You can choose another reply language and one of two voices for each language.
 | “Switch to the next workspace”, “Go to the previous desktop” | Move one tag right or left |
 | “Wechsle zur dritten Arbeitsfläche”, “¿Puedes cambiar al escritorio número tres?” | Go to tag 3 |
 | “Open browser”, “Öffne Dateien”, “Abre la terminal” | Launch a known application |
+| “Open Brave”, “Открой VLC” | Open a visible installed application by name |
 | “Обзор окон”, “Focus right” | Toggle the overview or move focus |
 | “Сделай тише”, “Next track”, “Aumenta el brillo” | Control volume, playback or brightness |
 | “How much disk space is free?”, “Какой заряд батареи?” | Read a local value without asking AI |
 | “Запиши в буфер, привет, мир” | Copy the recognized text for manual pasting |
+
+Voice checks installed desktop entries for an exact, unambiguous match and
+opens the application with no arguments. Hidden entries, terminal launchers
+and elevated shortcuts are excluded.
 
 Numbers from one through nine work as digits, words and ordinals. You can
 say “Could you switch to workspace number three, please?” or “Переключи меня

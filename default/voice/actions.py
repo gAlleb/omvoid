@@ -112,7 +112,8 @@ def parse(text: str, language: str) -> dict | None:
                     command = target
                     break
     if not command:
-        return None
+        import desktop
+        return desktop.match(key, language)
     name, value = command
     return {"action": name} if value is None else {"action": name, "value": value}
 
@@ -139,6 +140,9 @@ def prepare(action: dict) -> list[str]:
 
 
 def execute(action: dict) -> None:
+    if action.get("action") == "app":
+        import desktop
+        return desktop.launch(action.get("value"))
     argv = prepare(action)
     if action["action"] in ("launch", "screenshot"):
         # GUI apps and interactive region selection must not block the listener.

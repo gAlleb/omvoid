@@ -238,7 +238,7 @@ def conversation(cfg, display, once, image, dictate=False):
                     result = "copied" if decision["action"] == "dictate" else "done"
                     display.show("speaking", result, text)
                     pending = text
-                except (subprocess.SubprocessError, OSError) as e:
+                except (subprocess.SubprocessError, OSError, RuntimeError) as e:
                     pending = str(e)
                     display.show("error", "error", pending)
             else:
