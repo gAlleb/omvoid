@@ -1,0 +1,104 @@
+"""Local project selection and explicit, text-only approval dialogs."""
+
+from pathlib import Path
+
+from settings import LANGUAGES, tr
+
+
+def _gtk():
+    # Import GTK only when showing a dialog, never during a headless preview.
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, Gtk, Pango
+    if not Gtk.init_check()[0]:
+        raise RuntimeError("A desktop session is required to review this request")
+    return Gdk, Gtk, Pango
+
+
+def choose_folder(cfg) -> Path | None:
+    _, Gtk, _ = _gtk()
+    lang = LANGUAGES.index(cfg["language"])
+    title = ("Choose a project folder", "Выбери папку проекта", "Projektordner auswählen",
+             "Elige la carpeta del proyecto")[lang]
+    dialog = Gtk.FileChooserDialog(title=title, action=Gtk.FileChooserAction.SELECT_FOLDER,
+                                   local_only=True, create_folders=False, modal=True)
+    try:
+        dialog.add_button(tr(cfg, "cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(("Select", "Выбрать", "Auswählen", "Elegir")[lang], Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        if dialog.run() == Gtk.ResponseType.ACCEPT:
+            path = dialog.get_filename()
+            if path and Path(path).is_dir():
+                return Path(path)
+        return None
+    finally:
+        dialog.destroy()
+
+
+def _fill(view, content, diff):
+    buf = view.get_buffer()
+    if not diff:
+        buf.set_text(content)
+        return
+    fg = view.get_style_context().get_color(view.get_state_flags())
+    dark = fg.red + fg.green + fg.blue > 1.5
+    add = buf.create_tag("added", foreground="#81e6ae" if dark else "#146738")
+    remove = buf.create_tag("removed", foreground="#ffa4a4" if dark else "#a32126")
+    for line in content.splitlines(keepends=True):
+        if line.startswith(("+", "-")) and not line.startswith(("+++ ", "--- ")):
+            buf.insert_with_tags(buf.get_end_iter(), line, add if line[0] == "+" else remove)
+        else:
+            buf.insert(buf.get_end_iter(), line)
+    buf.place_cursor(buf.get_start_iter())
+
+
+def review(cfg, title: str, message: str, content: str, accept: str | None = None, *, diff=False) -> bool:
+    Gdk, Gtk, Pango = _gtk()
+    dialog = Gtk.Dialog(title="OMVOID Voice", modal=True, resizable=False)
+    try:
+        dialog.set_default_size(720, 460)
+        dialog.set_border_width(12)
+        area = dialog.get_content_area()
+        area.set_spacing(10)
+        heading = Gtk.Label(label=title, xalign=0, wrap=True, max_width_chars=64,
+                            wrap_mode=Pango.WrapMode.WORD_CHAR)
+        attrs = Pango.AttrList()
+        attrs.insert(Pango.attr_weight_new(Pango.Weight.BOLD))
+        attrs.insert(Pango.attr_scale_new(1.2))
+        heading.set_attributes(attrs)
+        area.pack_start(heading, False, False, 0)
+        if message:
+            area.pack_start(Gtk.Label(label=message, xalign=0, wrap=True, max_width_chars=76,
+                                      wrap_mode=Pango.WrapMode.WORD_CHAR), False, False, 0)
+        scroll = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN, margin_bottom=8)
+        view = Gtk.TextView(editable=False, monospace=True, accepts_tab=False, cursor_visible=False,
+                            left_margin=12, right_margin=12, top_margin=10, bottom_margin=10,
+                            wrap_mode=Gtk.WrapMode.NONE if diff else Gtk.WrapMode.WORD_CHAR)
+        scroll.add(view)
+        area.pack_start(scroll, True, True, 0)
+        close = ("Close", "Закрыть", "Schließen", "Cerrar")[LANGUAGES.index(cfg["language"])]
+        cancel = dialog.add_button(tr(cfg, "cancel") if accept else close, Gtk.ResponseType.CANCEL)
+        if accept:
+            dialog.add_button(accept, Gtk.ResponseType.ACCEPT).set_use_underline(False)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        def key_press(window, event):
+            if event.keyval == Gdk.KEY_Escape:
+                window.response(Gtk.ResponseType.CANCEL)
+            elif event.keyval in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
+                adj = scroll.get_vadjustment()
+                step = adj.get_page_increment() * (1 if event.keyval == Gdk.KEY_Page_Down else -1)
+                adj.set_value(adj.get_value() + step)
+            else:
+                return False
+            return True
+
+        dialog.connect("key-press-event", key_press)
+        _fill(view, content.replace("\0", "␀"), diff)
+        dialog.show_all()
+        cancel.grab_focus()
+        response = dialog.run()
+        return bool(accept) and response == Gtk.ResponseType.ACCEPT
+    finally:
+        dialog.destroy()
