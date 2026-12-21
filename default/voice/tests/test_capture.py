@@ -13,9 +13,14 @@ class VoiceCapture(unittest.TestCase):
     def setUp(self):
         self.speech = Speech.__new__(Speech)
         self.speech.cfg = dict(microphone="", idle_timeout=45, silence_ms=550)
+        self.speech.preview_vad = Mock()
+        self.speech.worker = Mock()
+        self.speech.worker.submit.return_value.result.return_value = ("Open terminal", False)
         self.speech.vad = self.vad = Mock()
         self.vad.is_speech_detected.return_value = False
-        self.process = self.enterContext(patch("speech.subprocess.Popen")).return_value
+        self.recorder = self.enterContext(patch("speech.subprocess.Popen")).return_value
+        self.process = self.recorder.__enter__.return_value
+        self.process.poll.return_value = None
         self.enterContext(patch("speech.select.select", return_value=([self.process.stdout], [], [])))
         self.read = self.enterContext(patch("speech.os.read"))
         self.on_ready = Mock()
@@ -32,11 +37,12 @@ class VoiceCapture(unittest.TestCase):
             self.vad.accept_waveform.assert_called_once_with(samples(first))
 
         self.on_ready.side_effect = started
-        audio = self.speech.listen(Mock(), on_ready=self.on_ready)
+        self.speech.listen(Mock(), on_ready=self.on_ready)
+        audio = self.speech.worker.submit.call_args.args[1]
         self.on_ready.assert_called_once_with()
         self.assertEqual(audio[:512], samples(first))
         self.process.terminate.assert_called_once()
-        self.process.stdout.close.assert_called_once()
+        self.recorder.__exit__.assert_called_once()
 
     def test_failed_or_interrupted_input_never_announces_listening(self):
         self.read.side_effect = [bytes(100), b""]
@@ -53,7 +59,8 @@ class VoiceCapture(unittest.TestCase):
         self.vad.empty.side_effect = [True] * 27 + [False]
         self.vad.front.start = 7100
         self.vad.front.samples = range(len(pcm) // 2 - 7100 - 1600)
-        audio = self.speech.listen(Mock())
+        self.speech.listen(Mock())
+        audio = self.speech.worker.submit.call_args.args[1]
         self.assertEqual(audio, samples(pcm)[700:])
 
     def test_after_long_silence_vad_positions_are_relative_to_capture_start(self):
@@ -62,10 +69,11 @@ class VoiceCapture(unittest.TestCase):
         self.vad.empty.side_effect = [True] * (frames - 1) + [False]
         self.vad.front.start = frames * 512 - 8800 - 4800
         self.vad.front.samples = range(4800)
-        audio = self.speech.listen(Mock())
-        self.assertEqual(len(audio), 6400 + 4800 + 1600)
+        self.speech.listen(Mock())
+        audio = self.speech.worker.submit.call_args.args[1]
+        self.assertEqual(len(audio), 6400 + 4800 + 2560)
         self.assertEqual(audio[0], ((frames * 512 - 20000) // 512) / 32768)
-        self.assertEqual(audio[-1], ((frames * 512 - 7201) // 512) / 32768)
+        self.assertEqual(audio[-1], ((frames * 512 - 6241) // 512) / 32768)
 
 
 if __name__ == "__main__":

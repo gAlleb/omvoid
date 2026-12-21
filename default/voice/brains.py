@@ -21,8 +21,8 @@ _DEFAULTS = {
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",
     "custom": "",
 }
-_KEYS = {"openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY",
-         "gemini": "GEMINI_API_KEY"}
+KEYS = {"openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY",
+        "gemini": "GEMINI_API_KEY", "custom": "VOICE_API_KEY"}
 _LANGUAGES = {"en": "English", "de": "German", "ru": "Russian", "es": "Spanish"}
 _CLI_ENV = {
     "codex": ("CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY"),
@@ -65,7 +65,7 @@ def available() -> dict[str, str]:
 
 
 def _key(brain, settings):
-    name = settings.get("key_env") or _KEYS.get(brain)
+    name = settings.get("key_env") or (KEYS.get(brain) if brain != "custom" else None)
     if not name:
         return None
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
@@ -76,13 +76,13 @@ def _key(brain, settings):
     return value
 
 
-def _endpoint(brain, settings):
+def endpoint(brain, settings):
     # A stale custom URL must never receive credentials for a built-in service.
     raw = _DEFAULTS[brain]
     if brain not in ("openai", "openrouter"):
         raw = settings.get("endpoint") or raw
     url = urlsplit(raw)
-    if (not url.hostname or url.scheme not in ("http", "https") or url.username is not None
+    if (not url.hostname or url.scheme not in ("http", "https") or url.port == 0 or url.username is not None
             or url.query or url.fragment or "\\" in raw or any(c.isspace() for c in raw)):
         raise RuntimeError("Invalid model endpoint")
     local = url.hostname in ("localhost", "127.0.0.1", "::1")
@@ -104,7 +104,7 @@ def _http(brain, model, settings, messages, image, timeout):
         raise RuntimeError("Select a model first")
     if brain == "ollama" and model.lower().endswith((":cloud", "-cloud")):
         raise RuntimeError("Select a local Ollama model")
-    url, path = _endpoint(brain, settings)
+    url, path = endpoint(brain, settings)
     headers = {"Content-Type": "application/json"}
     if key := _key(brain, settings):
         headers["Authorization"] = f"Bearer {key}"

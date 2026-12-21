@@ -3,12 +3,16 @@
 Open **OMVOID → Controls → Voice** or run `omvoid-voice menu`. The first
 setup asks for the input language, shows the download sizes for your computer
 and offers a small offline chat model. You can keep just the speech tools.
-Start listening separately after setup.
+Start listening separately after setup. The home menu shows the input
+language and where questions go. Choose **What can I say?** for examples.
+**Settings** contains the input language, mode, provider, downloads and
+diagnostics. Open **Settings → Speech and voice** for the reply language,
+voice, recognition model, playback, interruptions and smart pauses.
 
 | Control | Action |
 | --- | --- |
 | Super+V or left click on the Waybar microphone | Start or stop a conversation, including during playback |
-| Super+Shift+V or right click | Open the settings menu |
+| Super+Shift+V or right click | Open the Voice menu |
 | Ctrl+Super+V | Dictate one phrase directly to the clipboard, even in chat mode |
 | Middle click | Listen for a single command or question |
 | Screen, projects and apps → Ask about the screen | Confirm the provider, select a region and speak one question |
@@ -25,15 +29,27 @@ Wait for **Listening** before speaking. Voice shows it after the first audio
 frame arrives from PipeWire. The top right shows who handled the last phrase,
 such as **Local** or **Codex**. Pause briefly after a
 phrase. Say “stop listening” or press Super+V to finish. The default idle
-timeout is 45 seconds. Recording pauses during spoken replies. A new question
-while the previous one is pending needs to be repeated after the reply.
+timeout is 45 seconds. A new question while the previous one is pending
+needs to be repeated after the reply.
 Desktop commands remain available while a provider is thinking.
+
+In a continuous conversation, **Interrupt replies by voice** lets you talk
+over a spoken answer if PipeWire confirms headphones or a headset and a
+physical microphone. Voice uses `pactl` to check the devices. With speakers,
+unknown devices or one-shot tasks, capture pauses during playback. You can
+turn interruptions off and still stop a conversation with Super+V.
+
+Voice starts recognizing speech locally during a pause. If you keep talking,
+it discards the provisional result. Only a finished turn can run a command
+or reach a provider. An incomplete command such as “Go to workspace…” gets
+a little more time. **Smart pauses** adds a local model for less predictable
+speech. It can also add about 0.6 seconds when it expects another word.
 
 ## Try it
 
 Input, menus, commands and voices support English, Russian, German and Spanish.
 The first setup suggests the desktop language, with English as the fallback.
-**Input language** selects the recognizer, menu and command vocabulary.
+**Settings → Input language** selects the recognizer, menu and command vocabulary.
 **Reply language** can follow the input or stay fixed, with two voices per
 language. Changing input preserves an independently selected reply language.
 
@@ -70,9 +86,15 @@ and elevated shortcuts are excluded. To focus an existing window, Voice uses
 Mango's client ID and verifies the result. Multiple matching windows leave
 focus unchanged.
 
-Numbers from one through nine work as digits, words and ordinals. You can
-say “Could you switch to workspace number three, please?” or “Переключи меня
-на третий рабочий стол”. Try “Go to workspace three, open the browser and
+Numbers from one through nine work as digits, words and ordinals. After
+Mango accepts a workspace change, the next phrase within eight seconds
+can be just a number. Try “Workspace three” followed by “Now five”, or
+“Переключи меня на третий рабочий стол” followed by “А теперь на пятый”.
+Other phrases clear this shortcut. It never carries over between sessions.
+
+Repeating “Open terminal, open terminal” in one breath launches it once.
+Use “Open terminal and then open terminal” to review two launches.
+Try “Go to workspace three, open the browser and
 lower the volume” for a local three-step plan. Check the steps and choose
 **Run actions**. If any part is unrecognized, no partial plan runs.
 `omvoid-voice examples` lists phrases for the current input language.
@@ -98,7 +120,8 @@ listening again.
 | `omvoid-voice plan` | Review up to five desktop actions. Known steps stay local. If needed, you can approve sharing your request and a list of available actions and app names with the selected model. Review the resulting plan separately before running it. |
 
 For a project, Voice uses ripgrep to list likely source files. It skips hidden
-files, ignored paths, links and common secret names. Always check the preview
+files, ignored paths, links and common secret names, including API keys
+and service accounts. Always check the preview
 for sensitive data. If there are more than six files you can first share an
 index of names so the model can suggest a subset. The final request contains
 up to six reviewed text files totaling 96 KB. For large projects, choose a
@@ -107,7 +130,8 @@ produce invalid suggestions. A more capable model is useful for coding.
 
 Edits must match the reviewed source exactly. Voice can also propose a new
 source file in an existing directory. It checks Python, JSON and Bash syntax
-where applicable and refuses stale edits. It does not run the generated
+where applicable, including extensionless scripts with a Bash shebang,
+and refuses stale edits. It does not run the generated
 program, execute a model-provided shell command or commit changes. Writes
 are atomic per file. A later failure can leave earlier steps completed.
 
@@ -177,6 +201,12 @@ a recognizer and the selected Piper voice. With the default voice on x86_64
 the first download is about 190 MB for English or 207 MB for Russian.
 Whisper Tiny is smaller and can struggle with short commands.
 
+Optional [Smart Turn 3.2](https://huggingface.co/pipecat-ai/smart-turn-v3)
+adds about 43 MB on x86_64, including NumPy and ONNX Runtime. Turning on
+**Smart pauses** in the menu offers the download. From the CLI, run
+`omvoid-voice smart-turn on` and then `omvoid-voice setup`. Ordinary pauses
+work without these files.
+
 Optional [Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)
 with [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13368)
 adds about 421 MB on x86_64. Use it for simple questions and check facts.
@@ -190,6 +220,8 @@ omvoid-voice doctor                     # tools, languages and pending downloads
 omvoid-voice profile auto               # by language, or choose tiny or parakeet
 omvoid-voice reply-language en
 omvoid-voice voice off                  # use on to restore speech
+omvoid-voice interrupt off              # pause recording during every reply
+omvoid-voice smart-turn off             # use ordinary pauses and command prefixes
 omvoid-voice setup --yes               # fetch only the configured assets
 omvoid-voice start                      # run in this terminal
 omvoid-voice stop

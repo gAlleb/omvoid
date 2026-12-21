@@ -35,7 +35,7 @@ def _choices():
 
 
 def _label(language, key, step):
-    rules = actions._rules(language)[3]
+    rules = actions.vocabulary(language)
     name, value = step["action"], step.get("value")
     if name == "app":
         label = rules["launch"][0].format(app=step["name"]) + f" ({value})"
@@ -96,6 +96,20 @@ def local_steps(text, language, *, multiple=False):
             return []
         result.append(step)
     return result if not multiple or len(result) > 1 else []
+
+
+def repeated_launch(text, steps, language):
+    # Recognizers sometimes repeat an entire clause, even inventing a third
+    # launch. Keep explicit sequences and relative actions subject to review.
+    if len(steps) < 2 or steps[0]["action"] not in ("launch", "app"):
+        return False
+    if any(step != steps[0] for step in steps[1:]):
+        return False
+    if re.search(r"\b(?:" + _JOIN[language] + r")\b", text, flags=re.I):
+        return False
+    words = re.sub(r"[,;.!?¡¿…]", " ", text.casefold()).split()
+    size = len(words) // len(steps)
+    return size > 0 and words == words[:size] * len(steps)
 
 
 def run(cfg, text, confirm, request) -> bool:

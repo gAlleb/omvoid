@@ -3,7 +3,9 @@
 from datetime import datetime
 from pathlib import Path
 import shutil
-import unicodedata
+
+import actions
+from settings import LANGUAGES
 
 
 _MEMINFO = Path("/proc/meminfo")
@@ -74,13 +76,12 @@ def _battery() -> str:
 
 def reply(text: str, language: str, reply_language: str) -> str | None:
     """Match a whole question before reading data. No commands or network access."""
-    query = unicodedata.normalize("NFC", text).casefold().replace("’", "'")
-    query = " ".join(query.strip().strip("¿¡!?.,…").split())
+    query = actions.request(text, language)
     topic = next((k for k, phrases in _QUESTIONS.get(language, {}).items() if query in phrases), None)
     if not topic:
         return None
     lang = language if reply_language == "auto" else reply_language
-    index = ("en", "ru", "de", "es").index(lang)
+    index = LANGUAGES.index(lang)
     try:
         if topic == "time":
             value = datetime.now().strftime("%H:%M")

@@ -52,9 +52,9 @@ def save(patch):
 
 def menu_save(patch):
     # Keep the previous working language if the user cancels a model download.
-    if patch.keys() & {"language", "reply_language", "profile", "voice", "speak"}:
+    if patch.keys() & {"language", "reply_language", "profile", "voice", "speak", "smart_turn"}:
         candidate = load(patch, persist=False)
-        if (models.path("silero") / ".complete").exists() and models.missing(candidate):
+        if models.installed("silero") and models.missing(candidate):
             if not setup(candidate, gui=True):
                 return load()
     return save(patch)
@@ -70,7 +70,7 @@ def ai_size(cfg):
 def setup(cfg, yes=False, gui=False, dictate=False):
     pending = models.missing(cfg)
     patch = {}
-    if pending and not yes and not (models.path("silero") / ".complete").exists():
+    if pending and not yes and not models.installed("silero"):
         import menu
         choices = [cfg["language"]] + [lang for lang in LANGUAGES if lang != cfg["language"]]
         title = "OMVOID Voice · " + menu.LABELS["language"][LANGUAGES.index(cfg["language"])]
@@ -102,7 +102,8 @@ def setup(cfg, yes=False, gui=False, dictate=False):
             if ai:
                 patch["brain"] = "builtin"
     elif pending and not yes:
-        label = models.RECOGNIZERS[models.profile(cfg)] + " · " + cfg["language"].upper()
+        label = ("Smart Turn 3.2" if set(pending) <= set(models.TURN_ASSETS)
+                 else models.RECOGNIZERS[models.profile(cfg)] + " · " + cfg["language"].upper())
         option = f"{tr(cfg, 'download')}  ·  {models.megabytes(pending):.1f} MB"
         if choose(cfg, "OMVOID Voice", label, [tr(cfg, "cancel"), option], gui) != 1:
             return
@@ -152,6 +153,7 @@ def doctor(cfg):
     return dict(hardware=models.hardware(), language=cfg["language"], reply_language=cfg["reply_language"],
                 recognition_language="auto" if models.profile(cfg) == "parakeet" else cfg["language"],
                 profile=models.profile(cfg), voice=models.voice(cfg) if cfg["speak"] else None,
+                smart_turn=cfg["smart_turn"] and models.turn_installed(), interrupt=cfg["interrupt"],
                 mode=cfg["mode"], brain=provider(cfg), installed_cli=list(brains.available()),
                 missing_tools=[name for name in tools if not shutil.which(name)], hud=overlay,
                 download_mb=round(models.megabytes(pending) + ai_mb, 1),
@@ -235,9 +237,9 @@ def select_brain(args):
     if name == "custom" and not args.endpoint:
         raise ValueError("Specify --endpoint https://…")
     patch = dict(brain=name, model=options[0] if options else "", endpoint=args.endpoint,
-                 key_env=args.key_env or ("VOICE_API_KEY" if name == "custom" else ""), mode="local")
+                 key_env=args.key_env or (brains.KEYS[name] if name == "custom" else ""), mode="local")
     if name in {"local", "ollama", "custom"}:
-        brains._endpoint(name, patch)
+        brains.endpoint(name, patch)
     if name in EXTERNAL:
         # Selecting a backend is separate from permission to send text to it.
         print("External answers stay off until you select 'omvoid-voice mode hybrid' or 'mode cloud'.")
@@ -257,6 +259,8 @@ def parser():
     for key in ("mode", "language", "reply_language", "profile"):
         commands.add_parser(key.replace("_", "-")).add_argument("value", choices=settings.CHOICES[key])
     commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
+    for name in ("smart-turn", "interrupt"):
+        commands.add_parser(name).add_argument("value", choices=("on", "off"))
     q = commands.add_parser("brain", help="e.g. brain agent codex, brain ollama qwen3:4b")
     q.add_argument("selection", nargs="+")
     q.add_argument("--endpoint", default="")
@@ -327,6 +331,8 @@ def main(*argv, gui=False):
             patch = {"speak": args.value != "off"}
             if args.value not in ("on", "off"):
                 patch["voice"] = args.value
+        elif cmd in ("smart-turn", "interrupt"):
+            patch = {cmd.replace("-", "_"): args.value == "on"}
         elif cmd == "reply-language":
             patch = {"reply_language": args.value}
         else:

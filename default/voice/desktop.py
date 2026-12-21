@@ -1,13 +1,12 @@
 """Exact spoken names for visible, installed desktop applications."""
 
 from functools import lru_cache
-import json
 import os
 from pathlib import Path
 import re
 import shutil
 
-from actions import _normalize
+from actions import _normalize, vocabulary
 
 
 # Only known product names have short forms. Never guess from an arbitrary prefix.
@@ -20,9 +19,8 @@ _PRODUCTS = {
 }
 # Share spoken product names with Mango's exact window lookup.
 SPOKEN_NAMES = {
-    "брейв": "brave", "брэйв": "brave", "брев": "brave", "бревь": "brave", "брей": "brave",
-    "брейф": "brave", "бреев": "brave", "брив": "brave", "breave": "brave",
-    "браузер брейв": "brave", "браузер brave": "brave", "браузер брев": "brave",
+    **{prefix + name: "brave" for prefix in ("", "браузер ")
+       for name in "brave breave брейв брэйв брев бревь брей брейф бреев брив".split()},
     "телеграм": "telegram", "телеграмм": "telegram", "обсидиан": "obsidian", "наутилус": "nautilus",
     "калькулятор": "calculator",
 }
@@ -85,7 +83,7 @@ def applications() -> dict[str, str]:
 
 @lru_cache(maxsize=4)
 def _rules(language):
-    data = json.loads((Path(__file__).with_name("commands") / f"{language}.json").read_text())
+    data = vocabulary(language)
     patterns = []
     for template in data["launch"]:
         before, after = _normalize(template).split("{app}")

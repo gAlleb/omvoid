@@ -13,7 +13,8 @@ import tempfile
 _TYPES = set("""py rs go c cc cpp h hpp cs js jsx ts tsx java kt lua rb php swift
     sh bash fish zsh html css scss vue svelte qml sql xml toml yaml yml json
     md rst txt conf ini rasi nix zig ex exs dart""".split())
-_SKIP = re.compile(r"secret|credential|token|password|private[-_]?key|(^|/)(id_[^/]+|auth|passwd|shadow)(\.|$)", re.I)
+_SKIP = re.compile(r"secret|credential|token|password|(?:private|api)[-_]?key|service[-_]?account|"
+                   r"(^|/)(id_[^/]+|auth|passwd|shadow)(\.|$)", re.I)
 _LIMIT = 96_000
 
 
@@ -80,7 +81,7 @@ def _check(name, contents):
             compile(contents, name, "exec", dont_inherit=True)
         elif name.endswith(".json"):
             json.loads(contents)
-        elif name.endswith((".sh", ".bash")):
+        elif name.endswith((".sh", ".bash")) or contents.startswith(("#!/bin/bash\n", "#!/usr/bin/env bash\n")):
             subprocess.run(["/bin/bash", "--noprofile", "--norc", "-n"], text=True, input=contents,
                            env={"PATH": os.defpath}, timeout=5, check=True, stderr=subprocess.DEVNULL)
     except (SyntaxError, ValueError, subprocess.SubprocessError):

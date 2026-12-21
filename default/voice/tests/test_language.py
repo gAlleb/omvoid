@@ -33,7 +33,7 @@ class InputLanguage(unittest.TestCase):
         cfg = settings.load(dict(language="ru", profile="parakeet", brain="codex", mode="hybrid",
                                  reply_language="ru", voice="ru-irina"))
         for lang in ("en", "de", "es", "ru", "en"):
-            with patch("menu.dialog", side_effect=["language", lang, None]):
+            with patch("menu.dialog", side_effect=["settings", "language", lang, None, None]):
                 menu.menu(cfg, main.menu_save, Mock())
             cfg = settings.load()
             self.assertEqual((cfg["language"], cfg["reply_language"], cfg["voice"]), (lang, "ru", "ru-irina"))

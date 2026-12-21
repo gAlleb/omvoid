@@ -35,6 +35,7 @@ class ProjectReview(unittest.TestCase):
         self.assertEqual(project.inventory(self.root), [])
         self.write(".gitignore", "ignored.py\n")
         for name in ("ignored.py", "auth.json", "credentials.txt", "api_token.py", ".env", ".env.json",
+                     "api_key.json", "apikey.ini", "service-account.json", "src/api-key.toml",
                      "src/.env.toml", ".git/config", "node_modules/app.js", "build/app.js", "image.png",
                      "README", "main.py", "src/lib.py", "bin/omvoid-example", "src/deeper/note.md"):
             self.write(name)
@@ -125,7 +126,9 @@ class ProjectReview(unittest.TestCase):
         self.assertEqual(other.read_text(), "original\n")
 
     def test_rejects_invalid_programs_without_running_valid_ones(self):
+        (self.root / "bin").mkdir()
         for name, content in (("a.py", "if True:"), ("a.py", "return 42"), ("b.json", "{"),
+                              ("bin/omvoid-example", "#!/bin/bash\nif true; then"),
                               ("c.sh", "if true; then"), ("d.bash", "done"), ("e.txt", "a\0b")):
             with self.subTest(name=name), self.assertRaises(RuntimeError):
                 project.edits(self.root, {}, [change(name, "", content)])

@@ -113,7 +113,7 @@ class VoiceTasks(unittest.TestCase):
 
     def test_conversation_and_screen_answers_remain_inert(self):
         with patch("session.Answer") as job, patch("session.Speech") as speech, patch("session.time.sleep"):
-            speech.return_value.transcribe.return_value = "What should I do?"
+            speech.return_value.listen.return_value.result.return_value = ("What should I do?", False)
             job.return_value.result.return_value = '["launch.browser"]'
             session.conversation({**self.cfg, "speak": False}, self.display, True, None)
             session.conversation({**self.cfg, "speak": False}, self.display, True, b"image")
@@ -121,11 +121,14 @@ class VoiceTasks(unittest.TestCase):
             self.review.assert_not_called()
 
     def test_navigation_in_every_language_and_task_cancellation(self):
+        self.enterContext(patch("models.installed", return_value=True))
+        self.enterContext(patch("session.active", return_value={}))
         for language in settings.LANGUAGES:
             for task in ("plan", "project", "code", "screen"):
                 run = Mock(return_value=None)
                 with patch("menu.dialog", side_effect=["tasks", task]) as dialog:
                     menu.menu({**self.cfg, "language": language}, Mock(), run)
+                self.assertIn("tasks", dialog.call_args_list[0].args[2])
                 self.assertIn(task, dialog.call_args.args[2])
                 run.assert_called_once_with(task)
         with patch("menu.dialog", side_effect=["tasks", None, None]) as dialog:

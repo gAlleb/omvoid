@@ -19,6 +19,7 @@ DATA = Path(PREVIEW) / "models" if PREVIEW else (
     Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "omvoid-voice")
 ARCH = platform.machine()
 ABI = f"{ARCH}-cp{sys.version_info.major}{sys.version_info.minor}"
+TURN_ASSETS = ("smart-turn", f"numpy-{ABI}", f"ort-{ABI}")
 VOICES = {lang: [key for key in CATALOG if key.startswith(lang + "-")] for lang in ("en", "ru", "de", "es")}
 BY_LANGUAGE = {"en": "canary", "de": "canary", "es": "canary", "ru": "gigaam"}
 RECOGNIZERS = {"canary": "Canary 180M", "gigaam": "GigaAM v3", "parakeet": "Parakeet v3",
@@ -42,6 +43,8 @@ def voice(cfg):
 
 def assets(cfg):
     keys = [f"{ARCH}-py3", ABI, "silero", profile(cfg)]
+    if cfg.get("smart_turn"):
+        keys.extend(TURN_ASSETS)
     if cfg["speak"]:
         keys.append(voice(cfg))
     if ABI not in CATALOG or platform.libc_ver()[0] != "glibc":
@@ -53,8 +56,16 @@ def path(key):
     return DATA / (key + "-" + CATALOG[key]["sha256"][:12])
 
 
+def installed(key):
+    return key in CATALOG and (path(key) / ".complete").is_file()
+
+
+def turn_installed():
+    return all(map(installed, TURN_ASSETS))
+
+
 def missing(cfg):
-    return [key for key in assets(cfg) if not (path(key) / ".complete").is_file()]
+    return [key for key in assets(cfg) if not installed(key)]
 
 
 def megabytes(keys):
@@ -80,6 +91,8 @@ def unpack(key, archive, dest):
             wheel.extractall(dest)
     elif key == "silero":
         archive.rename(dest / "silero_vad.onnx")
+    elif key == "smart-turn":
+        archive.rename(dest / "smart-turn.onnx")
     else:
         with tarfile.open(archive, "r|bz2") as tar:
             for member in tar:

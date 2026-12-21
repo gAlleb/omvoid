@@ -31,12 +31,31 @@ class ReviewDialogs(unittest.TestCase):
             chooser.assert_has_calls([call.destroy(), call.get_display().sync()])
 
 
-class FreefallMenu(unittest.TestCase):
+class VoiceMenu(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {"HOME": str(self.home), "PATH": str(self.home)}))
         self.terminal = self.enterContext(patch("menu.subprocess.run"))
         self.launch = self.enterContext(patch("menu.subprocess.Popen"))
+
+    def test_first_use_conversation_and_navigation(self):
+        cfg = settings.resolve({"language": "ru", "brain": "codex", "mode": "hybrid"})
+        for installed, active, keys in (
+            (False, {}, ["setup", "examples", "settings", "freefall"]),
+            (True, {}, ["toggle", "once", "dictate", "freefall", "tasks", "examples", "settings"]),
+            (True, {"state": "listening"}, ["stop", "examples", "settings"]),
+        ):
+            with patch("models.installed", return_value=installed), patch("session.active", return_value=active), \
+                    patch("menu.dialog", side_effect=["settings", "speech", None, "back", None]) as dialog:
+                menu.menu(cfg, Mock(), Mock())
+            root, settings_page, voice, back, home = dialog.call_args_list
+            self.assertEqual(list(root.args[2]), keys)
+            self.assertIn("speech", settings_page.args[2])
+            self.assertIn("smart_turn", voice.args[2])
+            self.assertEqual(settings_page.args, back.args)
+            self.assertEqual(root.args, home.args)
+            if installed:
+                self.assertIn("Codex CLI", root.args[3])
 
     def select(self, language="en"):
         save, run = Mock(), Mock()
@@ -47,6 +66,17 @@ class FreefallMenu(unittest.TestCase):
         rows = dialog.call_args.args[2]
         self.assertEqual(list(rows)[3], "freefall")
         return rows["freefall"]
+
+    def test_invalid_api_and_cancelled_consent_preserve_the_previous_provider(self):
+        cfg = settings.resolve({"language": "en"})
+        for url in ("https://host.example:0", "https://host.example/?key=test",
+                    "http://localhost", "https://host.example/v1"):
+            choices = ["settings", "brain", "custom", "model", url, None, None, None]
+            with patch("menu.dialog", side_effect=choices):
+                save = Mock()
+                menu.menu(cfg, save, Mock())
+                save.assert_not_called()
+        self.assertEqual(self.terminal.call_count, 3)
 
     def test_missing_install_opens_only_the_interactive_installer(self):
         for index, language in enumerate(settings.LANGUAGES):

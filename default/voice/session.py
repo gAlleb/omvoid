@@ -13,6 +13,7 @@ import time
 
 import actions
 import brains
+import interrupt
 import planner
 import status_answers
 from settings import RUNTIME, provider, source_name, tr
@@ -42,6 +43,8 @@ def route(text, cfg, *, screen=False, dictate=False):
             return {"route": "info", "text": answer}
         steps = planner.local_steps(text, language, multiple=True)
         if steps:
+            if planner.repeated_launch(text, steps, language):
+                return {"route": "command", **steps[0]}
             return {"route": "plan", "steps": steps}
         # Silence, clipped commands and unknown apps are not evidence of a question.
         if cfg["mode"] == "hybrid" and not actions.is_question(text, language):
@@ -189,6 +192,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
     speech = Speech(cfg)
     speech.load()
     history, job = [], None
+    workspace_until = 0
+    interruption = None
     local = tr(cfg, "local")
     pending = tr(cfg, task) if task else ""
     source = ""
@@ -196,9 +201,18 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
     def listening():
         display.show("listening", "dictating" if dictate else "listening", pending, source=source)
 
+    def level(value):
+        display.send(level=value)
+
+    def speak(text):
+        if once or not cfg["interrupt"]:
+            return speech.say(text)
+        return interrupt.speak(speech, text, level)
+
     try:
         while True:
-            if job and (once or job.ready()):
+            if interruption is None and job and (once or job.ready()):
+                workspace_until = 0
                 try:
                     answer = job.result()
                     if not image:
@@ -207,7 +221,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     source = source_name(cfg)
                     display.show("speaking", "done", answer, source=source)
                     if cfg["speak"]:
-                        speech.say(answer)
+                        interruption = speak(answer)
                     elif once:
                         time.sleep(min(45, max(3, len(answer) / 16)))
                     pending = answer
@@ -221,15 +235,22 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 if once:
                     break
 
-            audio = speech.listen(lambda v: display.send(level=v), job.ready if job else None,
-                                  on_ready=listening)
-            if audio is None:
+            interrupted = interruption is not None
+            if interrupted:
+                turn, interruption = interruption, None
+            else:
+                turn = speech.listen(level, job.ready if job else None, on_ready=listening)
+            if turn is None:
                 if job and job.ready():
                     continue
                 break
             display.show("processing", "processing")
+            text, _ = turn.result()
+            if interrupted and interrupt.is_echo(text, pending):
+                text = ""
             pending = source = ""
-            text = speech.transcribe(audio)
+            followup = time.monotonic() < workspace_until
+            workspace_until = 0
             if not text:
                 display.show("error", "unknown", source=local)
                 pending, source = tr(cfg, "unknown"), local
@@ -248,7 +269,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 else:
                     time.sleep(1.5)
                 break
-            decision = route(text, cfg, screen=image is not None, dictate=dictate)
+            decision = actions.workspace_reply(text, cfg["language"]) if followup else None
+            if not decision:
+                decision = route(text, cfg, screen=image is not None, dictate=dictate)
             if decision["route"] == "stop" or locked():
                 break
             if decision["route"] == "answer":
@@ -274,12 +297,14 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 pending = decision["text"]
                 display.show("speaking", "done", pending, source=local)
                 if cfg["speak"]:
-                    speech.say(pending)
+                    interruption = speak(pending)
                 elif once:
                     time.sleep(1.8)
             elif decision["route"] == "command":
                 try:
                     actions.execute(decision)
+                    if decision["action"] == "workspace":
+                        workspace_until = time.monotonic() + 8
                     result = "copied" if decision["action"] == "dictate" else "done"
                     display.show("speaking", result, text, source=local)
                     pending = text
@@ -292,7 +317,6 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             if once:
                 time.sleep(2.5 if decision["route"] == "unknown" else 1.2)
                 break
-            time.sleep(0.25)
     finally:
         if job:
             job.close()

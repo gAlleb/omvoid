@@ -1,0 +1,74 @@
+/* Keep the voice controls readable on busy wallpapers. */
+* {
+  background: #18191d;
+  background-alt: #ffffff14;
+  foreground: #e2e3e6;
+  selected: #a7c4ff;
+  active: #687ca8;
+  font: "Sans 12";
+  background-color: transparent;
+  text-color: @foreground;
+}
+window {
+  width: 560px;
+  location: center;
+  anchor: center;
+  border: 2px;
+  border-color: @active;
+  border-radius: 20px;
+  background-color: @background;
+  padding: 16px;
+}
+mainbox {
+  children: [ inputbar, message, listview ];
+  spacing: 10px;
+}
+inputbar {
+  children: [ prompt, entry ];
+  spacing: 12px;
+  padding: 2px 8px;
+}
+prompt {
+  font: "Sans Bold 14";
+  vertical-align: 0.5;
+}
+entry {
+  padding: 6px 12px;
+  border-radius: 9px;
+  background-color: @background-alt;
+  placeholder-color: @foreground;
+  font: "Sans 10";
+  horizontal-align: 0.0;
+  vertical-align: 0.5;
+}
+message {
+  padding: 0px 8px 8px;
+  border: 0px 0px 1px;
+  border-color: @background-alt;
+}
+textbox {
+  font: "Sans 10";
+}
+listview {
+  columns: 1;
+  lines: 10;
+  dynamic: true;
+  fixed-height: false;
+  spacing: 3px;
+  scrollbar: false;
+}
+element {
+  children: [ element-text ];
+  padding: 9px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+element-text {
+  text-color: inherit;
+  vertical-align: 0.5;
+  cursor: inherit;
+}
+element selected {
+  background-color: @selected;
+  text-color: @background;
+}

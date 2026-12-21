@@ -30,6 +30,18 @@ class VoiceSession(unittest.TestCase):
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("Unexpected process")))
         self.enterContext(patch("socket.socket", side_effect=AssertionError("Unexpected network access")))
 
+    def test_smart_pauses_are_optional_and_keep_existing_installs_offline(self):
+        for initial in ("{}", '{"language":"ru"}'):
+            self.config.write_text(initial)
+            self.assertFalse(settings.load()["smart_turn"])
+            self.assertTrue(set(models.TURN_ASSETS).isdisjoint(models.missing(settings.load())))
+        main.main("smart-turn", "on")
+        self.assertTrue(set(models.TURN_ASSETS) <= set(models.missing(settings.load())))
+        main.main("smart-turn", "off")
+        main.main("interrupt", "off")
+        cfg = settings.load()
+        self.assertFalse(cfg["smart_turn"] or cfg["interrupt"])
+
     def test_settings_are_private_and_validated(self):
         self.config.touch()
         self.assertEqual(settings.load()["language"], "ru")
@@ -150,6 +162,7 @@ class VoiceSession(unittest.TestCase):
         self.assertEqual(read_wav(wav), [0.0] * 256)
         speech = Speech.__new__(Speech)
         speech.cfg = settings.load()
+        speech.preview_vad = Mock()
         speech.vad = Mock()
         speech.vad.is_speech_detected.return_value = False
         self.assertIsNone(speech.segment(None, None, ready=lambda: True))

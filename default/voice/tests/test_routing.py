@@ -45,6 +45,7 @@ class VoiceRouting(unittest.TestCase):
             ("ru", "Переключись на Брейв.", "window", 14),
             ("ru", "Переключись на брев.", "window", 14),
             ("ru", "Открой Брейв.", "app", "brave-origin-nightly.desktop"),
+            ("ru", "Открой браузер Брив.", "app", "brave-origin-nightly.desktop"),
             ("ru", "Открой бревь.", "app", "brave-origin-nightly.desktop"),
             ("ru", "Сделай погромче.", "volume", "up"),
         ):
@@ -62,7 +63,8 @@ class VoiceRouting(unittest.TestCase):
             ("en", "Desktop?"), ("en", "Shows."), ("en", "Dictate:"),
             ("ru", "Переведи меня на 12-й стол"), ("ru", "Рабочий сто три"),
             ("ru", "Пожалуйста, не открывай Брейв"),
-            ("ru", "Открой браузер, бриф."), ("ru", "Толтри."), ("ru", "Не надо выключать звук"),
+            ("ru", "Открой бриф."), ("ru", "Открой браузер, бриф."),
+            ("ru", "Толтри."), ("ru", "Не надо выключать звук"),
             ("de", "Öffne irgendwas"), ("de", "Wechsle bitte nicht zum nächsten Desktop"),
             ("es", "¿Puedes abrir un programa desconocido?"), ("es", "Cambia al escritorio diez"),
         ):
@@ -106,6 +108,41 @@ class VoiceRouting(unittest.TestCase):
         for text in ("Open browser don't mute sound", "Volume up " * 6, "Open browser\nopen terminal"):
             self.assertEqual(session.route(text, profile("en")), {"route": "unknown"})
 
+    def test_accidental_repetitions_are_limited_to_identical_launches(self):
+        for lang, text in (("en", "Open Terminal, Open Terminal,"), ("en", "Open. The terminal."),
+                           ("ru", "Открой терминал. Открой терминал."), ("en", "Open terminal " * 3)):
+            self.assertEqual(session.route(text, profile(lang)),
+                             dict(route="command", action="launch", value="terminal"))
+        for text in ("Open terminal and then open terminal", "Volume up, volume up",
+                     "Open terminal, launch terminal", "Next workspace. Next workspace."):
+            self.assertEqual(session.route(text, profile("en"))["route"], "plan", text)
+
+    def test_polite_questions_and_navigation(self):
+        for lang, text in (("en", "What time is it, please?"), ("en", "Could you tell me the time?"),
+                           ("ru", "Сколько времени, пожалуйста?"), ("de", "Wie spät ist es bitte?"),
+                           ("es", "¿Qué hora es, por favor?")):
+            self.assertEqual(session.route(text, profile(lang))["route"], "info", text)
+        for text, expected in (("Переведи на третий рабочий стол", "command"),
+                               ("Переведи на 12-й стол", "unknown"),
+                               ("Переведи на английский слово стол", "answer")):
+            self.assertEqual(session.route(text, profile("ru"))["route"], expected, text)
+
+    def test_interruptions_are_routed_once_and_echoes_never_trigger_actions(self):
+        cfg = {**profile("en"), "speak": True}
+        for question, reply, expected in (("What time is it?", "", 1),
+                                          ("Why is the sky blue?", "Here is an answer.", 1),
+                                          ("Why is the sky blue?", "Try saying open terminal.", 0)):
+            with patch("session.locked", return_value=False), patch("session.Speech") as engine, \
+                    patch("session.Answer") as answer, patch("interrupt.speak") as speak, \
+                    patch("actions.execute") as execute:
+                engine.return_value.listen.side_effect = [Mock(**{"result.return_value": (question, False)}), None]
+                answer.return_value.result.return_value = reply
+                speak.return_value.result.return_value = ("Open terminal", False)
+                session.conversation(cfg, Mock(), False, None)
+                self.assertEqual(answer.call_count, int(bool(reply)))
+                self.assertEqual(execute.call_count, expected)
+                self.assertEqual(speak.call_count, 1)
+
     def test_retry_then_local_then_question_in_one_session(self):
         ui = Mock()
         texts = iter(["Open mystery app.", "Switch to workspace 3.", "Why is the sky blue?", "Stop"])
@@ -113,13 +150,12 @@ class VoiceRouting(unittest.TestCase):
                 patch("session.Speech") as engine, patch("session.Answer") as answer, \
                 patch("actions.execute") as execute:
             def audio(level, ready, *, on_ready):
-                if not engine.return_value.transcribe.called:
+                if engine.return_value.listen.call_count == 1:
                     ui.show.assert_not_called()
                 on_ready()
-                return [0.1]
+                return Mock(**{"result.return_value": (next(texts), False)})
 
             engine.return_value.listen.side_effect = audio
-            engine.return_value.transcribe.side_effect = lambda _: next(texts)
             answer.return_value.ready.return_value = True
             answer.return_value.result.return_value = "Scattering of light."
             session.conversation(profile("en"), ui, False, None)

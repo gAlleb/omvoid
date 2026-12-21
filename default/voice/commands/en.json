@@ -16,6 +16,7 @@
     "take me to", "take me to the", "move to", "move to the", "jump to", "jump to the",
     "change to", "change to the", "switch", "to the", "to", "which to the"
   ],
+  "followup": ["now", "now the", "now to", "now to the", "and now", "to", "to the"],
   "numbers": [
     ["one", "first", "1st"], ["two", "second", "2nd"], ["three", "third", "3rd"],
     ["four", "fourth", "4th"], ["five", "fifth", "5th"], ["six", "sixth", "6th"],

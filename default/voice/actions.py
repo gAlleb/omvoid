@@ -44,9 +44,10 @@ def _normalize(text: str) -> str:
     return " ".join(text.strip(" .,!¡?¿…").replace(",", " ").split())
 
 
-def _request(text, rules):
+def request(text, language):
     # Strip only known request words. Keep negation and all other words intact.
-    key = _normalize(text)
+    rules = vocabulary(language)
+    key = _normalize(text.replace("’", "'"))
     for word in rules["please"]:
         key = (" " + key + " ").replace(" " + word + " ", " ").strip()
     for prefix in rules["requests"]:
@@ -57,11 +58,13 @@ def _request(text, rules):
 
 def is_question(text: str, language: str) -> bool:
     """Allow recognizable questions and reasoning requests, never a miss by default."""
-    rules = _rules(language)[3]
-    key = _request(text.replace("’", "'"), rules)
+    rules = vocabulary(language)
+    key = request(text, language)
     # A navigation request can start with a question verb, e.g. "переведи меня на".
     if language == "ru":
         key = key.removeprefix("а ")
+        if key.startswith("переведи на "):
+            return not re.match(r"переведи на (?:\d|(?:\S+ )?(?:рабочий )?(?:стол|экран)\b)", key)
     if any(key == p or key.startswith(p + " ") for p in rules["navigate"]):
         return False
     # "Switch to Brave" can lose its first consonant. Never treat it as a question.
@@ -86,18 +89,25 @@ def _command_words(key, language):
 
 
 @lru_cache(maxsize=4)
-def _rules(language: str):
+def vocabulary(language: str):
     if language not in ("en", "ru", "de", "es"):
         raise ValueError(f"Unsupported language: {language}")
     path = Path(__file__).with_name("commands") / f"{language}.json"
     data = json.loads(path.read_text(encoding="utf-8"))
+    data["navigate"].sort(key=len, reverse=True)
+    return data
+
+
+@lru_cache(maxsize=4)
+def _rules(language):
+    data = vocabulary(language)
     phrases = {}
 
     def add(phrase, name, value=None):
         key = _normalize(phrase)
         action = (name, value)
         if not key or action not in _COMMANDS or phrases.get(key, action) != action:
-            raise ValueError(f"Invalid or ambiguous command in {path.name}: {phrase}")
+            raise ValueError(f"Invalid or ambiguous command in {language}: {phrase}")
         phrases[key] = action
 
     for command, variants in data["phrases"].items():
@@ -113,14 +123,13 @@ def _rules(language: str):
             for word in [str(number), *words]:
                 add(pattern.replace("{n}", word), "workspace", number)
 
-    data["navigate"].sort(key=len, reverse=True)
     prefixes = "|".join(re.escape(p) for p in data["dictate"])
     dictate = re.compile(rf"(?:{prefixes})(?:\s*[:,.]\s*|\s+)(.+)", re.IGNORECASE)
-    return phrases, dictate, {_normalize(p) for p in data["stop"]}, data
+    return phrases, dictate, {_normalize(p) for p in data["stop"]}
 
 
 def parse(text: str, language: str, *, fixed_only=False) -> dict | None:
-    phrases, dictate, _, rules = _rules(language)
+    phrases, dictate, _ = _rules(language)
     text = text.strip()
     if any(ord(c) < 32 for c in text):
         return None
@@ -130,12 +139,13 @@ def parse(text: str, language: str, *, fixed_only=False) -> dict | None:
         if any(c.isalnum() for c in payload):
             return {"action": "dictate", "value": payload}
         return None
-    key = _request(text, rules)
-    destination = _command_words(key, language)
+    key = request(text, language)
+    # A pause inside a command can appear as a sentence break in the transcript.
+    destination = _command_words(key.replace(". ", " "), language)
     command = phrases.get(destination)
     if not command:
         # Strip a single navigation verb only from a complete destination.
-        for prefix in rules["navigate"]:
+        for prefix in vocabulary(language)["navigate"]:
             if destination.startswith(prefix + " "):
                 target = phrases.get(destination[len(prefix) + 1:])
                 if target and (target[0] == "workspace" or target in (("focus", "next"), ("focus", "previous"))):
@@ -152,12 +162,24 @@ def parse(text: str, language: str, *, fixed_only=False) -> dict | None:
 
 
 def is_stop(text: str, language: str) -> bool:
-    _, _, stop, rules = _rules(language)
-    return _request(text.strip(), rules) in stop
+    return request(text, language) in _rules(language)[2]
+
+
+def workspace_reply(text, language):
+    """An isolated number or ordinal, only in the next turn after a workspace change."""
+    if not text.isprintable() or "?" in text or "¿" in text or text.lstrip().startswith((".", ",", "…")):
+        return None
+    prefix, _, word = _normalize(text).rpartition(" ")
+    rules = vocabulary(language)
+    if prefix and prefix not in rules["followup"]:
+        return None
+    for number, forms in enumerate(rules["numbers"], 1):
+        if word == str(number) or any(word == _normalize(form) for form in forms):
+            return dict(route="command", action="workspace", value=number)
 
 
 def examples(language: str) -> list[str]:
-    return list(_rules(language)[3]["examples"])
+    return list(vocabulary(language)["examples"])
 
 
 def prepare(action: dict) -> list[str]:
@@ -180,7 +202,11 @@ def execute(action: dict) -> None:
         import desktop
         return desktop.launch(action.get("value"))
     argv = prepare(action)
-    if action["action"] in ("launch", "screenshot"):
+    if argv[0] == "mmsg":
+        # Mango reports failed dispatches in JSON even when mmsg exits zero.
+        import windows
+        windows.dispatch(*argv[2:])
+    elif action["action"] in ("launch", "screenshot"):
         # GUI apps and interactive region selection must not block the listener.
         subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

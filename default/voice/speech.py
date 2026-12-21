@@ -1,16 +1,20 @@
 """Offline speech, with PipeWire open only for the current turn."""
 from array import array
-import math
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import math
 import os
 import select
 import subprocess
+import sys
 import textwrap
 import time
 import unicodedata
 import wave
 
 import models
+from endpoint import MIN_SPEECH_MS, Turn
 
 
 def samples(pcm):
@@ -43,6 +47,28 @@ def write_wav(filename, rate, pcm):
         out.writeframes(pcm)
 
 
+@contextmanager
+def pipewire(binary, rate, target="", *, pinned=False):
+    args = [binary, "--raw", "--rate", str(rate), "--channels", "1", "--format", "s16"]
+    if target:
+        args += ["--target", target]
+    if pinned:
+        # Never move ongoing playback or capture from headphones to speakers.
+        args += ["--latency", "32ms", "-P",
+                 "{ node.dont-fallback = true node.dont-reconnect = true node.dont-move = true }"]
+    io = dict(stdout=subprocess.PIPE, bufsize=0) if binary == "pw-record" else dict(stdin=subprocess.PIPE)
+    with subprocess.Popen([*args, "-"], **io) as proc:
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+
 class Speech:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -50,8 +76,9 @@ class Speech:
         self.threads = min(4, max(1, models.hardware()["cpus"] // 2))
         self.speaker = None
         self.recognizer = None
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-local")
 
-    def load(self):
+    def _load_recognizer(self):
         kind = models.profile(self.cfg)
         directory = models.path(kind)
         recognizer = self.lib.OfflineRecognizer
@@ -80,17 +107,32 @@ class Speech:
                 num_threads=self.threads)
         else:
             raise ValueError(f"Unknown speech recognizer: {kind}")
+
+    def load(self):
+        self._load_recognizer()
         cfg = self.lib.VadModelConfig()
         cfg.sample_rate = 16000
         cfg.silero_vad.model = str(models.path("silero") / "silero_vad.onnx")
         cfg.silero_vad.min_silence_duration = self.cfg["silence_ms"] / 1000
-        cfg.silero_vad.min_speech_duration = 0.18
+        cfg.silero_vad.min_speech_duration = MIN_SPEECH_MS / 1000
         cfg.silero_vad.max_speech_duration = 24
         self.vad = self.lib.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
+        # Advancing by whole 32 ms frames keeps the predicted sample boundary
+        # identical to the final one when the speaker does not continue.
+        pause = self.cfg["silence_ms"]
+        cfg.silero_vad.min_silence_duration = (200 + (pause - 200) % 32) / 1000
+        self.preview_vad = self.lib.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
+        from endpoint_model import load_detector
+        try:
+            self.turn_complete = load_detector(self.cfg)
+        except Exception as error:
+            # ONNX Runtime's native loader errors inherit directly from Exception.
+            print(f"Smart Turn unavailable: {error}", file=sys.stderr)
+            self.turn_complete = None
 
     def transcribe(self, audio):
         if self.recognizer is None:
-            self.load()
+            self._load_recognizer()
         stream = self.recognizer.create_stream()
         stream.accept_waveform(16000, audio)
         self.recognizer.decode_stream(stream)
@@ -111,35 +153,37 @@ class Speech:
         pcm = array("h", (int(max(-1, min(x, 1)) * 32767) for x in audio.samples))
         return audio.sample_rate, pcm.tobytes()
 
-    def say(self, text):
+    def chunks(self, text):
         # Bound the first synthesis pass even when an agent returns a long paragraph.
         for part in textwrap.wrap(text, width=200):
             if not any(c.isalnum() for c in part):
                 continue
-            rate, pcm = self.synthesize(part)
-            subprocess.run(["pw-play", "--raw", "--rate", str(rate), "--channels", "1",
-                            "--format", "s16", "-"], input=pcm, check=True, timeout=90)
+            yield self.synthesize(part)
 
-    def listen(self, level, ready=None, *, on_ready=None):
+    def say(self, text):
+        for rate, pcm in self.chunks(text):
+            with pipewire("pw-play", rate) as player:
+                player.communicate(pcm, timeout=90)
+                if player.returncode:
+                    raise RuntimeError("Playback failed")
+
+    def listen(self, level, ready=None, *, on_ready=None, pinned_mic=None):
         self.vad.reset()
-        # Never feed a spoken answer back into the recognizer. The recording process
-        # is gone before running an action, sending text to a provider or playing audio.
-        cmd = ["pw-record", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16"]
-        if self.cfg["microphone"]:
-            cmd += ["--target", self.cfg["microphone"]]
-        process = subprocess.Popen([*cmd, "-"], stdout=subprocess.PIPE, bufsize=0)
-        try:
-            return self.segment(process.stdout, level, ready, on_ready=on_ready)
-        finally:
-            process.terminate()
-            try:
-                process.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-            process.stdout.close()
+        target = pinned_mic or self.cfg["microphone"]
+        with pipewire("pw-record", 16000, target, pinned=bool(pinned_mic)) as recorder:
+            if pinned_mic and not select.select([recorder.stdout], [], [], 1)[0]:
+                raise RuntimeError("No audio from the selected source")
+            return self.segment(recorder.stdout, level, ready, on_ready=on_ready)
 
     def segment(self, source, level, ready=None, *, on_ready=None):
+        """Return the final recognition job so the microphone can close before we wait."""
+        turn = Turn(self)
+        try:
+            return self._capture(turn, source, level, ready, on_ready)
+        finally:
+            turn.cancel()
+
+    def _capture(self, turn, source, level, ready, on_ready):
         window = 512 * 2
         buf = bytearray()
         # Keep the onset of short commands even if VAD fires after the first word.
@@ -148,8 +192,17 @@ class Speech:
         start = time.monotonic()
         idle = self.cfg["idle_timeout"]
         last_meter = 0
-        while time.monotonic() - start < idle or self.vad.is_speech_detected() or ready:
-            if ready and ready() and not self.vad.is_speech_detected():
+
+        def crop(first, last):
+            offset = captured - len(recent) * (window // 2)
+            # Keep 400 ms of pre-roll and 160 ms after the end. Never accept
+            # a clipped suffix as a command after a very long utterance.
+            if first < offset:
+                raise RuntimeError("Voice input is too long")
+            return samples(b"".join(recent)[2 * max(0, first - offset - 6400) : 2 * (last - offset + 2560)])
+
+        while time.monotonic() - start < idle or self.vad.is_speech_detected() or ready or turn.start is not None:
+            if ready and ready() and not self.vad.is_speech_detected() and turn.start is None:
                 return None
             if time.monotonic() - start > (self.cfg["timeout"] if ready else idle) + 26:
                 return None
@@ -175,13 +228,7 @@ class Speech:
             if now - last_meter >= 0.06:
                 level(min(1.0, math.sqrt(sum(x*x for x in frame) / len(frame)) * 8))
                 last_meter = now
-            if not self.vad.empty():
-                # Silero shortens its silence threshold on long utterances. Use
-                # its actual boundaries with 400 ms of pre-roll and 100 ms after.
-                detected = self.vad.front
-                offset = captured - len(recent) * len(frame)
-                first = detected.start - offset
-                last = first + len(detected.samples)
-                self.vad.pop()
-                return samples(b"".join(recent)[2 * max(0, first - 6400) : 2 * (last + 1600)])
+            job = turn.accept(frame, captured, crop)
+            if job is not None:
+                return job
         return None

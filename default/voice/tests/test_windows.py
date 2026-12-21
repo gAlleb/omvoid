@@ -99,6 +99,13 @@ class WindowFocus(unittest.TestCase):
                 windows.focus(number, appid)
         self.run.assert_not_called()
 
+    def test_workspace_requires_a_positive_ipc_acknowledgement(self):
+        import actions
+        for result in ({"success": False}, {"error": "invalid tag"}, {}):
+            self.run.return_value = response(result)
+            with self.assertRaises(OSError):
+                actions.execute({"action": "workspace", "value": 3})
+
     def test_missing_socket_bad_json_and_dispatch_errors(self):
         with patch.dict("os.environ", {"MANGO_INSTANCE_SIGNATURE": ""}):
             self.assertEqual(windows.clients(), [])

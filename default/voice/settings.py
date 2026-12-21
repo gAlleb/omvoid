@@ -16,7 +16,8 @@ INTERNAL = {"local", "ollama", "builtin"}
 EXTERNAL = {"codex", "claude", "gemini", "openai", "openrouter", "custom"}
 DEFAULT = dict(language="auto", reply_language="auto", profile="auto", speak=True, voice="auto",
                mode="local", brain="off", model="", endpoint="", key_env="",
-               idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="")
+               idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
+               smart_turn=False, interrupt=True)
 CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
                mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
                brain=INTERNAL | EXTERNAL | {"off"})
@@ -60,6 +61,9 @@ def load(patch=None, *, persist=True):
     raw = json.loads(CONFIG.read_text().strip() or "{}") if CONFIG.exists() else {}
     if not isinstance(raw, dict):
         raise ValueError(f"Invalid preferences in {CONFIG}")
+    # Keep existing offline installations usable without a forced download.
+    if "smart_turn" not in raw:
+        raw["smart_turn"] = models.turn_installed()
     if patch:
         # An explicit input language takes precedence over Parakeet's detection.
         if "language" in patch and raw.get("profile") == "parakeet":

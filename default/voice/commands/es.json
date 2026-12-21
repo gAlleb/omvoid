@@ -14,6 +14,7 @@
     "ve al", "ir al", "vuelve al", "cambia al", "cámbiame al", "cambiar al", "pasa al", "pasar al",
     "llévame al", "llevame al", "muévete al", "cambia a", "cambia a la", "cambia el", "ve a la", "ve a", "al"
   ],
+  "followup": ["ahora", "ahora el", "ahora al", "y ahora", "y ahora al", "al"],
   "numbers": [
     ["uno", "primer", "primero"], ["dos", "segundo"], ["tres", "tercer", "tercero"],
     ["cuatro", "cuarto"], ["cinco", "quinto"], ["seis", "sexto"],

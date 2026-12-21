@@ -14,6 +14,7 @@
     "wechsle auf", "wechsle auf die", "wechsle auf den", "geh zu", "geh zum", "geh zur",
     "gehe zu", "gehe zum", "gehe zur", "schalte zum", "schalte zur", "wechselt zur", "wechselt zum", "zum", "zur"
   ],
+  "followup": ["jetzt", "jetzt die", "jetzt zum", "jetzt zur", "und jetzt", "zum", "zur"],
   "numbers": [
     ["eins", "erste", "ersten"], ["zwei", "zweite", "zweiten"], ["drei", "dritte", "dritten"],
     ["vier", "vierte", "vierten"], ["fünf", "fünfte", "fünften"], ["sechs", "sechste", "sechsten"],

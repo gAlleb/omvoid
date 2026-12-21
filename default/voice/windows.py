@@ -54,8 +54,13 @@ def _mmsg(*args):
         raise OSError("Could not contact Mango") from None
     # mmsg can return a JSON error even with exit status zero.
     if not isinstance(data, dict) or "error" in data:
-        raise OSError("Mango could not find the requested window")
+        raise OSError("Mango rejected the request")
     return data
+
+
+def dispatch(*args):
+    if _mmsg("dispatch", *args).get("success") is not True:
+        raise OSError("Mango did not accept the command")
 
 
 def clients() -> list[dict]:
@@ -99,9 +104,7 @@ def focus(client_id: int, appid: str) -> None:
     expected = {"id": client_id, "appid": appid}
     if [c for c in clients() if c["appid"].casefold() == appid.casefold()] != [expected]:
         raise OSError("The requested window is no longer unique or available")
-    result = _mmsg("dispatch", "focusid", f"client,{client_id}")
-    if result.get("success") is not True:
-        raise OSError("Mango could not focus the window")
+    dispatch("focusid", f"client,{client_id}")
     current = _mmsg("get", "focusing-client")
     if current.get("id") != client_id or current.get("appid") != appid:
         raise OSError("Mango did not focus the requested window")
