@@ -1,17 +1,23 @@
 {
   "stop": ["stop", "stop listening", "sto listening", "stop voice control", "go to sleep"],
   "dictate": ["dictate", "dictation", "copy to clipboard", "copy to the clipboard"],
+  "please": ["please"],
+  "requests": ["can you", "could you", "would you", "will you", "would you mind"],
+  "navigate": [
+    "switch to", "switch to the", "switch me to", "switch me to the", "go to", "go to the",
+    "take me to", "take me to the", "move to", "move to the", "jump to", "jump to the",
+    "change to", "change to the", "twitch to", "twitch to the"
+  ],
   "numbers": [
-    ["one", "first"], ["two", "second"], ["three", "third"],
-    ["four", "fourth"], ["five", "fifth"], ["six", "sixth"],
-    ["seven", "seventh"], ["eight", "eighth"], ["nine", "ninth"]
+    ["one", "first", "1st"], ["two", "second", "2nd"], ["three", "third", "3rd"],
+    ["four", "fourth", "4th"], ["five", "fifth", "5th"], ["six", "sixth", "6th"],
+    ["seven", "seventh", "7th"], ["eight", "eighth", "8th"], ["nine", "ninth", "9th"]
   ],
   "workspace": [
-    "workspace {n}", "desktop {n}", "go to workspace {n}", "go to desktop {n}",
-    "switch to workspace {n}", "switch to desktop {n}", "switch to the {n} workspace",
-    "{n} workspace", "{n} desktop"
+    "workspace {n}", "desktop {n}", "workspace number {n}", "desktop number {n}",
+    "{n} workspace", "{n} desktop", "work space {n}", "{n} work space", "workspace #{n}", "desktop #{n}"
   ],
-  "launch": ["open {app}", "open the {app}", "launch {app}", "start {app}"],
+  "launch": ["open {app}", "open the {app}", "open my {app}", "open up {app}", "open up the {app}", "launch {app}", "launch the {app}", "start {app}", "start the {app}"],
   "apps": {
     "browser": ["browser", "web browser", "default browser"],
     "terminal": ["terminal", "alacritty"],
@@ -22,8 +28,8 @@
     "obsidian": ["obsidian"]
   },
   "phrases": {
-    "workspace.next": ["next workspace", "next desktop", "workspace right"],
-    "workspace.previous": ["previous workspace", "previous desktop", "workspace left"],
+    "workspace.next": ["next workspace", "next desktop", "next work space", "workspace right", "workspace on the right", "desktop on the right"],
+    "workspace.previous": ["previous workspace", "previous desktop", "previous work space", "workspace left", "workspace on the left", "desktop on the left"],
     "focus.left": ["focus left", "focus window left", "focus the window on the left"],
     "focus.right": ["focus right", "focus window right", "focus the window on the right"],
     "focus.up": ["focus up", "focus window above", "focus the window above"],
@@ -44,7 +50,8 @@
     "screenshot": ["take a screenshot", "take screenshot", "capture a region", "screenshot region"]
   },
   "examples": [
-    "Workspace three", "Next workspace", "Open browser", "Launch terminal", "Open files",
+    "Switch to workspace number three", "Switch to the next workspace", "Go to the previous desktop",
+    "Open browser", "Launch terminal", "Open files",
     "Focus right", "Window overview", "Volume down", "Increase brightness", "Next track",
     "Take a screenshot", "Dictate: Hello, world!", "Stop listening"
   ]

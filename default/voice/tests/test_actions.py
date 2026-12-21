@@ -54,6 +54,47 @@ class VoiceActions(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(actions.prepare(actions.parse(text, "ru")), ["mmsg", "dispatch", expected])
 
+    def test_natural_requests_and_recognizer_variations(self):
+        for lang, phrase, target in (
+            ("en", "Switch to the next workspace.", "next"),
+            ("en", "Twitch to the next workspace.", "next"),
+            ("en", "Go to the previous desktop", "previous"),
+            ("en", "Switch to the eighth desktop", 8),
+            ("en", "Could you switch to workspace number three, please?", 3),
+            ("en", "Please take me to the 4th work space!", 4),
+            ("ru", "Переключи меня, пожалуйста, на пятый рабочий стол", 5),
+            ("ru", "Можешь перейти на рабочий стол номер семь?", 7),
+            ("ru", "Переключись на предыдущий экран", "previous"),
+            ("de", "Wechsle bitte zum nächsten Desktop.", "next"),
+            ("de", "Kannst du zur dritten Arbeitsfläche wechseln?", 3),
+            ("de", "Geh zum 8. Desktop", 8),
+            ("es", "¿Puedes cambiar al escritorio número tres, por favor?", 3),
+            ("es", "Llévame al siguiente espacio de trabajo.", "next"),
+            ("es", "Vuelve al escritorio anterior", "previous"),
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(actions.parse(phrase, lang), {"action": "workspace", "value": target})
+
+    def test_wrappers_keep_commands_whole(self):
+        for lang, phrase in (
+            ("en", "Could you please open the browser?"), ("ru", "Открой мне, пожалуйста, браузер"),
+            ("de", "Kannst du bitte den Browser öffnen?"), ("es", "¿Puedes abrir el navegador, por favor?"),
+        ):
+            self.assertEqual(actions.parse(phrase, lang), {"action": "launch", "value": "browser"})
+        self.assertEqual(actions.parse("Dictate: Please switch to desktop three", "en"),
+                         {"action": "dictate", "value": "Please switch to desktop three"})
+        for lang, phrase in (
+            ("en", "Please don't switch to the next workspace."),
+            ("en", "Could you switch to the next workspace and open the browser?"),
+            ("en", "Switch to the next track"), ("en", "Go to open browser"),
+            ("en", "Twitch to desktop 11"), ("en", "What does switch to desktop three mean?"),
+            ("ru", "Пожалуйста, не переключайся на третий стол"),
+            ("de", "Wechsle bitte nicht zum nächsten Desktop"),
+            ("es", "No cambies al siguiente escritorio, por favor"),
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(actions.parse(phrase, lang))
+
     def test_localized_app_and_media_controls(self):
         for lang, text, argv in (
             ("de", "Öffne den Browser!", ["omvoid-launch-browser"]),

@@ -44,6 +44,17 @@ def _normalize(text: str) -> str:
     return " ".join(text.strip(" .,!¡?¿…").replace(",", " ").split())
 
 
+def _request(text, rules):
+    # Strip only known request words. Keep negation and all other words intact.
+    key = _normalize(text)
+    for word in rules["please"]:
+        key = (" " + key + " ").replace(" " + word + " ", " ").strip()
+    for prefix in rules["requests"]:
+        if key.startswith(prefix + " "):
+            return key[len(prefix) + 1:]
+    return key
+
+
 @lru_cache(maxsize=4)
 def _rules(language: str):
     if language not in ("en", "ru", "de", "es"):
@@ -72,13 +83,14 @@ def _rules(language: str):
             for word in [str(number), *words]:
                 add(pattern.replace("{n}", word), "workspace", number)
 
+    data["navigate"].sort(key=len, reverse=True)
     prefixes = "|".join(re.escape(p) for p in data["dictate"])
     dictate = re.compile(rf"(?:{prefixes})(?:\s*[:,.]\s*|\s+)(.+)", re.IGNORECASE)
-    return phrases, dictate, {_normalize(p) for p in data["stop"]}, data["examples"]
+    return phrases, dictate, {_normalize(p) for p in data["stop"]}, data
 
 
 def parse(text: str, language: str) -> dict | None:
-    phrases, dictate, _, _ = _rules(language)
+    phrases, dictate, _, rules = _rules(language)
     text = text.strip()
     if any(ord(c) < 32 for c in text):
         return None
@@ -88,7 +100,17 @@ def parse(text: str, language: str) -> dict | None:
         if any(c.isalnum() for c in payload):
             return {"action": "dictate", "value": payload}
         return None
-    command = phrases.get(_normalize(text))
+    key = _request(text, rules)
+    command = phrases.get(key)
+    if not command:
+        # Strip a single navigation verb only from a complete destination.
+        # Parakeet can hear "switch to" as "twitch to" in short phrases.
+        for prefix in rules["navigate"]:
+            if key.startswith(prefix + " "):
+                target = phrases.get(key[len(prefix) + 1:])
+                if target and (target[0] == "workspace" or target in (("focus", "next"), ("focus", "previous"))):
+                    command = target
+                    break
     if not command:
         return None
     name, value = command
@@ -96,11 +118,12 @@ def parse(text: str, language: str) -> dict | None:
 
 
 def is_stop(text: str, language: str) -> bool:
-    return _normalize(text.strip()) in _rules(language)[2]
+    _, _, stop, rules = _rules(language)
+    return _request(text.strip(), rules) in stop
 
 
 def examples(language: str) -> list[str]:
-    return list(_rules(language)[3])
+    return list(_rules(language)[3]["examples"])
 
 
 def prepare(action: dict) -> list[str]:

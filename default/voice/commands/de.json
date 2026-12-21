@@ -1,14 +1,23 @@
 {
   "stop": ["stopp", "stop", "hör auf zuzuhören", "nicht mehr zuhören", "sprachsteuerung beenden"],
   "dictate": ["diktat", "diktiere", "in die zwischenablage", "kopiere in die zwischenablage"],
+  "please": ["bitte"],
+  "requests": ["kannst du", "könntest du", "würdest du"],
+  "navigate": [
+    "wechsle zu", "wechsle zum", "wechsle zur", "wechsel zu", "wechsel zum", "wechsel zur",
+    "wechsle auf", "wechsle auf die", "wechsle auf den", "geh zu", "geh zum", "geh zur",
+    "gehe zu", "gehe zum", "gehe zur", "schalte zum", "schalte zur", "zum", "zur"
+  ],
   "numbers": [
     ["eins", "erste", "ersten"], ["zwei", "zweite", "zweiten"], ["drei", "dritte", "dritten"],
     ["vier", "vierte", "vierten"], ["fünf", "fünfte", "fünften"], ["sechs", "sechste", "sechsten"],
     ["sieben", "siebte", "siebten"], ["acht", "achte", "achten"], ["neun", "neunte", "neunten"]
   ],
   "workspace": [
-    "arbeitsfläche {n}", "arbeitsbereich {n}", "desktop {n}", "wechsle zu arbeitsfläche {n}",
-    "wechsle zu desktop {n}", "wechsle zur {n} arbeitsfläche", "{n} arbeitsfläche"
+    "arbeitsfläche {n}", "arbeitsbereich {n}", "desktop {n}", "{n} arbeitsfläche",
+    "{n} arbeitsbereich", "{n} desktop", "{n}. arbeitsfläche", "{n}. desktop", "{n}. arbeitsbereich",
+    "arbeitsfläche nummer {n}", "desktop nummer {n}", "arbeitsbereich nummer {n}",
+    "zur {n} arbeitsfläche wechseln", "zum {n} desktop wechseln", "zu desktop {n} wechseln"
   ],
   "launch": ["öffne {app}", "starte {app}", "{app} öffnen", "{app} starten"],
   "apps": {
@@ -21,14 +30,14 @@
     "obsidian": ["obsidian"]
   },
   "phrases": {
-    "workspace.next": ["nächste arbeitsfläche", "nächster desktop", "arbeitsfläche rechts"],
-    "workspace.previous": ["vorherige arbeitsfläche", "vorheriger desktop", "arbeitsfläche links"],
+    "workspace.next": ["nächste arbeitsfläche", "nächsten arbeitsfläche", "nächster desktop", "nächsten desktop", "nächster arbeitsbereich", "nächsten arbeitsbereich", "arbeitsfläche rechts", "zur nächsten arbeitsfläche wechseln", "zum nächsten desktop wechseln"],
+    "workspace.previous": ["vorherige arbeitsfläche", "vorherigen arbeitsfläche", "vorheriger desktop", "vorherigen desktop", "vorigen desktop", "vorheriger arbeitsbereich", "vorherigen arbeitsbereich", "arbeitsfläche links", "zur vorherigen arbeitsfläche wechseln", "zum vorherigen desktop wechseln"],
     "focus.left": ["fokus links", "fokus nach links", "fenster links"],
     "focus.right": ["fokus rechts", "fokus nach rechts", "fenster rechts"],
     "focus.up": ["fokus oben", "fokus nach oben", "fenster oben"],
     "focus.down": ["fokus unten", "fokus nach unten", "fenster unten"],
-    "focus.next": ["nächstes fenster", "fenster wechseln"],
-    "focus.previous": ["vorheriges fenster"],
+    "focus.next": ["nächstes fenster", "nächsten fenster", "fenster wechseln"],
+    "focus.previous": ["vorheriges fenster", "vorherigen fenster"],
     "overview": ["fensterübersicht", "zeige alle fenster", "alle fenster anzeigen", "fensterübersicht umschalten"],
     "volume.up": ["lautstärke erhöhen", "mach lauter", "ton lauter"],
     "volume.down": ["lautstärke verringern", "mach leiser", "mach leise", "ton leiser", "ton leise"],
@@ -43,7 +52,7 @@
     "screenshot": ["screenshot machen", "mach einen screenshot", "bildschirmfoto aufnehmen", "bildschirmfoto machen"]
   },
   "examples": [
-    "Arbeitsfläche drei", "Nächste Arbeitsfläche", "Öffne den Browser", "Starte das Terminal",
+    "Wechsle zur dritten Arbeitsfläche", "Wechsle zum nächsten Desktop", "Öffne den Browser", "Starte das Terminal",
     "Öffne Dateien", "Fokus nach rechts", "Fensterübersicht", "Ton leiser", "Helligkeit erhöhen",
     "Nächster Titel", "Screenshot machen", "Diktat: Hallo, Welt!", "Hör auf zuzuhören"
   ]
