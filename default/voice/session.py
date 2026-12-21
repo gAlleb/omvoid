@@ -106,7 +106,7 @@ class Display:
         tmp.replace(STATE)
         if (self.hud is None or self.hud.poll() is not None) and sys.stderr.isatty():
             print(title, text, file=sys.stderr, flush=True)
-        self.send(state=state, title=title, text=text[:500])
+        self.send(state=state, title=title, text=text)
 
     def close(self):
         if self.hud:
@@ -190,9 +190,9 @@ def conversation(cfg, display, once, image, dictate=False):
                     display.show("speaking", "done", answer)
                     if cfg["speak"]:
                         speech.say(answer)
-                    else:
-                        time.sleep(3)
-                    pending = answer[:140]
+                    elif once:
+                        time.sleep(min(45, max(3, len(answer) / 16)))
+                    pending = answer
                 except RuntimeError as error:
                     display.show("error", "error", str(error))
                     time.sleep(3)
@@ -237,7 +237,7 @@ def conversation(cfg, display, once, image, dictate=False):
                     actions.execute(decision)
                     result = "copied" if decision["action"] == "dictate" else "done"
                     display.show("speaking", result, text)
-                    pending = tr(cfg, result) + " · " + text
+                    pending = text
                 except (subprocess.SubprocessError, OSError) as e:
                     pending = str(e)
                     display.show("error", "error", pending)

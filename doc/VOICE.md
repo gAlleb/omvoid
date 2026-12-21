@@ -13,6 +13,7 @@ Start listening separately after setup.
 | Middle click | Listen for a single command or question |
 | Ask about the screen | Confirm the provider, select a region and speak one question |
 
+The panel stays the same size. Long answers turn over two lines at a time.
 Wait for the listening indicator before speaking. Pause briefly after a
 phrase. Say “stop listening” or press Super+V to finish. The default idle
 timeout is 45 seconds. Recording pauses during spoken replies. A new question

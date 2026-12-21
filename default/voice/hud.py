@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import time
 
 import cairo
 import gi
@@ -15,6 +16,8 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
 
 
+WIDTH, HEIGHT = 440, 86
+LEFT, RIGHT = 78, WIDTH - 22
 TITLES = {
     "loading": "Загружаю",
     "listening": "Слушаю",
@@ -45,11 +48,34 @@ def palette():
     return bg, fg, mix(accent, fg, 0.5)
 
 
+def smooth(value):
+    return value * value * (3 - 2 * value)
+
+
+class Fade:
+    """Swap glyphs only at zero opacity, even when several updates arrive together."""
+
+    def __init__(self):
+        self.current = self.target = None
+        self.alpha = 0
+
+    def step(self, elapsed):
+        if self.current is not self.target:
+            remaining = self.alpha * 0.08
+            if elapsed < remaining:
+                self.alpha -= elapsed / 0.08
+                return
+            self.current, self.alpha = self.target, 0
+            elapsed -= remaining
+        self.alpha = min(1, self.alpha + elapsed / 0.16)
+
+
 class HUD(Gtk.Window):
     def __init__(self):
         super().__init__()
         self.set_decorated(False)
         self.set_resizable(False)
+        self.set_size_request(WIDTH, HEIGHT)
         self.set_app_paintable(True)
         self.set_visual(self.get_screen().get_rgba_visual())
         Layer.init_for_window(self)
@@ -62,18 +88,22 @@ class HUD(Gtk.Window):
         self.connect("map", lambda w: w.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
         self.connect("draw", self.draw_hud)
         self.buffer = b""
-        self.state = None
-        self.hiding = True
+        self.state = self.timer = self.deadline = None
+        self.hiding, self.closing = True, False
         self.opacity = self.power = self.level = 0
-        self.timer = None
-        self.clear_at = None
+        self.heading, self.body = Fade(), Fade()
+        self.text = None
         GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self.read)
 
     def read(self, fd, condition):
         # A pipe read can contain several updates or part of a UTF-8 character.
         chunk = os.read(fd, 16384)
         if not chunk:
-            Gtk.main_quit()
+            self.closing = True
+            if self.get_visible():
+                self.update({"state": "hidden"})
+            else:
+                Gtk.main_quit()
             return False
         *lines, self.buffer = (self.buffer + chunk).split(b"\n")
         for line in lines:
@@ -85,15 +115,27 @@ class HUD(Gtk.Window):
                 self.update(event)
         return True
 
-    def layout(self, value, font, lines):
-        layout = self.create_pango_layout(" ".join(value.split()))
-        layout.set_font_description(Pango.FontDescription.from_string(font))
-        if layout.get_pixel_size()[0] > 360:
-            layout.set_width(360 * Pango.SCALE)
+    def layout(self, value, font, width=None):
+        layout = self.create_pango_layout(value)
+        layout.set_font_description(Pango.FontDescription.from_string("SF Pro Display " + font))
+        if width:
+            layout.set_width(width * Pango.SCALE)
             layout.set_wrap(Pango.WrapMode.WORD_CHAR)
-            layout.set_ellipsize(Pango.EllipsizeMode.END)
-            layout.set_height(-lines)
         return layout
+
+    def page(self, index):
+        # Keep Pango's original line breaks, including long words and multibyte text.
+        self.index = index
+        count = (self.lines.get_line_count() + 1) // 2
+        number = self.layout(f"{index + 1} / {count}", "Medium 12px") if count > 1 else None
+        self.body.target = self.lines, index, number, bool(self.text)
+        if index + 1 < count:
+            self.deadline = time.monotonic() + 4
+        else:
+            self.expire_last_page()
+
+    def expire_last_page(self):
+        self.deadline = time.monotonic() + 5 if self.state == "listening" and self.text else None
 
     def update(self, event):
         state = event.get("state", "hidden" if self.hiding else self.state)
@@ -101,48 +143,65 @@ class HUD(Gtk.Window):
         changed = not self.hiding and (state != self.state or not self.get_visible())
         if changed:
             self.state = state
-            self.level = self.power = 0
+            self.level = 0
             self.bg, self.fg, self.accent = palette()
         if isinstance(event.get("level"), (int, float)):
             self.level = min(1, max(0, event["level"]))
         if not self.hiding and (changed or "title" in event or "text" in event):
             if changed or "title" in event:
-                title = event.get("title") or TITLES.get(state, "OMVOID")
-                self.title = self.layout(title, "SF Pro Display Semi-Bold 12", 1)
+                title = event.get("title") or TITLES.get(state, "OMVOID Voice")
+                if not self.heading.target or self.heading.target.get_text() != title:
+                    self.heading.target = self.layout(title, "Semi-Bold 16px", RIGHT - LEFT - 54)
+                    self.heading.target.set_ellipsize(Pango.EllipsizeMode.END)
             if changed or "text" in event:
-                text = event.get("text") or ""
-                self.body = self.layout(text, "SF Pro Display 11", 5 if state == "speaking" else 2)
-                self.clear_at = GLib.get_monotonic_time() + 5_000_000 if state == "listening" and text else None
-            tw, th = self.title.get_pixel_size()
-            bw, bh = self.body.get_pixel_size()
-            self.set_size_request(max(tw, bw) + 88, th + 32 + (bh + 4 if bw else 0))
+                text = " ".join((event.get("text") or "").split())
+                if text != self.text:
+                    self.text = text
+                    self.lines = self.layout(text or "OMVOID Voice", "14px", RIGHT - LEFT)
+                    self.page(0)
+                elif changed and (self.index + 1) * 2 >= self.lines.get_line_count():
+                    # An answer can continue across the transition back to listening.
+                    self.expire_last_page()
             self.show()
         if not self.timer and self.get_visible():
-            self.tick()
+            self.last = time.monotonic()
+            self.timer = GLib.timeout_add(33, self.tick)
 
     def tick(self):
-        if self.clear_at and GLib.get_monotonic_time() >= self.clear_at:
-            self.update({"text": ""})
-        self.opacity = max(0, self.opacity - 0.2) if self.hiding else min(1, self.opacity + 0.25)
-        self.power += (self.level - self.power) * 0.5
+        now = time.monotonic()
+        elapsed, self.last = min(0.08, now - self.last), now
+        if not self.hiding and self.deadline and now >= self.deadline:
+            if (self.index + 1) * 2 < self.lines.get_line_count():
+                self.page(self.index + 1)
+            else:
+                self.update({"text": ""})
+        change = elapsed / 0.16
+        self.opacity = max(0, self.opacity - change) if self.hiding else min(1, self.opacity + change)
+        self.heading.step(elapsed)
+        # Stagger concurrent changes so the entire caption never blinks out.
+        if self.heading.current is self.heading.target or not self.body.current:
+            self.body.step(elapsed)
+        self.power += (self.level - self.power) * 0.45
         self.queue_draw()
         if not self.opacity:
             self.hide()
-        if not self.get_visible() or (self.state == "error" and self.opacity == 1):
+            self.heading, self.body = Fade(), Fade()
+            self.text = self.deadline = None
+            if self.closing:
+                Gtk.main_quit()
+        if not self.get_visible() or (self.state == "error" and not self.deadline
+                                      and self.opacity == self.heading.alpha == self.body.alpha == 1):
             self.timer = None
-        elif not self.timer:
-            self.timer = GLib.timeout_add(40, self.tick)
         return bool(self.timer)
 
     def draw_hud(self, window, cr):
-        width, height = self.get_allocated_width(), self.get_allocated_height()
         cr.set_operator(cairo.OPERATOR_CLEAR)
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
         if self.opacity < 1:
             cr.push_group()
-        for index, (x, y) in enumerate(((width - 21, 21), (width - 21, height - 21),
-                                        (21, height - 21), (21, 21))):
+        for index, (x, y) in enumerate(((WIDTH - 21, 21), (WIDTH - 21, HEIGHT - 21),
+                                        (21, HEIGHT - 21), (21, 21))):
             cr.arc(x, y, 18, (index - 1) * math.pi / 2, index * math.pi / 2)
         cr.close_path()
         cr.set_source_rgba(*self.bg, 0.96)
@@ -150,41 +209,55 @@ class HUD(Gtk.Window):
         cr.set_line_width(1.25)
         cr.set_source_rgba(*self.accent, 0.38)
         cr.stroke()
-        cr.set_source_rgb(*self.fg)
-        cr.move_to(66, 15)
-        PangoCairo.show_layout(cr, self.title)
-        cr.set_source_rgba(*self.fg, 0.79)
-        cr.move_to(66, 19 + self.title.get_pixel_size()[1])
-        PangoCairo.show_layout(cr, self.body)
+        if self.heading.current:
+            cr.set_source_rgba(*self.fg, smooth(self.heading.alpha))
+            cr.move_to(LEFT, 17)
+            PangoCairo.show_layout(cr, self.heading.current)
+        if self.body.current:
+            lines, page, number, has_text = self.body.current
+            alpha = smooth(self.body.alpha)
+            if number:
+                cr.set_source_rgba(*self.accent, alpha)
+                cr.move_to(RIGHT - number.get_pixel_size()[0], 20)
+                PangoCairo.show_layout(cr, number)
+            cr.set_source_rgba(*(self.fg if has_text else self.accent), 0.85 * alpha)
+            first = page * 2
+            baseline = 56 if lines.get_line_count() == 1 else 51
+            for i in range(min(2, lines.get_line_count() - first)):
+                cr.move_to(LEFT, baseline + i * 17)
+                PangoCairo.show_layout_line(cr, lines.get_line_readonly(first + i))
         cr.new_path()
+        cr.arc(40, HEIGHT / 2, 24, 0, 2 * math.pi)
+        cr.set_source_rgba(*self.accent, 0.10)
+        cr.fill()
         cr.set_source_rgb(*self.accent)
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         if self.state == "error":
             cr.set_line_width(2)
-            cr.arc(38, height / 2, 11, 0, 2 * math.pi)
+            cr.arc(40, HEIGHT / 2, 11, 0, 2 * math.pi)
             cr.stroke()
-            cr.move_to(38, height / 2 - 5)
+            cr.move_to(40, HEIGHT / 2 - 5)
             cr.rel_line_to(0, 6)
-            cr.move_to(38, height / 2 + 5)
+            cr.move_to(40, HEIGHT / 2 + 5)
             cr.rel_line_to(0, 0.3)
             cr.stroke()
         else:
-            self.waveform(cr, height)
+            self.waveform(cr)
         if self.opacity < 1:
             cr.pop_group_to_source()
-            cr.paint_with_alpha(self.opacity)
+            cr.paint_with_alpha(smooth(self.opacity))
         return True
 
-    def waveform(self, cr, height):
+    def waveform(self, cr):
         cr.set_line_width(3)
-        phase = GLib.get_monotonic_time() / 120000
+        phase = time.monotonic() / 0.12
         for i in range(9):
             wave = (1 + math.sin(phase - i * 0.85)) / 2
             if self.state == "listening":
                 size = 1 + (1 + self.power * 10) * wave
             else:
                 size = 1 + (8 if self.state == "speaking" else 5) * wave
-            cr.move_to(20 + 4.5 * i, height / 2 - size)
+            cr.move_to(24 + 4 * i, HEIGHT / 2 - size)
             cr.rel_line_to(0, 2 * size)
         cr.stroke()
 
