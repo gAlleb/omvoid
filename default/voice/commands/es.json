@@ -1,0 +1,50 @@
+{
+  "stop": ["stop", "detente", "deja de escuchar", "para de escuchar", "detén el control por voz"],
+  "dictate": ["dictado", "dicta", "copia al portapapeles", "copia en el portapapeles"],
+  "numbers": [
+    ["uno", "primer", "primero"], ["dos", "segundo"], ["tres", "tercer", "tercero"],
+    ["cuatro", "cuarto"], ["cinco", "quinto"], ["seis", "sexto"],
+    ["siete", "séptimo"], ["ocho", "octavo"], ["nueve", "noveno"]
+  ],
+  "workspace": [
+    "escritorio {n}", "espacio de trabajo {n}", "ve al escritorio {n}", "cambia al escritorio {n}",
+    "cambia al {n} escritorio", "ve al {n} escritorio", "{n} escritorio"
+  ],
+  "launch": ["abre {app}", "inicia {app}", "abrir {app}"],
+  "apps": {
+    "browser": ["navegador", "el navegador", "el navegador web"],
+    "terminal": ["terminal", "la terminal", "el terminal", "una terminal"],
+    "files": ["archivos", "el gestor de archivos", "el explorador de archivos", "nautilus"],
+    "editor": ["editor", "el editor", "el editor de texto"],
+    "calculator": ["calculadora", "la calculadora"],
+    "telegram": ["telegram"],
+    "obsidian": ["obsidian"]
+  },
+  "phrases": {
+    "workspace.next": ["siguiente escritorio", "escritorio siguiente", "escritorio de la derecha"],
+    "workspace.previous": ["escritorio anterior", "anterior escritorio", "escritorio de la izquierda"],
+    "focus.left": ["enfoca a la izquierda", "foco a la izquierda", "ventana de la izquierda"],
+    "focus.right": ["enfoca a la derecha", "foco a la derecha", "ventana de la derecha"],
+    "focus.up": ["enfoca arriba", "foco arriba", "ventana de arriba"],
+    "focus.down": ["enfoca abajo", "foco abajo", "ventana de abajo"],
+    "focus.next": ["siguiente ventana", "ventana siguiente", "cambia de ventana"],
+    "focus.previous": ["ventana anterior", "anterior ventana"],
+    "overview": ["vista general", "muestra las ventanas", "muestra todas las ventanas", "vista de ventanas"],
+    "volume.up": ["sube el volumen", "subir volumen", "aumenta el volumen"],
+    "volume.down": ["baja el volumen", "bajar volumen", "reduce el volumen"],
+    "volume.mute": ["silencia el sonido", "quita el sonido", "silenciar audio"],
+    "volume.unmute": ["activa el sonido", "quita el silencio", "activar audio"],
+    "brightness.up": ["sube el brillo", "subir brillo", "aumenta el brillo"],
+    "brightness.down": ["baja el brillo", "bajar brillo", "reduce el brillo"],
+    "media.play": ["reproduce música", "reanuda la reproducción", "continúa la música"],
+    "media.pause": ["pausa la música", "pausa la reproducción", "pausa el vídeo"],
+    "media.next": ["siguiente pista", "siguiente canción", "canción siguiente"],
+    "media.previous": ["pista anterior", "canción anterior"],
+    "screenshot": ["haz una captura de pantalla", "captura de pantalla", "toma una captura de pantalla"]
+  },
+  "examples": [
+    "Escritorio tres", "Siguiente escritorio", "Abre el navegador", "Abre la terminal",
+    "Abre archivos", "Foco a la derecha", "Vista general", "Reduce el volumen", "Aumenta el brillo",
+    "Siguiente canción", "Toma una captura de pantalla", "Dictado: ¡Hola, mundo!", "Deja de escuchar"
+  ]
+}

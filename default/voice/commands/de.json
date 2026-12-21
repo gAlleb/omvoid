@@ -1,0 +1,50 @@
+{
+  "stop": ["stopp", "stop", "hör auf zuzuhören", "nicht mehr zuhören", "sprachsteuerung beenden"],
+  "dictate": ["diktat", "diktiere", "in die zwischenablage", "kopiere in die zwischenablage"],
+  "numbers": [
+    ["eins", "erste", "ersten"], ["zwei", "zweite", "zweiten"], ["drei", "dritte", "dritten"],
+    ["vier", "vierte", "vierten"], ["fünf", "fünfte", "fünften"], ["sechs", "sechste", "sechsten"],
+    ["sieben", "siebte", "siebten"], ["acht", "achte", "achten"], ["neun", "neunte", "neunten"]
+  ],
+  "workspace": [
+    "arbeitsfläche {n}", "arbeitsbereich {n}", "desktop {n}", "wechsle zu arbeitsfläche {n}",
+    "wechsle zu desktop {n}", "wechsle zur {n} arbeitsfläche", "{n} arbeitsfläche"
+  ],
+  "launch": ["öffne {app}", "starte {app}", "{app} öffnen", "{app} starten"],
+  "apps": {
+    "browser": ["browser", "den browser", "webbrowser"],
+    "terminal": ["terminal", "das terminal", "ein terminal"],
+    "files": ["dateien", "dateimanager", "den dateimanager", "nautilus"],
+    "editor": ["editor", "den editor", "texteditor"],
+    "calculator": ["taschenrechner", "den taschenrechner", "rechner"],
+    "telegram": ["telegram"],
+    "obsidian": ["obsidian"]
+  },
+  "phrases": {
+    "workspace.next": ["nächste arbeitsfläche", "nächster desktop", "arbeitsfläche rechts"],
+    "workspace.previous": ["vorherige arbeitsfläche", "vorheriger desktop", "arbeitsfläche links"],
+    "focus.left": ["fokus links", "fokus nach links", "fenster links"],
+    "focus.right": ["fokus rechts", "fokus nach rechts", "fenster rechts"],
+    "focus.up": ["fokus oben", "fokus nach oben", "fenster oben"],
+    "focus.down": ["fokus unten", "fokus nach unten", "fenster unten"],
+    "focus.next": ["nächstes fenster", "fenster wechseln"],
+    "focus.previous": ["vorheriges fenster"],
+    "overview": ["fensterübersicht", "zeige alle fenster", "alle fenster anzeigen", "fensterübersicht umschalten"],
+    "volume.up": ["lautstärke erhöhen", "mach lauter", "ton lauter"],
+    "volume.down": ["lautstärke verringern", "mach leiser", "mach leise", "ton leiser", "ton leise"],
+    "volume.mute": ["ton ausschalten", "ton aus", "ton stummschalten"],
+    "volume.unmute": ["ton einschalten", "ton an", "stummschaltung aufheben"],
+    "brightness.up": ["helligkeit erhöhen", "bildschirm heller", "mach den bildschirm heller"],
+    "brightness.down": ["helligkeit verringern", "bildschirm dunkler", "mach den bildschirm dunkler"],
+    "media.play": ["musik abspielen", "wiedergabe fortsetzen", "musik fortsetzen"],
+    "media.pause": ["musik pausieren", "wiedergabe pausieren", "video pausieren"],
+    "media.next": ["nächster titel", "nächstes lied"],
+    "media.previous": ["vorheriger titel", "vorheriges lied"],
+    "screenshot": ["screenshot machen", "mach einen screenshot", "bildschirmfoto aufnehmen", "bildschirmfoto machen"]
+  },
+  "examples": [
+    "Arbeitsfläche drei", "Nächste Arbeitsfläche", "Öffne den Browser", "Starte das Terminal",
+    "Öffne Dateien", "Fokus nach rechts", "Fensterübersicht", "Ton leiser", "Helligkeit erhöhen",
+    "Nächster Titel", "Screenshot machen", "Diktat: Hallo, Welt!", "Hör auf zuzuhören"
+  ]
+}

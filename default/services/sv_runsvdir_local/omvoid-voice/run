@@ -1,0 +1,3 @@
+#!/bin/sh
+# The down marker and "sv once" keep the microphone off between requests.
+exec "${OMVOID_PATH:-$HOME/.local/share/omvoid}/bin/omvoid-voice" start

@@ -20,6 +20,7 @@ OMVOID itself, see [AGENTS.md](AGENTS.md) and the guides under
 - [Themes and wallpapers](#themes-and-wallpapers)
 - [Keeping several machines in sync](#keeping-several-machines-in-sync)
 - [Migrations](#migrations)
+- [Voice control](#voice-control)
 - [AI coding agents](#ai-coding-agents)
   - [Hermes](#hermes)
 - [Adding your own things](#adding-your-own-things)
@@ -453,6 +454,16 @@ Each one runs once per machine and is remembered in
 `~/.local/state/omvoid/migrations/`. `omvoid-update` runs pending ones for you.
 A migration only helps if it is **committed and pushed** — it travels like any
 other file in the repo.
+
+## Voice control
+
+Press **Super+V** to set up speech, then press it again to start or stop a
+conversation. **Super+Shift+V** opens settings. **Ctrl+Super+V** dictates one
+phrase to the clipboard. Speech runs locally. The first download is optional
+and leaves the microphone off.
+
+See [OMVOID Voice](VOICE.md) for the supported languages, offline answers,
+privacy settings and how to choose a model.
 
 ## AI coding agents
 

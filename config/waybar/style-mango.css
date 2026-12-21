@@ -15,6 +15,7 @@
    so they are listed: every custom/ module in config-mango. A new one added
    there needs a line here. */
 #custom-agent-usage label,
+#custom-voice label,
 #custom-expand-icon label,
 #custom-hdd label,
 #custom-keyboard label,
@@ -247,6 +248,22 @@ window#waybar {
   color: @bg;
 }
 
+
+#custom-voice {
+    padding: 0 4px;
+    margin: 0 -2px;
+    color: @fg;
+}
+
+#custom-voice.listening {
+    background-color: @fg;
+    color: @bg;
+}
+
+#custom-voice.processing, #custom-voice.speaking, #custom-voice.loading {
+    color: @fg;
+    box-shadow: inset 0 -2px @fg;
+}
 
 #custom-agent-usage {
     padding: 0 4px;

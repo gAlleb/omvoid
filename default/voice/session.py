@@ -1,0 +1,278 @@
+"""One bounded conversation. No transcript, audio or image is kept between sessions."""
+import base64
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import actions
+import brains
+import status_answers
+from settings import RUNTIME, provider, tr
+from speech import Speech
+
+HERE = Path(__file__).resolve().parent
+STATE = RUNTIME / "status.json"
+LOCK = RUNTIME / "session.lock"
+
+
+def route(text, cfg, *, screen=False, dictate=False):
+    language = cfg["language"]
+    if actions.is_stop(text, language):
+        return {"route": "stop"}
+    if dictate:
+        return {"route": "command", "action": "dictate", "value": text}
+    if not screen and cfg["mode"] != "cloud":
+        action = actions.parse(text, language)
+        if action:
+            return {"route": "command", **action}
+        answer = status_answers.reply(text, language, cfg["reply_language"])
+        if answer:
+            return {"route": "info", "text": answer}
+    brain = provider(cfg)
+    if brain != "off":
+        return {"route": "answer", "provider": brain}
+    return {"route": "unknown"}
+
+
+def active():
+    try:
+        with LOCK.open() as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return {}
+            except BlockingIOError:
+                return json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def stop():
+    state = active()
+    if not state:
+        return False
+    # A stale PID after a crash must never terminate a different application.
+    try:
+        pidfd = os.pidfd_open(state["pid"])
+        try:
+            if active().get("pid") == state["pid"]:
+                signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+                return True
+        finally:
+            os.close(pidfd)
+    except ProcessLookupError:
+        pass
+    return False
+
+
+def locked():
+    return subprocess.run(["pgrep", "-xu", str(os.getuid()), "swaylock|gtklock|waylock"],
+                          stdout=subprocess.DEVNULL).returncode == 0
+
+
+def guard_lock(done):
+    while not done.wait(0.6):
+        if locked():
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
+
+
+class Display:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.hud = None
+        if os.getenv("WAYLAND_DISPLAY"):
+            self.hud = subprocess.Popen([sys.executable, "-IB", HERE / "hud.py"],
+                                        stdin=subprocess.PIPE, text=True)
+
+    def send(self, **event):
+        if self.hud and self.hud.poll() is None:
+            with contextlib.suppress(BrokenPipeError):
+                self.hud.stdin.write(json.dumps(event) + "\n")
+                self.hud.stdin.flush()
+
+    def show(self, state, label, text=""):
+        title = tr(self.cfg, label)
+        # Only non-sensitive state reaches Waybar. Text stays in the overlay.
+        status = dict(pid=os.getpid(), state=state, title=title, brain=provider(self.cfg))
+        tmp = STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(status))
+        tmp.replace(STATE)
+        if (self.hud is None or self.hud.poll() is not None) and sys.stderr.isatty():
+            print(title, text, file=sys.stderr, flush=True)
+        self.send(state=state, title=title, text=text[:500])
+
+    def close(self):
+        if self.hud:
+            with contextlib.suppress(BrokenPipeError):
+                self.hud.stdin.close()
+            try:
+                self.hud.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.hud.kill()
+                self.hud.wait()
+
+
+class Answer:
+    """A separate process keeps slow provider requests off the capture loop."""
+    def __init__(self, cfg, text, history, image):
+        self.text = text
+        self.proc = subprocess.Popen([sys.executable, "-IB", HERE / "main.py", "_answer"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        data = dict(settings={**cfg, "language": cfg["reply_language"]}, text=text,
+                    history=history, image=base64.b64encode(image).decode() if image else None)
+        try:
+            self.proc.stdin.write(json.dumps(data).encode())
+            self.proc.stdin.close()
+        except BaseException:
+            self.close()
+            raise
+
+    def ready(self):
+        return self.proc.poll() is not None
+
+    def result(self):
+        raw = self.proc.stdout.read()
+        if self.proc.wait() or not raw:
+            raise RuntimeError("Voice provider stopped unexpectedly")
+        data = json.loads(raw)
+        if "error" in data:
+            raise RuntimeError(data["error"])
+        return data["answer"]
+
+    def close(self):
+        if not self.ready():
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self.proc.stdout.close()
+
+
+def worker():
+    data = json.load(sys.stdin)
+    try:
+        if provider(data["settings"]) == "off":
+            raise RuntimeError("Provider disabled")
+        if data["image"]:
+            data["image"] = base64.b64decode(data["image"], validate=True)
+        answer = brains.ask(**data)
+        # Bounded IPC even if a provider ignores the spoken brevity request.
+        result = {"answer": answer[:900]}
+    except RuntimeError as error:
+        result = {"error": str(error)}
+    print(json.dumps(result, ensure_ascii=False))
+
+
+def conversation(cfg, display, once, image, dictate=False):
+    if locked():
+        raise RuntimeError("The session is locked")
+    speech = Speech(cfg)
+    speech.load()
+    history, job = [], None
+    pending = ""
+    try:
+        while True:
+            if job and (once or job.ready()):
+                try:
+                    answer = job.result()
+                    if not image:
+                        history.extend([dict(role="user", content=job.text), dict(role="assistant", content=answer)])
+                        history = history[-8:]
+                    display.show("speaking", "done", answer)
+                    if cfg["speak"]:
+                        speech.say(answer)
+                    else:
+                        time.sleep(3)
+                    pending = answer[:140]
+                except RuntimeError as error:
+                    display.show("error", "error", str(error))
+                    time.sleep(3)
+                finally:
+                    job.close()
+                    job = None
+                if once:
+                    break
+
+            display.show("listening", "dictating" if dictate else "listening", pending)
+            audio = speech.listen(lambda v: display.send(level=v), job.ready if job else None)
+            if audio is None:
+                if job and job.ready():
+                    continue
+                break
+            display.show("processing", "processing")
+            text = speech.transcribe(audio)
+            if not text:
+                if once:
+                    break
+                continue
+            decision = route(text, cfg, screen=image is not None, dictate=dictate)
+            if decision["route"] == "stop" or locked():
+                break
+            if decision["route"] == "answer":
+                if job:
+                    pending = tr(cfg, "busy")
+                    continue
+                display.show("processing", "thinking", text)
+                job = Answer(cfg, text, history, image)
+                pending = tr(cfg, "thinking") + " · " + provider(cfg)
+                continue
+            if decision["route"] == "info":
+                pending = decision["text"]
+                display.show("speaking", "done", pending)
+                if cfg["speak"]:
+                    speech.say(pending)
+                elif once:
+                    time.sleep(1.8)
+            elif decision["route"] == "command":
+                try:
+                    actions.execute(decision)
+                    result = "copied" if decision["action"] == "dictate" else "done"
+                    display.show("speaking", result, text)
+                    pending = tr(cfg, result) + " · " + text
+                except (subprocess.SubprocessError, OSError) as e:
+                    pending = str(e)
+                    display.show("error", "error", pending)
+            else:
+                pending = tr(cfg, "unknown") + " · " + text
+                display.show("error", "unknown", text)
+            time.sleep(1.2 if once else 0.25)
+            if once:
+                break
+    finally:
+        if job:
+            job.close()
+
+
+def run(cfg, once=False, image=None, dictate=False):
+    RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with LOCK.open("a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        def stop_now(*_):
+            raise KeyboardInterrupt
+
+        done = threading.Event()
+        old = signal.signal(signal.SIGTERM, stop_now)
+        display = Display(cfg)
+        try:
+            display.show("loading", "loading")
+            threading.Thread(target=guard_lock, args=(done,), daemon=True).start()
+            conversation(cfg, display, once, image, dictate)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            done.set()
+            signal.signal(signal.SIGTERM, old)
+            STATE.unlink(missing_ok=True)
+            display.close()

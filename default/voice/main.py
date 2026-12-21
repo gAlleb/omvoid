@@ -1,0 +1,320 @@
+"""OMVOID Voice command line and on-demand desktop integration."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import actions
+import brains
+import models
+import session
+import settings
+from settings import load, tr, provider, INTERNAL, EXTERNAL, LANGUAGES, CONFIG
+from speech import Speech, read_wav, write_wav
+
+
+def notify(message, error=False):
+    if sys.stderr.isatty() or not os.getenv("WAYLAND_DISPLAY") or not shutil.which("notify-send"):
+        print(message, file=sys.stderr if error else sys.stdout)
+    else:
+        subprocess.run(["notify-send", "-a", "OMVOID Voice", "-u", "critical" if error else "normal",
+                        "OMVOID Voice", message], timeout=5)
+
+
+def choose(cfg, title, message, choices, gui=False):
+    if sys.stdin.isatty() and not gui:
+        print(title, message, sep="\n")
+        for i, choice in enumerate(choices, 1):
+            print(f"{i}. {choice}")
+        answer = input("> ").strip()
+        return int(answer) - 1 if answer.isdecimal() and 0 < int(answer) <= len(choices) else None
+    if not os.getenv("WAYLAND_DISPLAY"):
+        raise RuntimeError("Use a terminal or run omvoid-voice setup --yes")
+    import menu
+    labels = {k: row[LANGUAGES.index(cfg["language"])] for k, row in menu.LABELS.items()}
+    return menu.dialog(labels, title, dict(enumerate(choices)), message)
+
+
+def save(patch):
+    cfg = load(patch)
+    # No previous session can keep forwarding audio transcripts after a privacy change.
+    session.stop()
+    return cfg
+
+
+def ai_size(cfg):
+    if provider(cfg) == "builtin":
+        import local_ai
+        return local_ai.download_mb()
+    return 0
+
+
+def setup(cfg, yes=False, gui=False, dictate=False):
+    pending = models.missing(cfg)
+    patch = {}
+    if pending and not yes:
+        import menu
+        choices = [cfg["language"]] + [lang for lang in LANGUAGES if lang != cfg["language"]]
+        title = "OMVOID Voice · " + menu.LABELS["language"][LANGUAGES.index(cfg["language"])]
+        picked = choose(cfg, title, tr(cfg, "setup"), [menu.LANGUAGES[k] for k in choices], gui)
+        if picked is None:
+            return
+        if choices[picked] != cfg["language"]:
+            patch.update(language=choices[picked], reply_language="auto", voice="auto")
+        choice = settings.resolve({**cfg, **patch})
+        recommended = models.profile(choice)
+        profiles = [recommended, "tiny" if recommended == "parakeet" else "parakeet"]
+        labels = []
+        for p in profiles:
+            amount = models.megabytes(models.missing({**choice, "profile": p}))
+            name = "Parakeet v3" if p == "parakeet" else "Whisper Tiny"
+            labels.append(f"{tr(choice, 'download')}  ·  {name}  ·  {amount:.1f} MB")
+        idx = choose(choice, "OMVOID Voice", tr(choice, "setup") + "  ·  " + choice["language"].upper(),
+                     [tr(choice, "cancel"), *labels], gui)
+        if not idx:
+            return
+        if idx == 2:
+            patch.update(profile=profiles[idx - 1])
+        if cfg["brain"] == "off" and not dictate:
+            import local_ai
+            option = f"Qwen3 0.6B  ·  +{local_ai.download_mb():.1f} MB"
+            ai = choose(choice, "OMVOID Voice", tr(choice, "offline_ai"),
+                        [tr(choice, "commands"), option], gui)
+            if ai is None:
+                return
+            if ai:
+                patch["brain"] = "builtin"
+    if not yes and ai_size(cfg):
+        option = f"{tr(cfg, 'download')}  ·  Qwen3 0.6B  ·  {ai_size(cfg):.1f} MB"
+        if choose(cfg, "OMVOID Voice", tr(cfg, "offline_ai"), [tr(cfg, "cancel"), option], gui) != 1:
+            return
+    if patch:
+        cfg = save(patch)
+        if dictate:
+            cfg = {**cfg, "mode": "local", "brain": "off", "speak": False}
+    if models.missing(cfg) or ai_size(cfg):
+        display = session.Display(cfg)
+        def progress(line):
+            display.send(state="loading", title=tr(cfg, "loading"), text=line)
+            if not display.hud:
+                print(line, flush=True)
+        try:
+            if models.missing(cfg):
+                models.install(cfg, progress)
+            if ai_size(cfg):
+                import local_ai
+                local_ai.setup(progress)
+        finally:
+            display.close()
+    models.runtime(cfg)
+    notify(tr(cfg, "ready"))
+    return cfg
+
+
+def doctor(cfg):
+    tools = ["pw-record", "pw-play", "mmsg", "rofi", "wl-copy", "swayosd-client",
+             "playerctl", "grim", "slurp", "pgrep"]
+    try:
+        import gi
+        gi.require_version("GtkLayerShell", "0.1")
+        import cairo
+        overlay = True
+    except (ImportError, ValueError):
+        overlay = False
+    pending = models.missing(cfg)
+    if not pending:
+        models.runtime(cfg)
+    ai_mb = ai_size(cfg)
+    return dict(hardware=models.hardware(), language=cfg["language"], reply_language=cfg["reply_language"],
+                profile=models.profile(cfg), voice=models.voice(cfg) if cfg["speak"] else None,
+                mode=cfg["mode"], brain=provider(cfg), installed_cli=list(brains.available()),
+                missing_tools=[name for name in tools if not shutil.which(name)], hud=overlay,
+                download_mb=round(models.megabytes(pending) + ai_mb, 1),
+                missing_assets=pending + (["builtin"] if ai_mb else []),
+                config=str(CONFIG), data=str(models.DATA), state=session.active() or "idle")
+
+
+def waybar():
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    previous = None
+    while True:
+        state = session.active()
+        try:
+            cfg = load()
+        except (ValueError, OSError):
+            cfg = settings.resolve({})
+        tooltip = (tr(cfg, "active" if state else "idle") + "  ·  Super+V\n" +
+                   tr(cfg, "settings") + "\n" + tr(cfg, "dictating") + "  ·  Ctrl+Super+V\n" +
+                   cfg["language"].upper() + "  ·  " + cfg["mode"] + "  ·  " + provider(cfg))
+        data = {"text": "󰍬" if state else "󰍭", "tooltip": tooltip, "class": state.get("state", "idle")}
+        if data != previous:
+            print(json.dumps(data, ensure_ascii=False), flush=True)
+            previous = data
+        time.sleep(0.65)
+
+
+def screen_region(cfg, gui=False):
+    selected = provider(cfg)
+    if selected == "off":
+        raise RuntimeError(tr(cfg, "choose"))
+    if selected in ("gemini", "builtin"):
+        raise RuntimeError(f"{selected} does not support screen input")
+    if choose(cfg, "OMVOID Voice", tr(cfg, "region").format(selected),
+              [tr(cfg, "cancel"), tr(cfg, "select")], gui) != 1:
+        return None
+    if session.locked():
+        raise RuntimeError("The session is locked")
+    region = subprocess.run(["slurp"], text=True, stdout=subprocess.PIPE)
+    if region.returncode or not region.stdout.strip():
+        return None
+    return subprocess.check_output(["grim", "-g", region.stdout.strip(), "-"], timeout=15)
+
+
+def start(cfg, command, gui=False):
+    if session.active():
+        raise RuntimeError("Already listening. Stop with Super+V first.")
+    if command == "dictate":
+        cfg = {**cfg, "mode": "local", "brain": "off", "speak": False}
+    if models.missing(cfg) or ai_size(cfg):
+        # Setting up a model never starts microphone capture implicitly.
+        return setup(cfg, gui=gui, dictate=command == "dictate")
+    service = Path.home() / ".config/service/omvoid-voice"
+    if (command == "toggle" and not models.PREVIEW and ROOT == (Path.home() / ".local/share/omvoid").resolve()
+            and (service / "down").exists() and (service / "supervise/ok").exists()):
+        subprocess.run(["sv", "once", service], check=True)
+        return
+    image = None
+    if command == "screen":
+        image = screen_region(cfg, gui)
+        if image is None:
+            return
+    session.run(cfg, once=command in ("once", "screen", "dictate"), image=image,
+                dictate=command == "dictate")
+
+
+def select_brain(args):
+    name, *options = args.selection
+    if name in ("agent", "api") and options:
+        name = options.pop(0)
+    if name not in INTERNAL | EXTERNAL | {"off"} or len(options) > 1:
+        raise ValueError("Choose off, builtin, ollama, local, codex, claude, gemini, openai, openrouter or custom")
+    if name in ("off", "builtin") and options:
+        raise ValueError("This option takes no extra model name")
+    if name in {"openai", "openrouter", "custom", "local", "ollama"} and not options:
+        raise ValueError("Specify a model name")
+    if name == "custom" and not args.endpoint:
+        raise ValueError("Specify --endpoint https://…")
+    patch = dict(brain=name, model=options[0] if options else "", endpoint=args.endpoint,
+                 key_env=args.key_env or ("VOICE_API_KEY" if name == "custom" else ""), mode="local")
+    if name in {"local", "ollama", "custom"}:
+        brains._endpoint(name, patch)
+    if name in EXTERNAL:
+        # Selecting a backend is separate from permission to send text to it.
+        print("External answers stay off until you select 'omvoid-voice mode hybrid' or 'mode cloud'.")
+    return patch
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="omvoid-voice", description="On-demand speech for Mango. Default: toggle.")
+    commands = p.add_subparsers(dest="command")
+    for name in ("toggle", "start", "stop", "once", "dictate", "menu", "status", "doctor", "examples", "screen", "waybar"):
+        commands.add_parser(name)
+    q = commands.add_parser("setup", help="download local speech models and exit with the microphone off")
+    q.add_argument("--yes", action="store_true", help="download the configured profile without prompts")
+    for key in ("mode", "language", "reply_language", "profile"):
+        commands.add_parser(key.replace("_", "-")).add_argument("value", choices=settings.CHOICES[key])
+    commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
+    q = commands.add_parser("brain", help="e.g. brain agent codex, brain ollama qwen3:4b")
+    q.add_argument("selection", nargs="+")
+    q.add_argument("--endpoint", default="")
+    q.add_argument("--key-env", default="", help="environment variable name, never a secret")
+    for key in ("test", "ask", "say"):
+        q = commands.add_parser(key, help={"test": "preview a command without executing it or contacting AI",
+                                         "ask": "ask the configured model without microphone access",
+                                         "say": "speak text or write a WAV"}[key])
+        q.add_argument("text", nargs="+")
+        if key == "say":
+            q.add_argument("--output", type=Path)
+    commands.add_parser("transcribe", help="decode a local 16 kHz mono WAV without taking actions").add_argument("wav", type=Path)
+    return p
+
+
+def main(*argv, gui=False):
+    if argv == ("_answer",):
+        return session.worker()
+    args = parser().parse_args(argv)
+    cmd = args.command or "toggle"
+    if cmd == "stop":
+        session.stop()
+        return
+    if cmd == "waybar":
+        return waybar()
+    if cmd == "toggle" and session.stop():
+        return
+    cfg = load()
+    if cmd == "menu":
+        import menu
+        return menu.menu(cfg, save, lambda command: main(command, gui=True))
+    if cmd == "setup":
+        return setup(cfg, args.yes, gui)
+    if cmd in ("start", "once", "toggle", "screen", "dictate"):
+        return start(cfg, cmd, gui)
+    if cmd in ("status", "doctor"):
+        output = doctor(cfg) if cmd == "doctor" else session.active() or {"state": "idle"}
+        print(json.dumps(output, indent=2, ensure_ascii=False))
+    elif cmd == "examples":
+        print(*actions.examples(cfg["language"]), sep="\n")
+    elif cmd == "transcribe":
+        print(Speech(cfg).transcribe(read_wav(args.wav)))
+    elif cmd in ("test", "ask", "say"):
+        text = " ".join(args.text)
+        if cmd == "test":
+            decision = session.route(text, cfg)
+            if decision["route"] == "command":
+                decision["argv"] = actions.prepare(decision)
+            print(json.dumps(decision, ensure_ascii=False))
+        elif cmd == "ask":
+            decision = session.route(text, cfg)
+            if decision["route"] == "info":
+                print(decision["text"])
+                return
+            if provider(cfg) == "off":
+                raise RuntimeError(tr(cfg, "choose"))
+            print(brains.ask(text, {**cfg, "language": cfg["reply_language"]}, []))
+        elif not cfg["speak"]:
+            raise RuntimeError("Enable speech with omvoid-voice voice on")
+        elif args.output:
+            write_wav(args.output, *Speech(cfg).synthesize(text))
+        else:
+            Speech(cfg).say(text)
+    else:
+        if cmd == "brain":
+            patch = select_brain(args)
+        elif cmd == "voice":
+            patch = {"speak": args.value != "off"}
+            if args.value not in ("on", "off"):
+                patch["voice"] = args.value
+        elif cmd in ("language", "reply-language"):
+            patch = {"voice": "auto", "reply_language": "auto", cmd.replace("-", "_"): args.value}
+        else:
+            patch = {cmd: args.value}
+        new = save(patch)
+        print(f"{new['language']} · {new['mode']} · {provider(new)} · {models.profile(new)}")
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except (OSError, ValueError, ImportError, RuntimeError, subprocess.SubprocessError) as error:
+        notify(str(error), True)
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)

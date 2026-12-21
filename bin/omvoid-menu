@@ -241,7 +241,7 @@ while true; do
         3) section=root ;;
       esac ;;
     manage)
-      choice=$(pick 'OMVOID → Controls' 'Audio output device…' 'Select and launch agent…' 'Reload Waybar configuration' 'Reload mango configuration' 'Edit mango configuration' 'Mihomo…' '← Back') || { section=root; continue; }
+      choice=$(pick 'OMVOID → Controls' 'Audio output device…' 'Select and launch agent…' 'Reload Waybar configuration' 'Reload mango configuration' 'Edit mango configuration' 'Mihomo…' 'Voice…' '← Back') || { section=root; continue; }
       case $choice in
         0) omvoid-audioswitcher ;;
         1) exec omvoid-launch-agent --set ;;
@@ -249,7 +249,8 @@ while true; do
         3) terminal mmsg dispatch reload_config ;;
         4) exec omvoid-launch-editor "$HOME/.config/mango/config.conf" ;;
         5) terminal omvoid-cmd-mihomo ;;
-        6) section=root ;;
+        6) exec omvoid-voice menu ;;
+        7) section=root ;;
       esac ;;
     tools)
       choice=$(pick 'OMVOID → Tools' 'Connect via SSH…' 'Radio…' 'Screen recording…' '← Back') || { section=root; continue; }

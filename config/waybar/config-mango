@@ -8,7 +8,17 @@
 
   "modules-center": ["image#album_art","custom/playerctl"],
   "modules-left": ["custom/menu", "custom/sep", "mango/workspaces", "custom/sep", "mango/layout", "mango/window"],
-  "modules-right": ["group/tray-expander", "idle_inhibitor", "custom/mail", "custom/tasks", "custom/agent-usage", "cpu", "memory", "custom/hdd", "custom/temperature", "custom/weather", "group/updates-expander", "battery", "custom/screenrecording-indicator", "backlight", "custom/screenshot", "pulseaudio", "mango/language", "clock", "custom/swaync", "bluetooth", "network", "custom/vpn", "custom/wlogout"],
+  "modules-right": ["group/tray-expander", "idle_inhibitor", "custom/mail", "custom/tasks", "custom/agent-usage", "custom/voice", "cpu", "memory", "custom/hdd", "custom/temperature", "custom/weather", "group/updates-expander", "battery", "custom/screenrecording-indicator", "backlight", "custom/screenshot", "pulseaudio", "mango/language", "clock", "custom/swaync", "bluetooth", "network", "custom/vpn", "custom/wlogout"],
+
+  "custom/voice": {
+    "exec": "omvoid-voice waybar",
+    "return-type": "json",
+    "restart-interval": 5,
+    "on-click": "omvoid-voice toggle",
+    "on-click-right": "omvoid-voice menu",
+    "on-click-middle": "omvoid-voice once",
+    "exec-on-event": false
+  },
 
   "custom/keyboard": {
     "exec": "~/.config/waybar/scripts/layout-switcher-mango.sh",

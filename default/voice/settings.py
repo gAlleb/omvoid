@@ -1,0 +1,119 @@
+"""Per-user preferences. Language detection needs no network or system change."""
+import json
+import os
+from pathlib import Path
+import tempfile
+
+import models
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "omvoid/voice.json"
+if models.PREVIEW:
+    CONFIG = Path(models.PREVIEW) / "voice.json"
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or HOME / ".local/state") / "omvoid/voice"
+LANGUAGES = ("en", "ru", "de", "es")
+INTERNAL = {"local", "ollama", "builtin"}
+EXTERNAL = {"codex", "claude", "gemini", "openai", "openrouter", "custom"}
+DEFAULT = dict(language="auto", reply_language="auto", profile="auto", speak=True, voice="auto",
+               mode="local", brain="off", model="", endpoint="", key_env="",
+               idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="")
+CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
+               mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
+               brain=INTERNAL | EXTERNAL | {"off"})
+RANGES = dict(idle_timeout=(5, 600), silence_ms=(250, 2000), timeout=(1, 300), speed=(0.5, 2.0))
+
+
+def locale_language():
+    locale = next((os.environ[n] for n in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG")
+                   if os.environ.get(n)), "en")
+    code = locale[:2].lower()
+    return code if code in LANGUAGES else "en"
+
+
+def resolve(raw):
+    if not isinstance(raw, dict) or raw.keys() - DEFAULT.keys():
+        raise ValueError(f"Invalid preference in {CONFIG}")
+    cfg = {**DEFAULT, **raw}
+    for key, value in cfg.items():
+        if key in RANGES:
+            lo, hi = RANGES[key]
+            if type(value) not in (float, int) or not lo <= value <= hi or (key != "speed" and type(value) != int):
+                raise ValueError(f"Expected {key} in {lo}..{hi}")
+        elif type(value) != type(DEFAULT[key]) or (isinstance(value, str) and not value.isprintable()):
+            raise ValueError(f"Invalid {key}")
+        if key in CHOICES and value not in CHOICES[key]:
+            raise ValueError(f"Invalid {key}")
+    if cfg["language"] == "auto":
+        cfg["language"] = locale_language()
+    if cfg["reply_language"] == "auto":
+        cfg["reply_language"] = cfg["language"]
+    if cfg["voice"] != "auto" and cfg["voice"] not in models.VOICES[cfg["reply_language"]]:
+        raise ValueError("Voice does not match the reply language")
+    if cfg["mode"] == "cloud" and cfg["brain"] not in EXTERNAL:
+        raise ValueError("Choose an external provider first")
+    if cfg["mode"] == "hybrid" and cfg["brain"] == "off":
+        raise ValueError("Choose a provider first")
+    return cfg
+
+
+def load(patch=None):
+    raw = json.loads(CONFIG.read_text().strip() or "{}") if CONFIG.exists() else {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"Invalid preferences in {CONFIG}")
+    if patch:
+        raw.update(patch)
+    cfg = resolve(raw)
+    if patch:
+        CONFIG.parent.mkdir(exist_ok=True, parents=True)
+        with tempfile.NamedTemporaryFile("w", dir=CONFIG.parent, delete=False) as out:
+            json.dump({**DEFAULT, **raw}, out, indent=2, ensure_ascii=False)
+            out.write("\n")
+        os.replace(out.name, CONFIG)
+    return cfg
+
+
+def provider(cfg):
+    if cfg["mode"] == "local" and cfg["brain"] not in INTERNAL:
+        return "off"
+    return cfg["brain"]
+
+
+def tr(cfg, key, reply=False):
+    code = cfg["reply_language" if reply else "language"]
+    return STRINGS[key][LANGUAGES.index(code)]
+
+
+STRINGS = {
+    "listening": ("Listening", "Слушаю", "Höre zu", "Escuchando"),
+    "dictating": ("Dictate to clipboard", "Диктуй в буфер обмена", "In die Zwischenablage diktieren",
+                  "Dictar al portapapeles"),
+    "loading": ("Loading models", "Загружаю модели", "Lade Modelle", "Cargando modelos"),
+    "processing": ("Recognizing", "Распознаю", "Erkennung", "Reconociendo"),
+    "thinking": ("Thinking", "Думаю", "Denke nach", "Pensando"),
+    "busy": ("Still answering. Please repeat after this reply.", "Ещё думаю. Повтори после ответа.",
+             "Ich überlege noch. Bitte danach wiederholen.", "Sigo pensando. Repítelo cuando responda."),
+    "done": ("Done", "Готово", "Erledigt", "Listo"),
+    "stopped": ("Microphone off", "Микрофон выключен", "Mikrofon aus", "Micrófono apagado"),
+    "copied": ("Copied to clipboard", "Текст в буфере обмена", "Text kopiert", "Texto copiado"),
+    "unknown": ("No matching command", "Команда не распознана", "Unbekannter Befehl", "Comando no reconocido"),
+    "cancel": ("Cancel", "Отмена", "Abbrechen", "Cancelar"),
+    "download": ("Download", "Скачать", "Herunterladen", "Descargar"),
+    "offline_ai": ("Optional offline answers", "Ответы без интернета по желанию",
+                   "Optionale Offline-Antworten", "Respuestas sin conexión opcionales"),
+    "commands": ("Commands and dictation only", "Только команды и диктовка",
+                 "Nur Befehle und Diktat", "Solo comandos y dictado"),
+    "setup": ("Offline speech · no account needed", "Речь обрабатывается на компьютере",
+              "Lokale Sprache · ohne Konto", "Voz local · sin cuenta"),
+    "ready": ("Models ready. Start listening when you are ready.", "Модели готовы. Теперь можно включить прослушивание.",
+              "Modelle bereit. Du kannst jetzt die Aufnahme starten.", "Modelos listos. Ya puedes iniciar la escucha."),
+    "region": ("Send a selected screen region to {}?", "Отправить выбранную область экрана в {}?",
+               "Bildschirmausschnitt an {} senden?", "¿Enviar la región seleccionada a {}?"),
+    "select": ("Select region", "Выбрать область", "Bereich wählen", "Seleccionar área"),
+    "error": ("Voice error", "Ошибка голосового помощника", "Sprachfehler", "Error de voz"),
+    "choose": ("Choose a model in Voice settings", "Выбери модель в настройках Voice",
+               "Modell in Voice auswählen", "Elige un modelo en Voice"),
+    "idle": ("Start listening", "Начать прослушивание", "Zuhören starten", "Empezar a escuchar"),
+    "active": ("Stop listening", "Остановить прослушивание", "Zuhören beenden", "Dejar de escuchar"),
+    "settings": ("Right click · Settings", "Правая кнопка · Настройки", "Rechtsklick · Einstellungen",
+                 "Clic derecho · Ajustes"),
+}

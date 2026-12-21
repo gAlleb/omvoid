@@ -19,6 +19,6 @@ else
     --early-exit \
     --actions-on-enter save-to-clipboard \
     --save-after-copy \
-    --copy-command 'wl-copy'!/bin/bash
+    --copy-command 'wl-copy'
 fi
 

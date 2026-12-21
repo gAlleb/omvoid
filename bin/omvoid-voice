@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+root=$(dirname "$(realpath "$0")")/..
+export PATH="$root/bin:$PATH"
+exec /usr/bin/python3 -IB "$root/default/voice/main.py" "$@"

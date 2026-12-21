@@ -1,0 +1,139 @@
+# OMVOID Voice
+
+Open **OMVOID → Controls → Voice** or run `omvoid-voice menu`. The first
+setup asks for the input language, shows the download sizes for your computer
+and offers a small offline chat model. You can keep just the speech tools.
+Start listening separately after setup.
+
+| Control | Action |
+| --- | --- |
+| Super+V or left click on the Waybar microphone | Start or stop a conversation, including during playback |
+| Super+Shift+V or right click | Open the settings menu |
+| Ctrl+Super+V | Dictate one phrase directly to the clipboard, even in chat mode |
+| Middle click | Listen for a single command or question |
+| Ask about the screen | Confirm the provider, select a region and speak one question |
+
+Wait for the listening indicator before speaking. Pause briefly after a
+phrase. Say “stop listening” or press Super+V to finish. The default idle
+timeout is 45 seconds. Recording pauses during spoken replies. A new question
+while the previous one is pending needs to be repeated after the reply.
+Desktop commands remain available while a provider is thinking.
+
+## Try it
+
+Input, menus, commands and voices support English, Russian, German and Spanish.
+The initial language follows the desktop locale, with English as the fallback.
+You can choose another reply language and one of two voices for each language.
+
+| Try saying | Result |
+| --- | --- |
+| “Workspace three”, “Переключись на восьмой рабочий стол” | Switch Mango tags |
+| “Open browser”, “Öffne Dateien”, “Abre la terminal” | Launch a known application |
+| “Обзор окон”, “Focus right” | Toggle the overview or move focus |
+| “Сделай тише”, “Next track”, “Aumenta el brillo” | Control volume, playback or brightness |
+| “How much disk space is free?”, “Какой заряд батареи?” | Read a local value without asking AI |
+| “Запиши в буфер, привет, мир” | Copy the recognized text for manual pasting |
+
+`omvoid-voice examples` lists phrases for the current input language.
+`omvoid-voice test "open browser"` previews routing and the argument list
+without executing anything. Recognition can make mistakes. The command list
+excludes closing windows, deletion and arbitrary shell commands. Clipboard
+history such as cliphist can retain dictated text. Use the dedicated dictation
+shortcut for private text so a misheard prefix cannot turn it into a question.
+
+## Choose where questions go
+
+| Mode | Behavior |
+| --- | --- |
+| Local (default) | Match commands and system questions on the device. Other phrases can use the optional built-in model or a selected loopback service. External providers stay disabled. |
+| Hybrid | Handle known commands and system questions locally, then send unmatched phrases as text to the selected provider. |
+| Chat only (`cloud`) | Send every phrase except the stop command to the selected external provider. Desktop actions are disabled. |
+
+The default provider is off. The menu asks for consent before enabling an
+external provider. Selecting a provider on the command line resets the mode
+to local. Enable external answers in a separate step.
+
+```bash
+# A small offline assistant with no server or account
+omvoid-voice language ru
+omvoid-voice brain builtin
+omvoid-voice setup
+omvoid-voice ask "Сколько дней в неделе?"
+
+# A model already installed in Ollama, or a local OpenAI-compatible service
+omvoid-voice brain ollama qwen3:4b
+omvoid-voice brain local MODEL --endpoint http://127.0.0.1:1234/v1
+
+# An installed, signed-in CLI. A model name after the CLI is optional.
+omvoid-voice brain agent codex
+omvoid-voice mode hybrid
+omvoid-voice test "Объясни, что такое Wayland"
+
+# Disable external answers immediately
+omvoid-voice mode local
+```
+
+The CLI choices are Codex, Claude and Gemini. Gemini uses `GEMINI_API_KEY`.
+The API choices are `brain openai MODEL` (`OPENAI_API_KEY`),
+`brain openrouter MODEL` (`OPENROUTER_API_KEY`) and
+`brain custom MODEL --endpoint https://example.org/v1 --key-env VOICE_API_KEY`.
+Put keys in the launching process's environment. A service inherits its
+environment from runsvdir. A key exported in a later terminal is available
+to `omvoid-voice start` in that terminal. External providers can charge for
+use, apply account limits and retain requests according to their own settings.
+
+Speech input and synthesis run on the CPU. The provider gets the question
+and up to four recent question/answer pairs from this session. Model output
+is used for replies only. Screen input is a separate, explicit action for
+models that support images. It sends one PNG of the selected region and
+one question. The built-in Qwen model and Gemini CLI accept text only.
+For loopback services, check how the service itself handles data and which
+model it runs. Voice does not automatically switch providers after an error.
+
+## Installation and diagnostics
+
+New installations include the controls and a dormant user service. Setup
+downloads [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx), Silero VAD,
+a recognizer and the selected Piper voice. With a Russian voice on x86_64
+the first download is about 525 MB for Parakeet v3 or 153 MB for Whisper
+Tiny. Automatic selection prefers Parakeet on systems with at least 7 GiB
+of RAM and four available CPUs. Tiny can struggle with short commands.
+
+Optional [Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)
+with [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13368)
+adds about 421 MB on x86_64. Use it for simple questions and check facts.
+Setup verifies each download against pinned SHA-256 values. It requires
+glibc, x86_64 or aarch64 and CPython 3.11–3.14. The desktop uses PipeWire,
+Mango, Rofi and GTK layer shell. On older systems the overlay packages are
+`gtk-layer-shell python3-gobject python3-cairo`.
+
+```bash
+omvoid-voice doctor                     # tools, languages and pending downloads
+omvoid-voice profile parakeet           # auto, tiny or parakeet
+omvoid-voice reply-language en
+omvoid-voice voice off                  # use on to restore speech
+omvoid-voice setup --yes               # fetch only the configured assets
+omvoid-voice start                      # run in this terminal
+omvoid-voice stop
+omvoid-voice transcribe sample.wav      # mono 16 kHz 16-bit PCM, up to 30 s
+omvoid-voice voice on
+omvoid-voice setup
+omvoid-voice say --output test.wav "Hello"
+```
+
+Preferences live in `~/.config/omvoid/voice.json`. The optional `microphone`
+field selects a PipeWire target. Other adjustments include `idle_timeout`
+and provider `timeout` in seconds, `silence_ms` for pauses and `speed` for
+speech. Models live under `~/.local/share/omvoid-voice/`. The XDG configuration
+and data directories are respected. Voice keeps conversation history in
+memory for the current session. Waybar reads only operational status from
+the runtime directory.
+
+The service in `~/.config/service/omvoid-voice/` has a `down` marker.
+The installed toggle uses `sv once` when the user supervisor is available.
+A separate checkout runs in the foreground, so you can try its
+`bin/omvoid-voice menu` before deploying keybindings or starting a service.
+Set `OMVOID_VOICE_HOME` to an absolute, private directory to keep a preview's
+`voice.json` and `models/` separate from the installed desktop.
+To run the offline tests from the checkout, use
+`python3 -IB -m unittest discover -s default/voice/tests`.
