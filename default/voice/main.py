@@ -50,6 +50,16 @@ def save(patch):
     return cfg
 
 
+def menu_save(patch):
+    # Keep the previous working language if the user cancels a model download.
+    if patch.keys() & {"language", "reply_language", "profile", "voice", "speak"}:
+        candidate = load(patch, persist=False)
+        if (models.path("silero") / ".complete").exists() and models.missing(candidate):
+            if not setup(candidate, gui=True):
+                return load()
+    return save(patch)
+
+
 def ai_size(cfg):
     if provider(cfg) == "builtin":
         import local_ai
@@ -60,29 +70,28 @@ def ai_size(cfg):
 def setup(cfg, yes=False, gui=False, dictate=False):
     pending = models.missing(cfg)
     patch = {}
-    if pending and not yes:
+    if pending and not yes and not (models.path("silero") / ".complete").exists():
         import menu
         choices = [cfg["language"]] + [lang for lang in LANGUAGES if lang != cfg["language"]]
         title = "OMVOID Voice · " + menu.LABELS["language"][LANGUAGES.index(cfg["language"])]
         picked = choose(cfg, title, tr(cfg, "setup"), [menu.LANGUAGES[k] for k in choices], gui)
         if picked is None:
             return
-        if choices[picked] != cfg["language"]:
-            patch.update(language=choices[picked], reply_language="auto", voice="auto")
-        choice = settings.resolve({**cfg, **patch})
-        recommended = models.profile(choice)
-        profiles = [recommended, "tiny" if recommended == "parakeet" else "parakeet"]
+        patch["language"] = choices[picked]
+        choice = load(patch, persist=False)
+        if dictate:
+            choice = {**choice, "mode": "local", "brain": "off", "speak": False}
+        names = menu.profile_names(choice)
+        profiles = list(names)
         labels = []
         for p in profiles:
             amount = models.megabytes(models.missing({**choice, "profile": p}))
-            name = "Parakeet v3" if p == "parakeet" else "Whisper Tiny"
-            labels.append(f"{tr(choice, 'download')}  ·  {name}  ·  {amount:.1f} MB")
+            labels.append(f"{names[p]}  ·  {amount:.1f} MB")
         idx = choose(choice, "OMVOID Voice", tr(choice, "setup") + "  ·  " + choice["language"].upper(),
                      [tr(choice, "cancel"), *labels], gui)
         if not idx:
             return
-        if idx == 2:
-            patch.update(profile=profiles[idx - 1])
+        patch["profile"] = profiles[idx - 1]
         if cfg["brain"] == "off" and not dictate:
             import local_ai
             option = f"Qwen3 0.6B  ·  +{local_ai.download_mb():.1f} MB"
@@ -92,12 +101,17 @@ def setup(cfg, yes=False, gui=False, dictate=False):
                 return
             if ai:
                 patch["brain"] = "builtin"
+    elif pending and not yes:
+        label = models.RECOGNIZERS[models.profile(cfg)] + " · " + cfg["language"].upper()
+        option = f"{tr(cfg, 'download')}  ·  {models.megabytes(pending):.1f} MB"
+        if choose(cfg, "OMVOID Voice", label, [tr(cfg, "cancel"), option], gui) != 1:
+            return
     if not yes and ai_size(cfg):
         option = f"{tr(cfg, 'download')}  ·  Qwen3 0.6B  ·  {ai_size(cfg):.1f} MB"
         if choose(cfg, "OMVOID Voice", tr(cfg, "offline_ai"), [tr(cfg, "cancel"), option], gui) != 1:
             return
     if patch:
-        cfg = save(patch)
+        cfg = load(patch, persist=False)
         if dictate:
             cfg = {**cfg, "mode": "local", "brain": "off", "speak": False}
     if models.missing(cfg) or ai_size(cfg):
@@ -115,6 +129,8 @@ def setup(cfg, yes=False, gui=False, dictate=False):
         finally:
             display.close()
     models.runtime(cfg)
+    if patch:
+        cfg = save(patch)
     notify(tr(cfg, "ready"))
     return cfg
 
@@ -134,6 +150,7 @@ def doctor(cfg):
         models.runtime(cfg)
     ai_mb = ai_size(cfg)
     return dict(hardware=models.hardware(), language=cfg["language"], reply_language=cfg["reply_language"],
+                recognition_language="auto" if models.profile(cfg) == "parakeet" else cfg["language"],
                 profile=models.profile(cfg), voice=models.voice(cfg) if cfg["speak"] else None,
                 mode=cfg["mode"], brain=provider(cfg), installed_cli=list(brains.available()),
                 missing_tools=[name for name in tools if not shutil.which(name)], hud=overlay,
@@ -270,7 +287,7 @@ def main(*argv, gui=False):
     cfg = load()
     if cmd == "menu":
         import menu
-        return menu.menu(cfg, save, lambda command: main(command, gui=True))
+        return menu.menu(cfg, menu_save, lambda command: main(command, gui=True))
     if cmd == "setup":
         return setup(cfg, args.yes, gui)
     if cmd in ("start", "once", "toggle", "screen", "dictate", "project", "code", "plan"):
@@ -310,8 +327,8 @@ def main(*argv, gui=False):
             patch = {"speak": args.value != "off"}
             if args.value not in ("on", "off"):
                 patch["voice"] = args.value
-        elif cmd in ("language", "reply-language"):
-            patch = {"voice": "auto", "reply_language": "auto", cmd.replace("-", "_"): args.value}
+        elif cmd == "reply-language":
+            patch = {"reply_language": args.value}
         else:
             patch = {cmd: args.value}
         new = save(patch)

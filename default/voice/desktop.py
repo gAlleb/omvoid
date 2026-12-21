@@ -21,7 +21,7 @@ _PRODUCTS = {
 # Share spoken product names with Mango's exact window lookup.
 SPOKEN_NAMES = {
     "брейв": "brave", "брэйв": "brave", "брев": "brave", "бревь": "brave", "брей": "brave",
-    "брейф": "brave", "бреев": "brave",
+    "брейф": "brave", "бреев": "brave", "брив": "brave", "breave": "brave",
     "браузер брейв": "brave", "браузер brave": "brave", "браузер брев": "brave",
     "телеграм": "telegram", "телеграмм": "telegram", "обсидиан": "obsidian", "наутилус": "nautilus",
     "калькулятор": "calculator",

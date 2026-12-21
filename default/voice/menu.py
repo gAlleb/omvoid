@@ -42,6 +42,8 @@ LABELS = {
     "voice": ("Voice", "Голос", "Stimme", "Voz"),
     "speak": ("Read replies aloud", "Озвучивать ответы", "Antworten vorlesen", "Leer respuestas"),
     "profile": ("Speech recognition", "Распознавание речи", "Spracherkennung", "Reconocimiento de voz"),
+    "by_language": ("By language", "По языку", "Nach Sprache", "Por idioma"),
+    "detect": ("Detect language", "Автоопределение языка", "Sprache erkennen", "Detectar idioma"),
     "auto": ("Automatic", "Автоматически", "Automatisch", "Automático"),
     "on": ("On", "Вкл.", "Ein", "Sí"),
     "off": ("Off", "Выкл.", "Aus", "No"),
@@ -148,13 +150,21 @@ def provider_settings(t, names):
     return patch
 
 
+def profile_names(cfg):
+    lang = cfg["language"]
+    default = models.RECOGNIZERS[models.BY_LANGUAGE[lang]]
+    i = list(LANGUAGES).index(lang)
+    return {"auto": f"{LABELS['by_language'][i]} · {default}",
+            "parakeet": f"Parakeet v3 · {LABELS['detect'][i]}", "tiny": f"Whisper Tiny · {lang.upper()}"}
+
+
 def menu(cfg, save, run):
     while True:
         language = cfg["language"]
         index = list(LANGUAGES).index(language)
         t = {key: row[index] for key, row in LABELS.items()}
         names = dict(PROVIDERS, off=t["off"], custom=t["custom"])
-        profiles = {"auto": t["auto"], "tiny": "Whisper Tiny", "parakeet": "Parakeet v3"}
+        profiles = profile_names(cfg)
         voices = {"auto": t["auto"]}
         voices.update({v: v.split("-", 1)[1].capitalize() for v in models.VOICES[cfg["reply_language"]]})
         values = {"mode": t[cfg["mode"]], "brain": names[cfg["brain"]],
@@ -195,7 +205,10 @@ def menu(cfg, save, run):
         elif key == "speak":
             patch = {"speak": not cfg["speak"]}
         else:
-            choices = {"language": LANGUAGES, "reply_language": {"auto": t["auto"], **LANGUAGES},
+            profile = "tiny" if cfg["profile"] == "tiny" else "auto"
+            inputs = {code: name + " · " + models.RECOGNIZERS[models.profile(dict(language=code, profile=profile))]
+                      for code, name in LANGUAGES.items()}
+            choices = {"language": inputs, "reply_language": {"auto": t["auto"], **LANGUAGES},
                        "profile": profiles, "voice": voices,
                        "mode": {mode: t[mode] + " · " + t[mode + "_info"]
                                 for mode in ("local", "hybrid", "cloud")}}
@@ -203,11 +216,7 @@ def menu(cfg, save, run):
             if not value:
                 continue
             patch = {key: value}
-            if key == "language":
-                patch.update(reply_language="auto", voice="auto")
-            elif key == "reply_language":
-                patch["voice"] = "auto"
-            elif key == "mode" and value != "local":
+            if key == "mode" and value != "local":
                 if cfg["brain"] == "off" or (value == "cloud" and cfg["brain"] in PRIVATE):
                     hint = t["external" if value == "cloud" else "first"]
                     subprocess.run(["rofi", "-theme", str(THEME), "-e", hint])

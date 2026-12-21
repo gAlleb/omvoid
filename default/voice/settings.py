@@ -56,14 +56,21 @@ def resolve(raw):
     return cfg
 
 
-def load(patch=None):
+def load(patch=None, *, persist=True):
     raw = json.loads(CONFIG.read_text().strip() or "{}") if CONFIG.exists() else {}
     if not isinstance(raw, dict):
         raise ValueError(f"Invalid preferences in {CONFIG}")
     if patch:
+        # An explicit input language takes precedence over Parakeet's detection.
+        if "language" in patch and raw.get("profile") == "parakeet":
+            raw["profile"] = "auto"
         raw.update(patch)
+        if patch.keys() & {"language", "reply_language"} and "voice" not in patch:
+            reply = resolve({**raw, "voice": "auto"})["reply_language"]
+            if raw.get("voice") not in models.VOICES[reply]:
+                raw["voice"] = "auto"
     cfg = resolve(raw)
-    if patch:
+    if patch and persist:
         CONFIG.parent.mkdir(exist_ok=True, parents=True)
         with tempfile.NamedTemporaryFile("w", dir=CONFIG.parent, delete=False) as out:
             json.dump({**DEFAULT, **raw}, out, indent=2, ensure_ascii=False)

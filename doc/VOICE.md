@@ -25,8 +25,24 @@ Desktop commands remain available while a provider is thinking.
 ## Try it
 
 Input, menus, commands and voices support English, Russian, German and Spanish.
-The initial language follows the desktop locale, with English as the fallback.
-You can choose another reply language and one of two voices for each language.
+The first setup suggests the desktop language, with English as the fallback.
+**Input language** selects the recognizer, menu and command vocabulary.
+**Reply language** can follow the input or stay fixed, with two voices per
+language. Changing input preserves an independently selected reply language.
+
+**Speech recognition → By language** (CLI profile `auto`) uses
+[Canary 180M](https://huggingface.co/nvidia/canary-180m-flash) for English,
+German and Spanish, with the same input and output language, and
+[GigaAM v3](https://github.com/salute-developers/GigaAM) for Russian.
+The Canary download is shared across its three languages. **Whisper Tiny**
+also uses the chosen language. **Parakeet v3** detects speech language on
+each phrase, which can be unreliable on short commands. Choosing an input
+language again switches Parakeet back to **By language**. Check
+`omvoid-voice doctor` for the effective profile and `recognition_language`.
+
+If a transcript for English, German or Spanish includes Cyrillic, Voice
+rejects the entire phrase before displaying it, taking actions, copying
+text or contacting a provider. Repeat the phrase when prompted.
 
 | Try saying | Result |
 | --- | --- |
@@ -148,10 +164,9 @@ model it runs. Voice does not automatically switch providers after an error.
 
 New installations include the controls and a dormant user service. Setup
 downloads [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx), Silero VAD,
-a recognizer and the selected Piper voice. With a Russian voice on x86_64
-the first download is about 525 MB for Parakeet v3 or 153 MB for Whisper
-Tiny. Automatic selection prefers Parakeet on systems with at least 7 GiB
-of RAM and four available CPUs. Tiny can struggle with short commands.
+a recognizer and the selected Piper voice. With the default voice on x86_64
+the first download is about 190 MB for English or 207 MB for Russian.
+Whisper Tiny is smaller and can struggle with short commands.
 
 Optional [Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)
 with [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13368)
@@ -163,7 +178,7 @@ Mango, Rofi and GTK layer shell. On older systems the overlay packages are
 
 ```bash
 omvoid-voice doctor                     # tools, languages and pending downloads
-omvoid-voice profile parakeet           # auto, tiny or parakeet
+omvoid-voice profile auto               # by language, or choose tiny or parakeet
 omvoid-voice reply-language en
 omvoid-voice voice off                  # use on to restore speech
 omvoid-voice setup --yes               # fetch only the configured assets

@@ -20,17 +20,19 @@ DATA = Path(PREVIEW) / "models" if PREVIEW else (
 ARCH = platform.machine()
 ABI = f"{ARCH}-cp{sys.version_info.major}{sys.version_info.minor}"
 VOICES = {lang: [key for key in CATALOG if key.startswith(lang + "-")] for lang in ("en", "ru", "de", "es")}
+BY_LANGUAGE = {"en": "canary", "de": "canary", "es": "canary", "ru": "gigaam"}
+RECOGNIZERS = {"canary": "Canary 180M", "gigaam": "GigaAM v3", "parakeet": "Parakeet v3",
+               "tiny": "Whisper Tiny"}
 
 
 def hardware():
     ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
     cpus = len(os.sched_getaffinity(0))
-    return {"arch": ARCH, "ram_gib": round(ram, 1), "cpus": cpus,
-            "recommended": "parakeet" if ram >= 7 and cpus >= 4 else "tiny"}
+    return {"arch": ARCH, "ram_gib": round(ram, 1), "cpus": cpus}
 
 
 def profile(cfg):
-    return hardware()["recommended"] if cfg["profile"] == "auto" else cfg["profile"]
+    return BY_LANGUAGE[cfg["language"]] if cfg["profile"] == "auto" else cfg["profile"]
 
 
 def voice(cfg):

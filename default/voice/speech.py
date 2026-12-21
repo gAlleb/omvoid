@@ -7,6 +7,7 @@ import select
 import subprocess
 import textwrap
 import time
+import unicodedata
 import wave
 
 import models
@@ -14,6 +15,15 @@ import models
 
 def samples(pcm):
     return [v / 32768 for v in array("h", pcm)]
+
+
+def transcript(text, language):
+    # Reject the whole utterance. Removing a foreign word could remove a
+    # negation and turn a rejected request into a valid desktop command.
+    if language in ("en", "de", "es") and any(
+            "CYRILLIC" in unicodedata.name(c, "") for c in text if not c.isascii()):
+        return ""
+    return text.strip()
 
 
 def read_wav(filename):
@@ -45,19 +55,31 @@ class Speech:
         kind = models.profile(self.cfg)
         directory = models.path(kind)
         recognizer = self.lib.OfflineRecognizer
-        if kind == "parakeet":
-            self.recognizer = recognizer.from_transducer(
+        if kind == "canary":
+            # Use the same language on both sides: transcribe, never translate.
+            lang = self.cfg["language"]
+            self.recognizer = recognizer.from_nemo_canary(
                 encoder=str(directory / "encoder.int8.onnx"),
                 decoder=str(directory / "decoder.int8.onnx"),
-                joiner=str(directory / "joiner.int8.onnx"),
-                tokens=str(directory / "tokens.txt"), model_type="nemo_transducer",
+                tokens=str(directory / "tokens.txt"), src_lang=lang, tgt_lang=lang,
                 num_threads=self.threads)
-        else:
+        elif kind in ("parakeet", "gigaam"):
+            suffix = "int8.onnx" if kind == "parakeet" else "onnx"
+            self.recognizer = recognizer.from_transducer(
+                encoder=str(directory / "encoder.int8.onnx"),
+                decoder=str(directory / f"decoder.{suffix}"),
+                joiner=str(directory / f"joiner.{suffix}"),
+                tokens=str(directory / "tokens.txt"), model_type="nemo_transducer",
+                feature_dim=64 if kind == "gigaam" else 80,
+                num_threads=self.threads)
+        elif kind == "tiny":
             self.recognizer = recognizer.from_whisper(
                 encoder=str(directory / "tiny-encoder.int8.onnx"),
                 decoder=str(directory / "tiny-decoder.int8.onnx"),
                 tokens=str(directory / "tiny-tokens.txt"), language=self.cfg["language"],
                 num_threads=self.threads)
+        else:
+            raise ValueError(f"Unknown speech recognizer: {kind}")
         cfg = self.lib.VadModelConfig()
         cfg.sample_rate = 16000
         cfg.silero_vad.model = str(models.path("silero") / "silero_vad.onnx")
@@ -72,7 +94,7 @@ class Speech:
         stream = self.recognizer.create_stream()
         stream.accept_waveform(16000, audio)
         self.recognizer.decode_stream(stream)
-        return stream.result.text.strip()
+        return transcript(stream.result.text, self.cfg["language"])
 
     def synthesize(self, text):
         if self.speaker is None:

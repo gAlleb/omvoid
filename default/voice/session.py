@@ -16,7 +16,7 @@ import brains
 import planner
 import status_answers
 from settings import RUNTIME, provider, source_name, tr
-from speech import Speech
+from speech import Speech, transcript
 
 HERE = Path(__file__).resolve().parent
 STATE = RUNTIME / "status.json"
@@ -25,6 +25,8 @@ LOCK = RUNTIME / "session.lock"
 
 def route(text, cfg, *, screen=False, dictate=False):
     language = cfg["language"]
+    if not transcript(text, language):
+        return {"route": "unknown"}
     if actions.is_stop(text, language):
         return {"route": "stop"}
     if dictate:

@@ -12,7 +12,7 @@
   "navigate": [
     "wechsle zu", "wechsle zum", "wechsle zur", "wechsel zu", "wechsel zum", "wechsel zur",
     "wechsle auf", "wechsle auf die", "wechsle auf den", "geh zu", "geh zum", "geh zur",
-    "gehe zu", "gehe zum", "gehe zur", "schalte zum", "schalte zur", "zum", "zur"
+    "gehe zu", "gehe zum", "gehe zur", "schalte zum", "schalte zur", "wechselt zur", "wechselt zum", "zum", "zur"
   ],
   "numbers": [
     ["eins", "erste", "ersten"], ["zwei", "zweite", "zweiten"], ["drei", "dritte", "dritten"],
@@ -25,7 +25,7 @@
     "arbeitsfläche nummer {n}", "desktop nummer {n}", "arbeitsbereich nummer {n}",
     "zur {n} arbeitsfläche wechseln", "zum {n} desktop wechseln", "zu desktop {n} wechseln"
   ],
-  "launch": ["öffne {app}", "starte {app}", "{app} öffnen", "{app} starten"],
+  "launch": ["öffne {app}", "öffnet {app}", "öffnen sie {app}", "starte {app}", "{app} öffnen", "{app} starten"],
   "apps": {
     "browser": ["browser", "den browser", "webbrowser"],
     "terminal": ["terminal", "das terminal", "ein terminal"],

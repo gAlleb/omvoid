@@ -79,9 +79,9 @@ def _command_words(key, language):
         key = re.sub(r"\bрабочий (?:сто|в стол)$", "рабочий стол", key)
         key = re.sub(r"\b([1-9])[- ]?(?:ый|ой|ий|й)\b", r"\1", key)
     elif language == "en":
-        key = re.sub(r"^[tpf]witch ", "switch ", key)
+        key = re.sub(r"^(?:[tpf]witch|twich) ", "switch ", key)
         key = re.sub(r"\bdesk (?:top|thelp)\b", "desktop", key)
-        key = re.sub(r"\bwork[ -]spaces?\b|\bworkspaces\b", "workspace", key)
+        key = re.sub(r"\bwork[ -]?(?:spaces?|spiece)\b", "workspace", key)
     return key
 
 
