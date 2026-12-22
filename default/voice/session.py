@@ -286,7 +286,7 @@ def interactive(cfg, speech, decision, text):
     if action == "computer":
         return computer.run(cfg, action, text, computer.target())
     if action == "manage_window":
-        return windows.manage(decision, cfg)
+        return windows.manage(decision, cfg, speech=speech)
     if action == "lookup":
         return lookup.run(cfg, decision)
     if action == "control":
@@ -667,6 +667,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             pending = tr(cfg, "cancelled")
                     elif action in ("voice", "computer", "manage_window", "lookup", "control"):
                         display.send(state="hidden")
+                        if action == "manage_window" and decision["value"] == "close":
+                            decision["target"] = window
                         pending = interactive(cfg, speech, decision, text)
                         if not pending:
                             result = "cancelled"

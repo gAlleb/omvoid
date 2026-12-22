@@ -59,10 +59,10 @@
   "phrases": {
     "workspace.next": ["siguiente escritorio", "escritorio siguiente", "escritorio de la derecha", "siguiente espacio de trabajo", "próximo escritorio"],
     "workspace.previous": ["escritorio anterior", "anterior escritorio", "escritorio de la izquierda", "espacio de trabajo anterior", "anterior espacio de trabajo"],
-    "focus.left": ["enfoca a la izquierda", "foco a la izquierda", "ventana de la izquierda"],
-    "focus.right": ["enfoca a la derecha", "foco a la derecha", "ventana de la derecha"],
-    "focus.up": ["enfoca arriba", "foco arriba", "ventana de arriba"],
-    "focus.down": ["enfoca abajo", "foco abajo", "ventana de abajo"],
+    "focus.left": ["enfoca a la izquierda", "foco a la izquierda", "ventana de la izquierda", "izquierda", "a la izquierda"],
+    "focus.right": ["enfoca a la derecha", "foco a la derecha", "ventana de la derecha", "derecha", "a la derecha"],
+    "focus.up": ["enfoca arriba", "foco arriba", "ventana de arriba", "arriba", "cambia arriba", "ve arriba"],
+    "focus.down": ["enfoca abajo", "foco abajo", "ventana de abajo", "abajo", "cambia abajo", "ve abajo"],
     "focus.next": ["siguiente ventana", "ventana siguiente", "cambia de ventana"],
     "focus.previous": ["ventana anterior", "anterior ventana"],
     "overview": ["vista general", "muestra las ventanas", "muestra todas las ventanas", "vista de ventanas"],
@@ -85,6 +85,8 @@
     "paragraph": "nuevo párrafo"
   },
   "more_examples": [
+    "Arriba", "Ventana de abajo", "Intercambia hacia arriba", "Minimiza la ventana", "Restaura la ventana",
+    "Mueve la ventana al siguiente escritorio",
     "Escribe aquí hola mundo", "Inicia el dictado", "Nueva línea",
     "Borra la última palabra", "Selecciona todo", "Pega del portapapeles",
     "Abre el navegador en el escritorio ocho y busca en Google documentación de MangoWC",

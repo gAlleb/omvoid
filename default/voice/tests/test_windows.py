@@ -136,22 +136,71 @@ class ManageWindow(unittest.TestCase):
                              ("de", "Schließe dieses Fenster"), ("es", "Cierra esta ventana")):
             self.assertEqual(windows.command(phrase, lang)["value"], "close")
         for text in ("Close all windows", "Close this window?", "Don't close this window", "Close this window and quit",
-                     "Move window to workspace 12", "Move window to the next workspace", "Toggle floating\n"):
+                     "Move window to workspace 12", "Move window to the next window", "Toggle floating\n"):
             self.assertIsNone(windows.command(text, "en"))
+        self.ipc.assert_not_called()
+        self.review.assert_not_called()
+
+    @patch("routing.decide", side_effect=AssertionError("Unexpected AI fallback"))
+    def test_window_commands_route_locally_in_each_language(self, _):
+        import session
+        import settings
+        for lang, commands in (
+            ("ru", ("Сверни окно", "Восстанови окно", "Поменяй местами с окном сверху",
+                    "Поменяй местами с окном снизу", "Закрой окно", "Перенеси окно на следующий стол")),
+            ("en", ("Minimize this window", "Restore window", "Swap up", "Swap window down",
+                    "Close window", "Move the window to the next workspace")),
+            ("de", ("Fenster minimieren", "Fenster wiederherstellen", "Fenster nach oben tauschen",
+                    "Fenster nach unten tauschen", "Schließe das Fenster", "Verschiebe das Fenster zum nächsten Desktop")),
+            ("es", ("Minimiza la ventana", "Restaura la ventana", "Intercambia hacia arriba",
+                    "Intercambia hacia abajo", "Cierra la ventana", "Mueve la ventana al siguiente escritorio")),
+        ):
+            cfg = settings.resolve(dict(language=lang, mode="hybrid", brain="codex", router=True))
+            for phrase, op in zip(commands, ("minimize", "restore", "swap_up", "swap_down", "close", "move")):
+                with self.subTest(phrase=phrase):
+                    result = session.route(phrase, cfg, classify=True)
+                    self.assertEqual((result["route"], result["action"], result["value"]), ("command", "manage_window", op))
+                    if op == "move":
+                        self.assertEqual(result["workspace"], "next")
         self.ipc.assert_not_called()
         self.review.assert_not_called()
 
     def test_operations_target_a_specific_mango_client(self):
         for phrase, cmd in (("Toggle fullscreen", "togglefullscreen"), ("Toggle floating", "togglefloating"),
                             ("Center window", "centerwin"), ("Swap window left", "exchange_client,left"),
-                            ("Swap right", "exchange_client,right"), ("Move window to desktop 5", "tag,5,0")):
+                            ("Swap right", "exchange_client,right"), ("Move window to desktop 5", "tag,5,0"),
+                            ("Swap up", "exchange_client,up"), ("Swap down", "exchange_client,down"),
+                            ("Minimize window", "minimized"), ("Move window to the next workspace", "tagtoright,0"),
+                            ("Move window to the previous desktop", "tagtoleft,0")):
             self.ipc.side_effect = [self.target, {"success": True}]
             windows.manage(windows.command(phrase, "en"), self.cfg)
             self.ipc.assert_called_with("dispatch", cmd, "client,9")
         self.ipc.side_effect = [{"success": True}]
         windows.manage(windows.command("Next layout", "en"), self.cfg)
         self.ipc.assert_called_with("dispatch", "switch_layout")
+        self.ipc.side_effect = [{"success": True}]
+        windows.manage(windows.command("Restore window", "en"), self.cfg)
+        self.ipc.assert_called_with("dispatch", "restore_minimized")
         self.review.assert_not_called()
+
+    def test_closing_by_voice_requires_local_speech_and_the_original_window(self):
+        import session
+        import settings
+        cfg = settings.resolve(dict(language="en", voice_confirm=True))
+        speech = object()
+        close = session.route("Close window", cfg)
+        close["target"] = windows.identity(self.target)
+        self.ipc.return_value = dict(self.target, id=42)
+        with self.assertRaises(RuntimeError):
+            session.interactive(cfg, speech, close, "Close window")
+        self.review.assert_not_called()
+        self.ipc.return_value = self.target
+        self.review.return_value = False
+        for options in ({}, dict(voice_confirm=False), dict(remote_stt=True), dict(server_voice="external"),
+                        dict(tts_adapter="external")):
+            self.assertIsNone(session.interactive({**cfg, **options}, speech, close, "Close window"))
+            self.assertIs(self.review.call_args.kwargs["speech"], None if options else speech)
+        self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
 
     def test_close_is_confirmed_rechecked_and_addressed_by_id(self):
         close = windows.command("Close this window", "en")

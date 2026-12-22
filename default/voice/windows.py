@@ -96,17 +96,26 @@ _MANAGE = {
                "nächstes layout", "siguiente diseño"),
     "center": ("cent(?:er|re) (?:this |the )?window", "окно по центру|центрируй окно",
                "fenster zentrieren", "centra la ventana"),
+    "minimize": ("minimi[sz]e (?:this |the )?window", "сверни (?:это |текущее )?окно",
+                 "(?:fenster minimieren|minimiere (?:das )?fenster)", "minimiza (?:la )?ventana"),
+    "restore": ("restore (?:the )?(?:last |minimi[sz]ed )?window", "восстанови (?:свернутое )?окно",
+                "fenster wiederherstellen|stelle (?:das )?fenster wieder her", "restaura (?:la )?ventana"),
     "swap_left": ("swap (?:window )?left", "поменяй местами с окном слева",
                   "fenster nach links tauschen", "intercambia a la izquierda"),
     "swap_right": ("swap (?:window )?right", "поменяй местами с окном справа",
                    "fenster nach rechts tauschen", "intercambia a la derecha"),
+    "swap_up": ("swap (?:window )?up", "поменяй местами с окном сверху",
+                "fenster nach oben tauschen", "intercambia (?:hacia )?arriba"),
+    "swap_down": ("swap (?:window )?down", "поменяй местами с окном снизу",
+                  "fenster nach unten tauschen", "intercambia (?:hacia )?abajo"),
     "move": ("move (?:this |the )?window to (?:the )?(.+)", "(?:перемести|перенеси) (?:это )?окно на (.+)",
              "verschiebe (?:das )?fenster (?:auf|zu|zur|zum) (?:die |den )?(.+)", "mueve (?:la )?ventana al? (.+)"),
-    "close": ("close (?:this|the current) window", "закрой (?:это|текущее) окно",
-              "schliesse dieses fenster", "cierra esta ventana"),
+    "close": ("close (?:(?:this|the|the current|the active) )?window", "закрой (?:это |текущее |активное )?окно",
+              "schliesse (?:dieses |das )?fenster", "cierra (?:esta |la )?ventana"),
 }
 _DISPATCH = {"fullscreen": "togglefullscreen", "floating": "togglefloating", "center": "centerwin",
-             "swap_left": "exchange_client,left", "swap_right": "exchange_client,right"}
+             "minimize": "minimized", "swap_left": "exchange_client,left", "swap_right": "exchange_client,right",
+             "swap_up": "exchange_client,up", "swap_down": "exchange_client,down"}
 _CLOSE = (
     ("close (?:the )?(.+?)(?: window)?", "close (both|all) (.+?) windows"),
     ("закрой (?:окно )?(.+)", "закрой (оба|все) окна (.+)"),
@@ -132,7 +141,7 @@ def command(text, language):
                 decision["name"] = _CLOSE_NAMES.get(match[1], match[1])
             if op == "move":
                 destination = actions.parse(match[1], language, fixed_only=True)
-                if not destination or destination["action"] != "workspace" or type(destination["value"]) is not int:
+                if not destination or destination["action"] != "workspace":
                     return None
                 decision["workspace"] = destination["value"]
             return decision
@@ -169,7 +178,8 @@ def _targets(decision):
     return sorted(targets)
 
 
-def manage(decision, cfg):
+def manage(decision, cfg, *, speech=None):
+    import controls
     import review
     import session
     op = decision.get("value")
@@ -177,19 +187,22 @@ def manage(decision, cfg):
         raise RuntimeError("The session is locked")
     if op in ("close", "close_named"):
         targets = _targets(decision)
+        if "target" in decision and targets[0][0] != decision["target"]:
+            raise RuntimeError(tr(cfg, "focus_changed"))
         i = LANGUAGES.index(cfg["language"])
         title = ("Windows to close", "Окна для закрытия", "Fenster schließen", "Ventanas para cerrar")[i]
         accept = ("Close", "Закрыть", "Schließen", "Cerrar")[i]
         rows = [f"#{key[0]}  {key[2]}  ·  {' '.join(name.split())}" for key, name in targets]
-        if not review.review(cfg, f"{title} · {len(rows)}", "", "\n".join(rows), accept):
+        voice = controls.review_voice(cfg, speech, [decision])
+        if not review.review(cfg, f"{title} · {len(rows)}", "", "\n".join(rows), accept, speech=voice):
             return None
         if session.locked() or _targets(decision) != targets:
             raise RuntimeError("The selected windows changed")
         for key, _ in targets:
             dispatch("killclient", f"client,{key[0]}")
         return tr(cfg, "done", reply=True)
-    if op == "layout":
-        dispatch("switch_layout")
+    if op in ("layout", "restore"):
+        dispatch("switch_layout" if op == "layout" else "restore_minimized")
         return tr(cfg, "done", reply=True)
     if op in ("fullscreen_on", "fullscreen_off"):
         target = focused()
@@ -206,9 +219,12 @@ def manage(decision, cfg):
         return tr(cfg, "done", reply=True)
     if op == "move":
         number = decision.get("workspace")
-        if type(number) is not int or not 1 <= number <= 9:
+        if number in ("next", "previous"):
+            cmd = "tagtoright,0" if number == "next" else "tagtoleft,0"
+        elif type(number) is int and 1 <= number <= 9:
+            cmd = f"tag,{number},0"
+        else:
             raise ValueError("Invalid workspace")
-        cmd = f"tag,{number},0"
     elif op in _DISPATCH:
         cmd = _DISPATCH[op]
     else:

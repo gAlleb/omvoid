@@ -133,6 +133,24 @@ class VoiceActions(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(actions.prepare(actions.parse(text, "ru")), ["mmsg", "dispatch", expected])
 
+    def test_directional_focus_uses_whole_utterances(self):
+        for lang, phrases in (
+            ("ru", ("Влево", "Вправо", "Вверх!", "Вниз.")),
+            ("ru", ("Переключись налево", "Переключись вправо", "Переключись на окно сверху", "Переключись вниз")),
+            ("ru", ("Окна слева", "Окна справа", "Окна сверху", "Окна снизу")),
+            ("en", ("Left", "Switch right", "Switch to the window above", "Down")),
+            ("de", ("Links", "Wechsle nach rechts", "Oben", "Wechsle zum Fenster unten")),
+            ("es", ("Cambia a la ventana de la izquierda", "Derecha", "Arriba", "Cambia abajo")),
+        ):
+            for direction, phrase in zip(("left", "right", "up", "down"), phrases):
+                with self.subTest(phrase=phrase):
+                    action = actions.parse(phrase, lang, fixed_only=True)
+                    self.assertEqual(actions.prepare(action), ["mmsg", "dispatch", f"focusdir,{direction}"])
+        for lang, text in (("ru", "Не переключайся вниз"), ("ru", "Прокрути вверх"), ("en", "Don't switch right"),
+                           ("de", "Nicht nach links"), ("es", "No cambies arriba")):
+            self.assertIsNone(actions.parse(text, lang, fixed_only=True), text)
+        self.assertEqual(actions.parse("Диктовка: окна сверху", "ru"), dict(action="dictate", value="окна сверху"))
+
     def test_natural_requests_and_recognizer_variations(self):
         for lang, phrase, target in (
             ("en", "Switch to the next workspace.", "next"),

@@ -61,10 +61,10 @@
   "phrases": {
     "workspace.next": ["nächste arbeitsfläche", "nächsten arbeitsfläche", "nächster desktop", "nächsten desktop", "nächster arbeitsbereich", "nächsten arbeitsbereich", "arbeitsfläche rechts", "zur nächsten arbeitsfläche wechseln", "zum nächsten desktop wechseln"],
     "workspace.previous": ["vorherige arbeitsfläche", "vorherigen arbeitsfläche", "vorheriger desktop", "vorherigen desktop", "vorigen desktop", "vorheriger arbeitsbereich", "vorherigen arbeitsbereich", "arbeitsfläche links", "zur vorherigen arbeitsfläche wechseln", "zum vorherigen desktop wechseln"],
-    "focus.left": ["fokus links", "fokus nach links", "fenster links"],
-    "focus.right": ["fokus rechts", "fokus nach rechts", "fenster rechts"],
-    "focus.up": ["fokus oben", "fokus nach oben", "fenster oben"],
-    "focus.down": ["fokus unten", "fokus nach unten", "fenster unten"],
+    "focus.left": ["fokus links", "fokus nach links", "fenster links", "links", "nach links", "wechsle nach links"],
+    "focus.right": ["fokus rechts", "fokus nach rechts", "fenster rechts", "rechts", "nach rechts", "wechsle nach rechts"],
+    "focus.up": ["fokus oben", "fokus nach oben", "fenster oben", "oben", "nach oben", "wechsle nach oben"],
+    "focus.down": ["fokus unten", "fokus nach unten", "fenster unten", "unten", "nach unten", "wechsle nach unten"],
     "focus.next": ["nächstes fenster", "nächsten fenster", "fenster wechseln"],
     "focus.previous": ["vorheriges fenster", "vorherigen fenster"],
     "overview": ["fensterübersicht", "zeige alle fenster", "alle fenster anzeigen", "fensterübersicht umschalten"],
@@ -87,6 +87,8 @@
     "paragraph": "neuer absatz"
   },
   "more_examples": [
+    "Nach oben", "Fenster unten", "Fenster nach oben tauschen", "Fenster minimieren", "Fenster wiederherstellen",
+    "Verschiebe das Fenster zum nächsten Desktop",
     "Tippe Hallo Welt", "Starte das Diktat", "Neue Zeile",
     "Lösche das letzte Wort", "Alles markieren", "Aus der Zwischenablage einfügen",
     "Öffne den Browser auf Arbeitsfläche acht und suche bei Google nach MangoWC",

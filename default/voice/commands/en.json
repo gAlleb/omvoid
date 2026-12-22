@@ -61,10 +61,10 @@
   "phrases": {
     "workspace.next": ["next workspace", "next desktop", "next work space", "workspace right", "workspace on the right", "desktop on the right"],
     "workspace.previous": ["previous workspace", "prev workspace", "previous desktop", "previous work space", "workspace left", "workspace on the left", "desktop on the left"],
-    "focus.left": ["focus left", "focus window left", "focus the window on the left"],
-    "focus.right": ["focus right", "focus window right", "focus the window on the right"],
-    "focus.up": ["focus up", "focus window above", "focus the window above"],
-    "focus.down": ["focus down", "focus window below", "focus the window below"],
+    "focus.left": ["focus left", "focus window left", "focus the window on the left", "left", "go left", "window on the left"],
+    "focus.right": ["focus right", "focus window right", "focus the window on the right", "right", "go right", "window on the right"],
+    "focus.up": ["focus up", "focus window above", "focus the window above", "up", "go up", "window above"],
+    "focus.down": ["focus down", "focus window below", "focus the window below", "down", "go down", "window below"],
     "focus.next": ["next window", "focus next window", "switch windows"],
     "focus.previous": ["previous window", "focus previous window"],
     "overview": ["window overview", "show windows", "show all windows", "toggle overview"],
@@ -87,6 +87,8 @@
     "paragraph": "new paragraph"
   },
   "more_examples": [
+    "Switch up", "Switch down", "Swap window up", "Minimize window", "Restore window",
+    "Move window to the next workspace",
     "Type hello world", "Begin dictation", "New line",
     "Delete the last word", "Select all", "Paste from clipboard",
     "Open the browser on workspace eight and search for MangoWC documentation",

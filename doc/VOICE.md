@@ -111,6 +111,7 @@ The panel shows **Local** for desktop commands and system readings. For AI answe
 | “Workspace three” or “Switch to the eighth desktop” | Go to a workspace from 1 to 9. Digits, number words and ordinals work. |
 | “Next window” or “Previous window” | Cycle through windows. |
 | “Focus left”, “Focus right”, “Focus up”, “Focus down” | Focus a neighboring window in that direction. |
+| “Up”, “Switch down” or “Switch to the window above” | Move focus between windows without scrolling the page. If the recognizer misses “Up”, try “Switch up”. |
 | “Window overview” | Show the overview. Say it again to leave. |
 | “Switch to Brave” or “Return to Telegram” | Focus a single matching window, even on another workspace. |
 
@@ -126,15 +127,20 @@ After a successful workspace switch, you have **eight seconds** to give a number
 | “Open Telegram” or “Open Obsidian” | Launch the named app. |
 | “Open Brave” or “Open VLC” | Find a unique installed launcher by name and start it. |
 | “Move this window to workspace three” | Move the focused window to workspace 3. |
+| “Move window to the next workspace” or “Move window to the previous workspace” | Move the window and follow it to the neighboring workspace, like **Super+Ctrl+Right** or **Super+Ctrl+Left**. |
+| “Minimize window” or “Restore window” | Minimize the focused window or restore the last window you minimized. Restore works even on an empty workspace. |
 | “Enter fullscreen”, “Exit fullscreen”, “Toggle fullscreen” | Set or toggle fullscreen for the focused window. |
 | “Make Brave fullscreen” | Enter fullscreen only if the focused window belongs to Brave. |
 | “Toggle floating” or “Center this window” | Change floating mode or center the window. |
-| “Swap left” or “Swap right” | Exchange positions with a neighboring window. |
+| “Swap left” or “Swap right” | Exchange positions with a window to the left or right. |
+| “Swap window up” or “Swap window down” | Exchange positions with a window above or below. |
 | “Next layout” | Cycle through Mango window layouts. |
-| “Close this window” or “Close Brave” | Review the current window or the only matching Brave window, then confirm closure. |
+| “Close window”, “Close this window” or “Close Brave” | Review the focused window or the only matching Brave window before closing it. |
 | “Close both terminal windows” or “Close all terminal windows” | Check the list before closing. *Both* requires exactly two windows. *All* accepts one to ten with the same application ID. |
 
-Voice checks the target again before closing a window. It never executes arbitrary shell commands from speech.
+**Before closing windows**, check the apps and titles in the list. Press **Esc** to cancel. By default, click **Close** to approve. For local voice confirmation, enable **Settings → Advanced → Confirm actions by voice**. When the microphone appears, say “Yes, confirm” within 10 seconds. Silence or a different reply cancels the action. If no microphone appears, use the button. Voice rechecks the window IDs and titles before closing anything and cancels if the list changed.
+
+Voice never executes arbitrary shell commands from speech.
 
 **Open** starts an app. **Switch to** looks for an existing window by application ID. If several match, use the overview to pick one. For apps beyond the built-in list, use the name in the application menu. Voice excludes hidden launchers, terminal-based desktop entries and shortcuts that require elevated privileges.
 
@@ -237,7 +243,7 @@ For launches on a specific workspace, start with one active workspace on the mon
 
 Saying “Open terminal, open terminal” in one breath counts as one launch. To request two, say “Open terminal and then open terminal”.
 
-**To approve a plan by voice when available**, turn on **Settings → Advanced → Confirm action plans by voice**. This includes Google, GitHub and YouTube searches, even on a specific workspace. Check the steps, destination and query in the dialog. When the microphone appears, say “Yes, confirm” within 10 seconds. Any other reply, silence or **Esc** cancels the whole plan. The browser receives the query only after approval. Other links, weather and speed tests still require manual approval.
+**To approve a plan by voice when available**, turn on **Settings → Advanced → Confirm actions by voice**. This includes Google, GitHub and YouTube searches, even on a specific workspace. Check the steps, destination and query in the dialog. When the microphone appears, say “Yes, confirm” within 10 seconds. Any other reply, silence or **Esc** cancels the whole plan. The browser receives the query only after approval. Other links, weather and speed tests still require manual approval.
 
 [↑ Contents](#contents)
 
@@ -274,7 +280,7 @@ While drafting, “Open terminal” is text. “Stop listening” discards the d
 
 Voice rechecks the Mango window before insertion. When an app exposes no accessibility tree, Voice cannot tell which field inside that window has focus or detect a password prompt. **Never dictate passwords, tokens or payment details.** A clipboard manager can keep copied text.
 
-Terminal confirmation uses local recognition and built-in speech support, independently of **Confirm action plans by voice**. External speech input, a server voice or a voice plug-in disables this confirmation. The spoken response must match the input language.
+Terminal confirmation uses local recognition and built-in speech support, independently of **Confirm actions by voice**. External speech input, a server voice or a voice plug-in disables this confirmation. The spoken response must match the input language.
 
 ## Conversations
 
@@ -298,7 +304,7 @@ Only the current session holds conversational context. Ordinary answers use a sh
 
 ## Screen, apps and projects
 
-Open **Screen, projects and apps** while idle for one-shot tasks. The microphone pauses for review dialogs unless you enable voice approval for eligible action plans. Esc cancels a dialog. For conversation examples in this section, keep local speech recognition enabled.
+Open **Screen, projects and apps** while idle for one-shot tasks. The microphone pauses during review unless the dialog offers voice confirmation. Esc cancels a dialog. For conversation examples in this section, keep local speech recognition enabled.
 
 ### Ask about an image
 
@@ -544,7 +550,7 @@ omvoid-voice doctor
 
 Check `router` and `local_model` in the output. Command suggestions use the selected built-in Qwen when available. With another provider, Voice prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. Run `omvoid-voice router off` to disable these suggestions. Questions and requests for plans still use your chosen provider.
 
-**Confirm action plans by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to enable spoken approval for [plans and browser searches](#combining-actions). This requires local recognition and built-in speech support. Sending a planning request to the model, closing windows, editing files and using app controls still require manual approval. Alacritty has its own voice confirmation.
+**Confirm actions by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to enable spoken approval for [closing windows](#opening-and-arranging-apps), [plans and browser searches](#combining-actions). This requires local recognition and built-in speech support. Sending a planning request to the model, editing files and using app controls still require manual approval. Alacritty has its own voice confirmation.
 
 ### Choose a provider
 
@@ -639,7 +645,7 @@ Open **Settings → Advanced → Speech server** or set an address with `omvoid-
 | **Send audio to server** | `omvoid-voice remote-stt on` | Completed microphone segments for transcription. Voice shows the transcript. Recognized questions can use a selected local AI. Desktop actions, dictation, external AI, speculative uploads and interruption are disabled. Playback stays local. |
 | **Server voice** | `omvoid-voice server-voice NAME` | Reply text for synthesis, including answers from a private model. Choose a name returned by `server-voices`. Recognition stays local. |
 
-Before enabling server recognition from the CLI, disable any server voice or plug-in with `omvoid-voice voice auto`. To switch back to local recognition, run `omvoid-voice remote-stt off` and `omvoid-voice setup`. With automatic reply language, Voice can follow a supported language reported by the server if its playback voice is installed. `omvoid-voice transcribe sample.wav` always uses local recognition. Voice confirmations require local recognition and built-in playback, so a server voice or plug-in prevents terminal pastes and voice approval of plans.
+Before enabling server recognition from the CLI, disable any server voice or plug-in with `omvoid-voice voice auto`. To switch back to local recognition, run `omvoid-voice remote-stt off` and `omvoid-voice setup`. With automatic reply language, Voice can follow a supported language reported by the server if its playback voice is installed. `omvoid-voice transcribe sample.wav` always uses local recognition. Voice confirmations require local recognition and built-in playback, so a server voice or plug-in prevents terminal pastes and voice approval of plans and window closures.
 
 ### Voice plug-ins
 
@@ -687,6 +693,10 @@ omvoid-voice test "Switch to the next workspace"
 `say` creates a WAV file. After conversion, `transcribe` prints what the local recognizer heard. `test` checks the words against the rules without switching workspaces. To test the microphone, use **One command or question** and ask “What time is it?”. To test playback, try `omvoid-voice say --voice en-lessac "Hello"`. The local file decoder accepts mono 16 kHz, signed 16-bit PCM WAV up to 30 seconds. It never performs the spoken action. Use `ask` only when you want an actual answer from the configured provider.
 
 ### Installation and storage
+
+**If you already run OMVOID**, use `omvoid-update`. Select `mango/conf/keybindings.conf`, `mango/conf/layout.conf`, `waybar/config-mango` and `waybar/style-mango.css` if listed. If you customized these files, compare the versions and preserve your changes first. The updater runs migrations and reloads Mango and Waybar. A plain `git pull` leaves these steps pending.
+
+**If you tried Voice in a separate directory**, stop the conversation. To keep your preferences and downloads, copy `voice.json` to the settings directory and the contents of `models/` to the data directory in the table below. Back up any existing profile first. In your terminal, run `unset OMVOID_VOICE_HOME`, then `omvoid-voice doctor`. When `missing_assets` is empty and `download_mb` is zero, press **Super+V** to start.
 
 OMVOID includes the controls. First setup downloads the Sherpa-ONNX CPU runtime, Silero, the recognizer and any selected voices or optional models. It checks SHA-256 hashes against the [speech catalog](../default/voice/catalog.json) and the [Qwen and llama.cpp download list](../default/voice/local_ai.py). Local speech needs glibc, x86_64 or aarch64, and CPython 3.11–3.14. The desktop uses Mango, PipeWire, Rofi, GTK and Cairo. On older installations check `gtk-layer-shell`, `python3-gobject`, `python3-cairo` and `at-spi2-core`. For programmatic paste shortcuts you also need `wl-clipboard` and `ydotool` with its daemon.
 

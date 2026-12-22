@@ -252,7 +252,7 @@ def parse(text: str, language: str, *, fixed_only=False) -> dict | None:
         for prefix in vocabulary(language)["navigate"]:
             if destination.startswith(prefix + " "):
                 target = phrases.get(destination[len(prefix) + 1:])
-                if target and (target[0] == "workspace" or target in (("focus", "next"), ("focus", "previous"))):
+                if target and target[0] in ("workspace", "focus"):
                     command = target
                     break
     if not command:
