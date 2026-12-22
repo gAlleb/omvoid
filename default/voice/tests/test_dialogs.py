@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import MagicMock, Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import main
 import menu
 import models
 import review
@@ -38,6 +39,41 @@ class VoiceMenu(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"HOME": str(self.home), "PATH": str(self.home)}))
         self.terminal = self.enterContext(patch("menu.subprocess.run"))
         self.launch = self.enterContext(patch("menu.subprocess.Popen"))
+
+    def test_effect_menu_previews_only_when_idle(self):
+        for language, effect in (("ru", "edge"), ("en", "panel"), ("de", "halo"), ("es", "ribbons")):
+            cfg = settings.resolve(dict(language=language))
+            t = menu.labels(cfg)
+            save = Mock(return_value={**cfg, "effect": effect})
+            active = {"state": "listening"} if effect == "halo" else {}
+            with patch("session.active", return_value=active), patch("session.preview_effect") as preview, \
+                    patch("menu.dialog", side_effect=["settings", "effect", effect, None, None]) as dialog:
+                menu.menu(cfg, save, Mock())
+            _, before, picker, after, _ = dialog.call_args_list
+            self.assertEqual(before.args[2]["effect"], t["effect"] + "\t" + t["panel"])
+            self.assertEqual(tuple(picker.args[2]), settings.CHOICES["effect"])
+            if language == "ru":
+                self.assertEqual(list(picker.args[2].values()), ["Панель", "Подсветка края", "Кольцо", "Ленты"])
+            self.assertEqual(picker.kwargs["selected"], "panel")
+            save.assert_called_once_with({"effect": effect})
+            self.assertEqual(after.args[2]["effect"], t["effect"] + "\t" + t[effect])
+            if active:
+                preview.assert_not_called()
+            else:
+                preview.assert_called_once_with(save.return_value, t[effect])
+
+    def test_effect_cli_saves_only_valid_choices_without_stopping_voice(self):
+        with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop") as stop, \
+                patch("builtins.print"):
+            self.assertEqual(settings.load()["effect"], "panel")
+            for effect in ("edge", "halo", "ribbons", "panel"):
+                main.main("effect", effect)
+                self.assertEqual(settings.load()["effect"], effect)
+            with self.assertRaisesRegex(ValueError, "Invalid effect"):
+                settings.load({"effect": "unknown"})
+            stop.assert_not_called()
+            main.save({"effect": "edge", "speak": False})
+            stop.assert_called_once_with()
 
     def test_first_use_conversation_and_navigation(self):
         cfg = settings.resolve({"language": "ru", "brain": "codex", "mode": "hybrid"})

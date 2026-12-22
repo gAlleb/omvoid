@@ -12,7 +12,7 @@ import brains
 import local_ai
 import models
 import session
-from settings import EXTERNAL, language_profile, provider, tr
+from settings import CHOICES, EXTERNAL, language_profile, provider, tr
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,6 +36,11 @@ LABELS = {
                 "In die Zwischenablage diktieren", "Dictar al portapapeles"),
     "settings": ("Settings", "Настройки", "Einstellungen", "Ajustes"),
     "speech": ("Speech and voice", "Речь и голос", "Sprache und Stimme", "Habla y voz"),
+    "effect": ("Appearance", "Оформление", "Darstellung", "Apariencia"),
+    "panel": ("Panel", "Панель", "Leiste", "Panel"),
+    "edge": ("Edge glow", "Подсветка края", "Leuchtender Rand", "Borde luminoso"),
+    "halo": ("Halo", "Кольцо", "Lichtring", "Anillo"),
+    "ribbons": ("Ribbons", "Ленты", "Bänder", "Cintas"),
     "welcome": ("Set up voice control", "Настроить голосовое управление",
                 "Sprachsteuerung einrichten", "Configurar el control por voz"),
     "intro": ("Choose your language and download offline speech. No account needed.",
@@ -524,6 +529,7 @@ def menu(cfg, save, run):
             if page == "settings":
                 rows = {"language": t["language"] + "\t" + LANGUAGES[language],
                         "speech": t["speech"] + "…",
+                        "effect": t["effect"] + "\t" + t[cfg["effect"]],
                         "mode": t["mode"] + "\t" + t[cfg["mode"]],
                         "brain": t["brain"] + "\t" + names[local_ai.choice(cfg) if cfg["brain"] == "builtin" else cfg["brain"]],
                         "models": t["models"] + "…", "doctor": t["doctor"]}
@@ -590,6 +596,7 @@ def menu(cfg, save, run):
                 inputs[code] = name + " · " + models.RECOGNIZERS[model]
             choices = {"language": inputs, "reply_language": {"auto": t["auto"], **LANGUAGES},
                        "profile": profiles, "voice": voices,
+                       "effect": {effect: t[effect] for effect in CHOICES["effect"]},
                        "mode": {mode: t[mode] + " · " + t[mode + "_info"]
                                 for mode in ("local", "hybrid", "cloud")}}
             if key == "profile":
@@ -612,3 +619,5 @@ def menu(cfg, save, run):
                     continue
         if patch:
             cfg = save(patch)
+            if key == "effect" and not session.active():
+                session.preview_effect(cfg, t[cfg["effect"]])

@@ -1,9 +1,11 @@
 """Click-through Wayland indicator. Read JSON lines from the voice process."""
 
+import colorsys
 import json
 import math
 import os
 from pathlib import Path
+import sys
 import time
 
 import cairo
@@ -13,7 +15,10 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import settings
 
 
 WIDTH, HEIGHT = 440, 86
@@ -40,12 +45,31 @@ def palette():
 
     try:
         data = json.loads((Path.home() / ".cache/wal/colors.json").read_text())
-        bg = mix(rgb(data["special"]["background"]), rgb(data["colors"]["color1"]), 0.3)
+        tint = rgb(data["colors"]["color1"])
+        bg = mix(rgb(data["special"]["background"]), tint, 0.3)
         accent = rgb(data["colors"]["color5"])
     except (OSError, KeyError, TypeError, ValueError):
-        bg, accent = rgb("#16212a"), rgb("#62c9ba")
+        bg, tint, accent = rgb("#16212a"), rgb("#677ce8"), rgb("#62c9ba")
     fg = (1, 1, 1) if sum(bg) < 1.6 else (0, 0, 0)
-    return bg, fg, mix(accent, fg, 0.5)
+
+    def lit(color):
+        hue, _, saturation = colorsys.rgb_to_hls(*color)
+        return colorsys.hls_to_rgb(hue, 0.67 if fg[0] else 0.35, min(0.95, saturation * 2.5))
+
+    return bg, fg, mix(accent, fg, 0.5), (lit(tint), lit(accent))
+
+
+def glow(cr, x, y, rx, ry, color, alpha):
+    cr.save()
+    cr.translate(x, y)
+    cr.scale(rx, ry)
+    light = cairo.RadialGradient(0, 0, 0, 0, 0, 1)
+    for stop, amount in ((0, 1), (0.55, 0.92), (0.82, 0.38), (1, 0)):
+        light.add_color_stop_rgba(stop, *color, alpha * amount)
+    cr.set_source(light)
+    cr.rectangle(-1, -1, 2, 2)
+    cr.fill()
+    cr.restore()
 
 
 def smooth(value):
@@ -75,14 +99,12 @@ class HUD(Gtk.Window):
         super().__init__()
         self.set_decorated(False)
         self.set_resizable(False)
-        self.set_size_request(WIDTH, HEIGHT)
         self.set_app_paintable(True)
         self.set_visual(self.get_screen().get_rgba_visual())
         Layer.init_for_window(self)
         Layer.set_namespace(self, "omvoid-voice")
         Layer.set_layer(self, Layer.Layer.OVERLAY)
         Layer.set_anchor(self, Layer.Edge.BOTTOM, True)
-        Layer.set_margin(self, Layer.Edge.BOTTOM, 36)
         Layer.set_keyboard_mode(self, Layer.KeyboardMode.NONE)
         # GTK recreates the Wayland surface after hide(), including its input region.
         self.connect("map", lambda w: w.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
@@ -93,7 +115,31 @@ class HUD(Gtk.Window):
         self.opacity = self.power = self.level = 0
         self.heading, self.body = Fade(), Fade()
         self.text = self.source = None
+        self.effect = None
+        self.appearance()
+        try:
+            self.config = Gio.File.new_for_path(str(settings.CONFIG)).monitor_file(Gio.FileMonitorFlags.NONE)
+            self.config.connect("changed", self.appearance)
+        except GLib.Error:
+            pass  # Even without file watches, apply the saved style at startup.
         GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self.read)
+
+    def appearance(self, *_):
+        try:
+            effect = settings.load()["effect"]
+        except (ValueError, OSError):
+            effect = "panel"
+        if effect == self.effect:
+            return
+        self.effect = effect
+        edge, panel = effect == "edge", effect == "panel"
+        Layer.set_anchor(self, Layer.Edge.LEFT, edge)
+        Layer.set_anchor(self, Layer.Edge.RIGHT, not panel)
+        Layer.set_margin(self, Layer.Edge.BOTTOM, 0 if edge else 36 if panel else 12)
+        Layer.set_margin(self, Layer.Edge.RIGHT, 0 if edge or panel else 12)
+        width = WIDTH if panel else 530
+        self.set_size_request(1 if edge else width, HEIGHT if panel else 196)
+        self.queue_draw()
 
     def read(self, fd, condition):
         # A pipe read can contain several updates or part of a UTF-8 character.
@@ -149,7 +195,7 @@ class HUD(Gtk.Window):
         if changed:
             self.state = state
             self.level = 0
-            self.bg, self.fg, self.accent = palette()
+            self.bg, self.fg, self.accent, self.lights = palette()
         if isinstance(event.get("level"), (int, float)):
             self.level = min(1, max(0, event["level"]))
         if self.hiding:
@@ -212,6 +258,17 @@ class HUD(Gtk.Window):
         cr.set_operator(cairo.OPERATOR_OVER)
         if self.opacity < 1:
             cr.push_group()
+        if self.effect == "panel":
+            self.panel(cr)
+        else:
+            self.ambient(cr)
+        self.caption(cr)
+        if self.opacity < 1:
+            cr.pop_group_to_source()
+            cr.paint_with_alpha(smooth(self.opacity))
+        return True
+
+    def panel(self, cr):
         for index, (x, y) in enumerate(((WIDTH - 21, 21), (WIDTH - 21, HEIGHT - 21),
                                         (21, HEIGHT - 21), (21, 21))):
             cr.arc(x, y, 18, (index - 1) * math.pi / 2, index * math.pi / 2)
@@ -221,29 +278,6 @@ class HUD(Gtk.Window):
         cr.set_line_width(1.25)
         cr.set_source_rgba(*self.accent, 0.38)
         cr.stroke()
-        detail = self.body.current[2] if self.body.current else None
-        detail_width = detail.get_pixel_size()[0] if detail else 0
-        if self.heading.current:
-            # Measure the visible page, since heading and body fade independently.
-            available = (RIGHT - LEFT - detail_width - 12) * Pango.SCALE
-            if self.heading.current.get_width() != available:
-                self.heading.current.set_width(available)
-            cr.set_source_rgba(*self.fg, smooth(self.heading.alpha))
-            cr.move_to(LEFT, 17)
-            PangoCairo.show_layout(cr, self.heading.current)
-        if self.body.current:
-            lines, page, detail, has_text = self.body.current
-            alpha = smooth(self.body.alpha)
-            if detail:
-                cr.set_source_rgba(*self.accent, alpha)
-                cr.move_to(RIGHT - detail_width, 20)
-                PangoCairo.show_layout(cr, detail)
-            cr.set_source_rgba(*(self.fg if has_text else self.accent), 0.85 * alpha)
-            first = page * 2
-            baseline = 56 if lines.get_line_count() == 1 else 51
-            for i in range(min(2, lines.get_line_count() - first)):
-                cr.move_to(LEFT, baseline + i * 17)
-                PangoCairo.show_layout_line(cr, lines.get_line_readonly(first + i))
         cr.new_path()
         cr.arc(40, HEIGHT / 2, 24, 0, 2 * math.pi)
         cr.set_source_rgba(*self.accent, 0.10)
@@ -261,10 +295,98 @@ class HUD(Gtk.Window):
             cr.stroke()
         else:
             self.waveform(cr)
-        if self.opacity < 1:
-            cr.pop_group_to_source()
-            cr.paint_with_alpha(smooth(self.opacity))
-        return True
+
+    def caption(self, cr):
+        centered = self.effect in ("edge", "ribbons")
+        detail = self.body.current[2] if self.body.current else None
+        detail_width = detail.get_pixel_size()[0] if detail else 0
+        detail_x = RIGHT - detail_width
+        if self.heading.current:
+            # Measure the visible page, since heading and body fade independently.
+            available = (RIGHT - LEFT - detail_width - 12) * Pango.SCALE
+            if self.heading.current.get_width() != available:
+                self.heading.current.set_width(available)
+            cr.set_source_rgba(*self.fg, smooth(self.heading.alpha))
+            x = LEFT
+            if centered:
+                heading_width = self.heading.current.get_pixel_size()[0]
+                x = (WIDTH - heading_width - (detail_width + 12 if detail else 0)) / 2
+                detail_x = x + heading_width + 12
+            cr.move_to(x, 17)
+            PangoCairo.show_layout(cr, self.heading.current)
+        if self.body.current:
+            lines, page, detail, has_text = self.body.current
+            alpha = smooth(self.body.alpha)
+            if detail:
+                cr.set_source_rgba(*self.accent, alpha)
+                cr.move_to(detail_x, 20)
+                PangoCairo.show_layout(cr, detail)
+            cr.set_source_rgba(*(self.fg if has_text else self.accent), alpha * (0.85 if self.effect == "panel" else 1))
+            first = page * 2
+            baseline = 56 if lines.get_line_count() == 1 else 51
+            for i in range(min(2, lines.get_line_count() - first)):
+                line = lines.get_line_readonly(first + i)
+                x = (WIDTH - line.get_pixel_extents()[1].width) / 2 if centered else LEFT
+                cr.move_to(x, baseline + i * 17)
+                PangoCairo.show_layout_line(cr, line)
+
+    def ambient(self, cr):
+        edge = self.effect == "edge"
+        halo = self.effect == "halo"
+        w = self.get_allocated_width()
+        t = time.monotonic() if self.state != "error" else 0
+        power = self.power if self.state == "listening" else 0.48 + 0.22 * math.sin(5 * t)
+        cool, warm = self.lights
+        # Fade to transparent inside the surface, even over light windows.
+        y = 76 if self.effect == "ribbons" else 96
+        if edge:
+            shade = cairo.LinearGradient(0, 0, 0, 196)
+            for stop, alpha in ((0, 0), (0.4, 0.74), (1, 0.88)):
+                shade.add_color_stop_rgba(stop, *self.bg, alpha)
+            cr.set_source(shade)
+            cr.paint()
+        else:
+            glow(cr, w / 2, y, 265, 76, self.bg, 0.98)
+        cr.save()
+        if halo:
+            cr.translate(w / 2 - 180, y)
+            glow(cr, 0, 0, 58, 58, cool, 0.24)
+            cr.rotate(t * 1.6)
+            for i in range(8):
+                cr.rotate(math.pi / 8)
+                cr.save()
+                cr.scale(1, 0.88 - power * 0.34)
+                cr.arc(0, 0, 24 + 4 * power * math.sin(4 * t + i), 0, math.tau)
+                cr.set_source_rgba(*mix(cool, warm, i / 7), 0.78)
+                cr.set_line_width(1.35)
+                cr.stroke()
+                cr.restore()
+        else:
+            cr.translate(w / 2, 173 if edge else 143)
+            self.ribbons(cr, w / 2 if edge else 173, edge, t, power)
+        cr.restore()
+        cr.translate((w - WIDTH) / 2, y - HEIGHT / 2)
+
+    def ribbons(self, cr, radius, edge, t, power):
+        cool, warm = self.lights
+        for i, color in enumerate((cool, warm, mix(cool, self.fg, 0.45))):
+            phase = t * (1.4 + i * 0.24) + 2.1 * i
+            x = radius * (i - 1 + 0.26 * math.sin(phase)) * 0.59
+            glow(cr, x, 0, radius * 0.68, 48 + 38 * power if edge else 47, color, 0.19 + power * 0.16)
+            for k in range(97):
+                u = k / 48 - 1
+                wave = math.sin(u * (4 + i) + phase) + 0.36 * math.sin(11 * u - phase)
+                lift = (10 + power * 18) * (1 - u * u) * wave
+                cr.line_to(radius * u, lift + 5 * math.sin(phase - u * 4))
+            # Taper both ends and build up the luminous fold without a blur pass.
+            for width, alpha in ((16, 0.07), (6, 0.2), (1.6, 0.96)):
+                gradient = cairo.LinearGradient(-radius, 0, radius, 0)
+                for stop, amount in ((0, 0.5 if edge else 0), (0.5, 1), (1, 0.5 if edge else 0)):
+                    gradient.add_color_stop_rgba(stop, *color, amount * alpha)
+                cr.set_source(gradient)
+                cr.set_line_width(width)
+                cr.stroke_preserve()
+            cr.new_path()
 
     def waveform(self, cr):
         cr.set_line_width(3)

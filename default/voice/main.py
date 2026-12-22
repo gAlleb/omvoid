@@ -45,7 +45,8 @@ def choose(cfg, title, message, choices, gui=False):
 def save(patch):
     cfg = load(patch)
     # No previous session can keep forwarding audio transcripts after a privacy change.
-    session.stop()
+    if patch.keys() != {"effect"}:
+        session.stop()
     return cfg
 
 
@@ -177,7 +178,7 @@ def doctor(cfg):
                 profile=models.profile(cfg), voice=models.voice(cfg) if cfg["speak"] else None,
                 smart_turn=cfg["smart_turn"] and models.turn_installed(), interrupt=cfg["interrupt"],
                 mode=cfg["mode"], brain=provider(cfg), installed_cli=list(brains.available()),
-                missing_tools=[name for name in tools if not shutil.which(name)], hud=overlay,
+                missing_tools=[name for name in tools if not shutil.which(name)], hud=overlay, effect=cfg["effect"],
                 download_mb=round(models.megabytes(pending) + ai_mb, 1),
                 missing_assets=pending + (["builtin"] if ai_mb else []),
                 config=str(CONFIG), data=str(models.DATA), state=session.active() or "idle")
@@ -283,7 +284,7 @@ def parser():
     commands.add_parser("models", help="list local models and missing downloads without changing settings")
     q = commands.add_parser("setup", help="download local speech models and exit with the microphone off")
     q.add_argument("--yes", action="store_true", help="download the configured profile without prompts")
-    for key in ("mode", "language", "reply_language", "profile"):
+    for key in ("mode", "language", "reply_language", "profile", "effect"):
         commands.add_parser(key.replace("_", "-")).add_argument("value", choices=settings.CHOICES[key])
     commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
     for name in ("smart-turn", "interrupt", "duck", "speaker-interrupt"):
@@ -370,7 +371,8 @@ def main(*argv, gui=False):
         else:
             patch = {cmd: args.value}
         new = save(patch)
-        print(f"{new['language']} · {new['mode']} · {provider(new)} · {models.profile(new)}")
+        print(new["effect"] if cmd == "effect" else
+              f"{new['language']} · {new['mode']} · {provider(new)} · {models.profile(new)}")
 
 
 if __name__ == "__main__":

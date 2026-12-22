@@ -24,9 +24,18 @@ for your user. Open the Voice menu again after installation to launch the bar.
 OMVOID uses its Mango tray helper when available. This shortcut is independent
 of the selected Voice provider and does not pass along the conversation.
 
-The panel stays the same size. Long answers turn over two lines at a time.
+**Settings → Appearance** shows the current effect. Keep **Panel** (the
+default), light up the bottom of the screen with **Edge glow**, or
+choose **Halo** or **Ribbons** in the lower right. In a conversation the
+change takes effect immediately. When idle, choosing an effect shows a
+two-second preview with the microphone off. From the terminal, use
+`omvoid-voice effect edge` or replace `edge` with `panel`, `halo` or `ribbons`.
+
+The indicator uses the Pywal palette when available. While listening, its
+animation follows microphone volume. It lets clicks through and keeps a fixed
+size within each style. Long answers turn over two lines at a time.
 Wait for **Listening** before speaking. Voice shows it after the first audio
-frame arrives from PipeWire. The top right shows who handled the last phrase,
+frame arrives from PipeWire. The heading shows who handled the last phrase,
 such as **Local** or **Codex**. Pause briefly after a
 phrase. Say “stop listening” or press Super+V to finish. The default idle
 timeout is 45 seconds. A new question while the previous one is pending

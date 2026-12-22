@@ -15,12 +15,12 @@ LANGUAGES = ("en", "ru", "de", "es")
 INTERNAL = {"local", "ollama", "builtin"}
 EXTERNAL = {"codex", "claude", "gemini", "openai", "openrouter", "custom"}
 DEFAULT = dict(language="auto", reply_language="auto", profile="auto", profiles={}, speak=True, voice="auto",
-               mode="local", brain="off", model="", endpoint="", key_env="",
+               mode="local", brain="off", model="", endpoint="", key_env="", effect="panel",
                idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
                smart_turn=False, interrupt=True, duck=False, speaker_interrupt=False)
 CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
                mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
-               brain=INTERNAL | EXTERNAL | {"off"})
+               effect=("panel", "edge", "halo", "ribbons"), brain=INTERNAL | EXTERNAL | {"off"})
 RANGES = dict(idle_timeout=(5, 600), silence_ms=(250, 2000), timeout=(1, 300), speed=(0.5, 2.0))
 
 

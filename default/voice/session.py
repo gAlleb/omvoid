@@ -148,6 +148,16 @@ class Display:
                 self.hud.wait()
 
 
+def preview_effect(cfg, name):
+    display = Display(cfg)
+    try:
+        if display.hud:
+            display.send(state="speaking", title="OMVOID Voice", text=name)
+            time.sleep(2)
+    finally:
+        display.close()
+
+
 class Answer:
     """A separate process keeps slow provider requests off the capture loop."""
     def __init__(self, cfg, text, history, image):
