@@ -41,7 +41,9 @@ def decide(text, cfg):
         return unknown
     language = cfg["language"]
     question = actions.is_question(text, language)
-    if not question and (_NEGATIVE.search(text) or re.search(r"[;|\x60$<>]", text)):
+    # This classifier can only choose one step. Never let it drop part of a request.
+    if not question and (_NEGATIVE.search(text) or re.search(r"[;|\x60$<>]", text)
+                         or planner.compound(text, language)):
         return unknown
     model = local_ai.installed_model(cfg)
     if model is None:

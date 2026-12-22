@@ -96,7 +96,7 @@ def _site(text, query, i):
     return dict(action="control", value="private_site" if private else "site", query=host + slash + path)
 
 
-def parse(text, language):
+def parse(text, language, *, browser=False):
     if not text.isprintable() or len(text) > 400:
         return
     key = actions.request(text, language)
@@ -111,8 +111,26 @@ def parse(text, language):
             query = key[len(prefix) + 1:]
             if name == "site":
                 return _site(text, query, i)
+            if browser and (match := re.search(rf"\b{prefix}\s+(.+)", text.strip(" .!?¡¿…"), re.I)):
+                query = match[1]
             if name != "theme" or re.fullmatch(r"[\w][\w -]{0,64}", query):
                 return dict(action="control", value=name, query=query)
+    if browser:
+        # A bare "find" is a web search only in a browser or workspace plan.
+        prefix = (r"search for|look up|find", r"(?:найди|поищи)(?! (?:в|на) )", r"suche nach|finde",
+                  r"(?:busca|encuentra)(?! en )")[i]
+        if match := re.fullmatch(rf"(?:{prefix})\s+(.+)", text.strip(" .!?¡¿…"), re.I):
+            return dict(action="control", value="google", query=match[1])
+
+
+def web_url(step):
+    op, query = step["value"], step.get("query", "")
+    if op in _WEB:
+        # The browser wrapper expands its --private flag even inside a URL.
+        return _WEB[op] + quote_plus(query).replace("--private", "%2D%2Dprivate")
+    if op in ("site", "private_site"):
+        return "https://" + query
+    raise ValueError("Unknown web action")
 
 
 def run(cfg, decision, text):
@@ -180,7 +198,7 @@ def run(cfg, decision, text):
         names = [f.stem.partition("-")[2] or "⏱" for f in timers._DIR.glob("*.fifo") if f.is_fifo()]
         return f"⏱ {len(names)}  " + ", ".join(names[:12])
     if op in _WEB or op in ("site", "private_site"):
-        url = _WEB[op] + quote_plus(query) if op in _WEB else "https://" + query
+        url = web_url(decision)
         if not approved(url):
             return
         argv = ["omvoid-launch-browser", "--private", url] if op == "private_site" else ["omvoid-launch-browser", url]

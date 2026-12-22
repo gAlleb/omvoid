@@ -390,7 +390,7 @@ def main(*argv, gui=False):
             decision = session.route(text, cfg)
             if decision["route"] == "command" and decision["action"] not in (
                     "app", "window", "voice", "cancel_answer", "cancel_all", "forget", "show_answer", "edit_project",
-                    "manage_window", "computer", "control", "lookup"):
+                    "manage_window", "computer", "control", "lookup", "edit_text"):
                 decision["argv"] = actions.prepare(decision)
             print(json.dumps(decision, ensure_ascii=False))
         elif cmd == "ask":

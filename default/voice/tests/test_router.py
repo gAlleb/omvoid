@@ -60,6 +60,15 @@ class Router(unittest.TestCase):
         self.assertEqual(routing.decide("Write a program", self.cfg), dict(route="unknown"))
         self.ask.assert_not_called()
 
+    def test_no_partial_action_for_unrecognized_plan(self):
+        for language, text in (("en", "Open the browser and format this"),
+                               ("ru", "Открой браузер на одиннадцатом столе"),
+                               ("ru", "Открой браузер и скачай файл"),
+                               ("de", "Öffne den Browser und suche die Datei"),
+                               ("es", "Abre el navegador y descarga un archivo")):
+            self.assertEqual(routing.decide(text, dict(self.cfg, language=language)), {"route": "unknown"})
+        self.ask.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -74,7 +74,16 @@
     "media.previous": ["pista anterior", "canción anterior"],
     "screenshot": ["haz una captura de pantalla", "captura de pantalla", "toma una captura de pantalla"]
   },
+  "writing": {
+    "begin": ["inicia el dictado", "empieza el dictado", "iniciar dictado"],
+    "finish": ["termina el dictado", "finaliza el dictado", "detén el dictado", "terminar dictado"],
+    "cancel": ["cancela el dictado", "cancelar dictado", "cancelar"],
+    "paragraph": "nuevo párrafo"
+  },
   "more_examples": [
+    "Escribe aquí hola mundo", "Inicia el dictado", "Nueva línea",
+    "Borra la última palabra", "Selecciona todo", "Pega del portapapeles",
+    "Abre el navegador en el escritorio ocho y busca en Google documentación de MangoWC",
     "Mira la pantalla, ¿qué significa el error?", "Sobre la captura, ¿qué botón está seleccionado?",
     "Revisa el proyecto, ¿cómo empieza?", "Sobre el proyecto, ¿dónde están las pruebas?",
     "Usa mi ordenador para pulsar Guardar", "Muestra la última respuesta",

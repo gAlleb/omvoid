@@ -259,6 +259,18 @@ class Speech:
         return (not abort() and "?" not in text and "¿" not in text
                 and re.findall(r"\w+", text.casefold()) == re.findall(r"\w+", expected.casefold()))
 
+    def phrases(self, level, on_ready):
+        """Keep one input stream across pauses. The caller closes it before review."""
+        if self.cfg.get("remote_stt"):
+            raise RuntimeError("Dictation requires local speech recognition")
+        with pipewire("pw-record", 16000, self.cfg["microphone"]) as recorder:
+            while True:
+                self.vad.reset()
+                turn = self.segment(recorder.stdout, level, on_ready=on_ready)
+                if turn is None:
+                    return
+                yield turn.result()[0]
+
     def segment(self, source, level, ready=None, *, on_ready=None, preamp=True, abort=None):
         """Return the final recognition job so the microphone can close before we wait."""
         turn = Turn(self)
@@ -278,6 +290,7 @@ class Speech:
         last_meter = 0
         peak = 0
         speaker = self.vad is getattr(self, "speaker_vad", None)
+        on_speech = getattr(self, "on_speech", None)
 
         def crop(first, last):
             offset = captured - len(recent) * (window // 2)
@@ -315,6 +328,9 @@ class Speech:
             if speaker and sum(x*x for x in frame) < len(frame) * 0.015**2:
                 detected = [0.0] * len(frame)
             self.vad.accept_waveform(detected)
+            if on_speech and self.vad.is_speech_detected():
+                on_speech()
+                on_speech = None
             # PipeWire can still be connecting after pw-record starts. Announce
             # listening only once the first full frame is safely in the buffer.
             if on_ready is not None:

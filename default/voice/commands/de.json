@@ -76,7 +76,16 @@
     "media.previous": ["vorheriger titel", "vorheriges lied"],
     "screenshot": ["screenshot machen", "mach einen screenshot", "bildschirmfoto aufnehmen", "bildschirmfoto machen"]
   },
+  "writing": {
+    "begin": ["starte das diktat", "starte diktat", "diktat starten"],
+    "finish": ["beende das diktat", "diktat beenden", "diktat stoppen"],
+    "cancel": ["diktat abbrechen", "verwirf das diktat", "abbrechen"],
+    "paragraph": "neuer absatz"
+  },
   "more_examples": [
+    "Tippe Hallo Welt", "Starte das Diktat", "Neue Zeile",
+    "Lösche das letzte Wort", "Alles markieren", "Aus der Zwischenablage einfügen",
+    "Öffne den Browser auf Arbeitsfläche acht und suche bei Google nach MangoWC",
     "Schau auf den Bildschirm, was bedeutet dieser Fehler?", "Zum Screenshot, welche Taste ist ausgewählt?",
     "Prüfe das Projekt, wie startet es?", "Zum Projekt, wo sind die Tests?",
     "Steuere meinen Computer, klicke Speichern", "Zeige die letzte Antwort",

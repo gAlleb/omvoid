@@ -1,7 +1,9 @@
 """Explicit, local operations on the active window's accessibility tree."""
 import re
+import subprocess
 import time
 
+import actions
 import desktop
 import review
 import windows
@@ -15,6 +17,19 @@ _AGENT = (r"(?:use|drive) (?:my|the) (?:computer|desktop|screen)(?: to)?",
 _OPEN = (r"((?:open|launch) .+?),? and (.+)", r"((?:открой|запусти) .+?),? и (.+)",
          r"((?:öffne|starte) .+?),? und (.+)", r"((?:abre|inicia) .+?),? y (.+)")
 _TYPE = (r"(?:type|insert)", r"(?:напечатай|введи)", r"(?:tippe|schreibe)", r"(?:escribe|inserta)")
+_INPUT = (r"(?:(?:type|insert)(?: (?:the )?text)?|write here)",
+          r"(?:(?:напечатай|введи|набери)(?: (?:сюда|текст))?|напиши сюда)",
+          r"(?:tippe|schreib(?:e)? hier|füge hier ein)", r"(?:inserta|escribe aquí|teclea)")
+_EDITS = {
+    "paste": ("paste|paste from clipboard|paste from the clipboard", "вставь из буфера|вставь из буфера обмена",
+              "einfügen|aus der zwischenablage einfügen", "pega|pega del portapapeles"),
+    "select_all": ("select all|select everything", "выдели все|выделить все", "alles markieren|markiere alles",
+                   "selecciona todo"),
+    "delete_word": ("delete last word|delete the last word|delete previous word", "удали последнее слово|удали предыдущее слово",
+                    "lösche das letzte wort|letztes wort löschen", "borra la última palabra|elimina la última palabra"),
+    "newline": ("new line|insert a new line|go to a new line", "новая строка|перейди на новую строку|с новой строки",
+                "neue zeile|neue zeile einfügen", "nueva línea|inserta una nueva línea"),
+}
 _THEN = (r"(?:and )?then", r"(?:а )?(?:затем|потом)", r"(?:und )?dann", r"(?:y )?(?:luego|después)")
 _NUMBER = ("number", "номер", "nummer", "número")
 _SECRET = re.compile(r"pass(?:word|phrase|code|wd|wort)|\b(?:pin|otp|cvc|cvv|2fa|tan|secret|token)\b|one.time|"
@@ -38,6 +53,18 @@ _LABELS = {
     "click": ("Press button", "Нажать кнопку", "Taste drücken", "Pulsar botón"),
     "fill": ("Replace field contents", "Заменить содержимое поля", "Feldinhalt ersetzen", "Reemplazar contenido"),
     "type": ("Insert at cursor", "Вставить у курсора", "Am Cursor einfügen", "Insertar en el cursor"),
+    "paste": ("Paste from clipboard", "Вставить из буфера обмена", "Aus Zwischenablage einfügen", "Pegar del portapapeles"),
+    "select_all": ("Select all", "Выделить всё", "Alles markieren", "Seleccionar todo"),
+    "delete_word": ("Delete previous word", "Удалить слово перед курсором", "Vorheriges Wort löschen", "Borrar palabra anterior"),
+    "newline": ("Insert line break", "Вставить перенос строки", "Zeilenumbruch einfügen", "Insertar salto de línea"),
+    "focus": ("Place the cursor in an accessible text field with no selection",
+              "Поставь курсор в доступное текстовое поле без выделения",
+              "Cursor in ein zugängliches Textfeld ohne Auswahl setzen",
+              "Coloca el cursor en un campo de texto accesible sin selección"),
+    "clipboard": ("Clipboard needs plain text, up to 4096 characters", "В буфере нужен текст до 4096 символов",
+                  "Die Zwischenablage braucht Text bis 4096 Zeichen", "El portapapeles necesita texto de hasta 4096 caracteres"),
+    "multiline": ("Choose a multiline field", "Выбери многострочное поле",
+                  "Mehrzeiliges Feld auswählen", "Elige un campo de varias líneas"),
     "changed": ("Window or focus changed", "Окно или фокус изменились",
                 "Fenster oder Fokus geändert", "Cambió la ventana o el foco"),
     "missing": ("Choose one available control", "Выбери один доступный элемент",
@@ -48,6 +75,55 @@ _LABELS = {
     "pressed": ("Press sent", "Нажатие отправлено", "Betätigung gesendet", "Pulsación enviada"),
     "stopped": ("Task stopped", "Задача остановлена", "Aufgabe gestoppt", "Tarea detenida"),
 }
+
+
+def edit_request(text, language):
+    """Keep dictated content literal, including punctuation and words that sound like commands."""
+    if not text.isprintable():
+        return
+    i = LANGUAGES.index(language)
+    text = text.strip()
+    for word in actions.vocabulary(language)["please"]:
+        if text.casefold().startswith((word + " ", word + ",")):
+            text = text[len(word):].lstrip(" ,")
+            break
+    if text.casefold().startswith(_PREFIX[i]):
+        text = text[len(_PREFIX[i]):].lstrip(" ,.:–—")
+    key = actions.request(text, language)
+    for op, forms in _EDITS.items():
+        if key in forms[i].split("|"):
+            return dict(action="edit_text", value=op, text="")
+    # Do not consume open-ended writing requests such as “write a program”.
+    match = re.fullmatch(_INPUT[i] + r"(?:[.!?…]?[\s,:–—]+(.*)|[.!?…]*)", text, re.I)
+    if match:
+        return dict(action="edit_text", value="type", text=match[1] or "")
+
+
+def edit(cfg, decision, target):
+    op = decision["value"]
+    if op != "type" and op not in _EDITS:
+        raise RuntimeError(tr(cfg, "unknown"))
+    return run(cfg, op, decision["text"], target)
+
+
+def _clipboard(i):
+    # GTK can report paste_text success without inserting anything. Read one bounded
+    # plain-text payload after approval and verify the same write as for dictation.
+    try:
+        with subprocess.Popen(["wl-paste", "--no-newline", "--type", "text"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            try:
+                raw = subprocess.check_output(["head", "-c", "16385"], stdin=proc.stdout, timeout=2)
+                if len(raw) <= 16384 and proc.wait(timeout=1) == 0:
+                    text = raw.decode().replace("\r\n", "\n")
+                    if 0 < len(text) <= 4096 and text.replace("\n", "").isprintable():
+                        return text
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        pass
+    raise RuntimeError(_LABELS["clipboard"][i])
 
 
 def request(text, language):
@@ -143,11 +219,27 @@ def _snapshot(api, *, initial=False):
     return (window, frame.app.bus_name, frame.path, tuple(focus)), controls, labels
 
 
-def target():
+def _field(api, snapshot, controls, i):
+    fields = [(n, name, node) for n, (role, name, node) in enumerate(controls, 1)
+              if role == "field" and snapshot[3] == (node.path,)]
+    if len(fields) == 1:
+        n, name, node = fields[0]
+        if (node.get_state_set().contains(api.StateType.ENABLED) and node.get_editable_text_iface()
+                and node.get_text_iface() and not node.get_n_selections()):
+            caret, count = node.get_caret_offset(), api.Text.get_character_count(node)
+            if 0 <= caret <= count:
+                return n, name, node, caret, count
+    raise RuntimeError(_LABELS["focus"][i])
+
+
+def target(*, editable=False, language="en"):
     """Capture the actual Mango client, accessibility object and focus before recording."""
     api, error = _api()
     try:
-        return _snapshot(api, initial=True)[0]
+        snapshot, controls, _ = _snapshot(api, initial=True)
+        if editable:
+            snapshot += _field(api, snapshot, controls, LANGUAGES.index(language))[3:]
+        return snapshot
     except error:
         raise RuntimeError("Cannot inspect the active window") from None
 
@@ -252,24 +344,27 @@ def run(cfg, task, text, target):
 
     def current():
         snapshot, controls, labels = _snapshot(api)
-        if snapshot != target:
+        if snapshot != target[:4]:
             raise RuntimeError(label("changed"))
         return controls, labels
 
     def select(controls, op, name):
+        if op not in ("click", "fill"):
+            field = _field(api, target, controls, i)
+            if target[4:] and target[4:] != field[3:]:
+                raise RuntimeError(label("changed"))
+            return field
         kind = "button" if op == "click" else "field"
         if isinstance(name, str) and (m := re.fullmatch(rf"(?:#|{_NUMBER[i]} )([1-9]\d{{0,2}})", name, re.I)):
             name = int(m[1])
 
-        def matches_target(n, title, node):
-            if op == "type":
-                return target[3] == (node.path,)
+        def matches_target(n, title):
             if type(name) is int:
                 return n == name
             return title and title.casefold() == name.strip().casefold()
 
         matches = [(n, title, node) for n, (role, title, node) in enumerate(controls, 1)
-                   if role == kind and matches_target(n, title, node)]
+                   if role == kind and matches_target(n, title)]
         if len(matches) != 1:
             raise RuntimeError(label("missing"))
         n, title, node = matches[0]
@@ -280,39 +375,67 @@ def run(cfg, task, text, target):
                 raise RuntimeError(label("missing"))
         elif not node.get_editable_text_iface() or not node.get_text_iface():
             raise RuntimeError(label("missing"))
-        caret = node.get_caret_offset() if op == "type" else None
-        if op == "type" and (node.get_n_selections() or caret < 0):
-            raise RuntimeError(label("missing"))
-        return n, title, node, caret
+        return n, title, node, 0, 0
 
     def act(controls, step):
         op, name, *values = step
-        n, title, node, caret = select(controls, op, name)
+        selected = select(controls, op, name)
+        n, title, node, caret, count = selected
+        if op == "delete_word":
+            # Inspect only the word immediately before the cursor, within the current line.
+            prefix = api.Text.get_text(node, max(0, caret - 4097), caret)
+            word = re.search(r"\S+[^\S\n]*\Z", prefix or "")
+            if not word or len(word[0]) > 4096:
+                raise RuntimeError(label("missing"))
+            values = [word[0]]
+        if op == "newline":
+            values = ["\n"]
+        if values and "\n" in values[0] and not node.get_state_set().contains(api.StateType.MULTI_LINE):
+            raise RuntimeError(label("multiline"))
         preview = "\n".join([f"#{n}  {' '.join(title.split()) or label('field')}", *values])
         if not review.review(cfg, label(op), target[0][2], preview, label(op)):
             return False
-        if select(current()[0], op, name) != (n, title, node, caret):
+        if select(current()[0], op, name) != selected:
             raise RuntimeError(label("changed"))
         if op == "click":
             if not node.do_action(0):
                 raise RuntimeError(label("missing"))
             return True
+        if op == "select_all":
+            if not count or not node.add_selection(0, count) or node.get_n_selections() != 1:
+                raise RuntimeError(label("unverified"))
+            span = api.Text.get_selection(node, 0)
+            if not span or {span.start_offset, span.end_offset} != {0, count}:
+                raise RuntimeError(label("unverified"))
+            return True
         value, = values
-        start = caret if op == "type" else 0
-        old = api.Text.get_character_count(node) if op == "type" else 0
-        ok = node.insert_text(start, value, len(value.encode())) if op == "type" else node.set_text_contents(value)
-        if (not ok or api.Text.get_character_count(node) != old + len(value)
-                or api.Text.get_text(node, start, start + len(value)) != value):
+        if op == "paste":
+            value = _clipboard(i)
+            if select(current()[0], op, name) != selected:
+                raise RuntimeError(label("changed"))
+            if "\n" in value and not node.get_state_set().contains(api.StateType.MULTI_LINE):
+                raise RuntimeError(label("multiline"))
+        if op == "delete_word":
+            start = caret - len(value)
+            if api.Text.get_text(node, start, caret) != value:
+                raise RuntimeError(label("changed"))
+            if not node.delete_text(start, caret) or api.Text.get_character_count(node) != count - len(value):
+                raise RuntimeError(label("unverified"))
+            return True
+        ok = node.set_text_contents(value) if op == "fill" else node.insert_text(caret, value, len(value.encode()))
+        if (not ok or api.Text.get_character_count(node) != count + len(value)
+                or api.Text.get_text(node, caret, caret + len(value)) != value):
             raise RuntimeError(label("unverified"))
         return True
 
-    if (not target or task not in ("type", "computer") or cfg.get("remote_stt") or cfg.get("mode") == "cloud"
-            or not text.isprintable() or not text.strip() or len(text) > 4096):
+    literal = text.replace("\n", "") if task == "type" else text
+    if (not target or cfg.get("remote_stt") or cfg.get("mode") == "cloud" or len(text) > 4096
+            or not literal.isprintable() or (task not in _EDITS and (task not in ("type", "computer") or not text.strip()))):
         raise RuntimeError(tr(cfg, "unknown"))
     try:
         agent = task == "computer" and re.match(_AGENT[i] + r"\b", text.strip(), re.I)
         goal = text.strip()[agent.end():].lstrip(" ,.:–—") if agent else text.strip()
-        steps = [("type", "", text)] if task == "type" else []
+        steps = [] if task == "computer" else [(task, "", text)]
         if task == "computer" and (m := re.fullmatch(_OPEN[i], goal, re.I)):
             literal = re.fullmatch(_TYPE[i] + r"[\s,:]+(.+)", m[2], re.I)
             if not literal and not agent:

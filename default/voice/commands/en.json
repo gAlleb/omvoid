@@ -76,7 +76,16 @@
     "media.previous": ["previous track", "previous song", "prev track", "last song"],
     "screenshot": ["take a screenshot", "take screenshot", "capture a region", "screenshot region", "screenshot"]
   },
+  "writing": {
+    "begin": ["start dictation", "begin dictation", "start dictating"],
+    "finish": ["stop dictation", "finish dictation", "finished dictation", "end dictation", "stop dictating"],
+    "cancel": ["cancel dictation", "discard dictation", "cancel"],
+    "paragraph": "new paragraph"
+  },
   "more_examples": [
+    "Type hello world", "Begin dictation", "New line",
+    "Delete the last word", "Select all", "Paste from clipboard",
+    "Open the browser on workspace eight and search for MangoWC documentation",
     "Look at my screen, what does this error mean?", "About that screenshot, which button is selected?",
     "Look at my project, how does it start?", "About the project, where are the tests?",
     "Use my computer to fill Name with Anna then click Save", "Show last answer",

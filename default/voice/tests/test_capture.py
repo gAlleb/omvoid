@@ -61,6 +61,27 @@ class VoiceCapture(unittest.TestCase):
                          [v * 6 for v in samples(first)])
         self.assertEqual(self.speech.worker.submit.call_args.args[1][:512], samples(first))
 
+    def test_focus_is_sampled_only_once_at_speech_onset(self):
+        self.read.return_value = bytes(1024)
+        self.vad.empty.side_effect = [True, True, False]
+        self.vad.is_speech_detected.side_effect = [False, True, False]
+        self.vad.front.start, self.vad.front.samples = 0, range(512)
+        self.speech.on_speech = Mock(side_effect=lambda: self.assertEqual(self.read.call_count, 2))
+        self.speech.listen(Mock())
+        self.speech.on_speech.assert_called_once()
+
+    def test_dictation_holds_one_recorder_across_pauses(self):
+        turn = Mock()
+        turn.result.side_effect = [("first", False), ("second", False)]
+        with patch.object(self.speech, "segment", side_effect=[turn, turn, None]):
+            self.assertEqual(list(self.speech.phrases(Mock(), Mock())), ["first", "second"])
+        self.recorder.__enter__.assert_called_once()
+        self.process.terminate.assert_called_once()
+        self.speech.cfg["remote_stt"] = True
+        with self.assertRaises(RuntimeError):
+            next(self.speech.phrases(Mock(), Mock()))
+        self.recorder.__enter__.assert_called_once()
+
     def test_transcription_applies_one_bounded_gain_to_quiet_speech(self):
         self.speech.cfg["language"] = "en"
         self.speech.recognizer = Mock()

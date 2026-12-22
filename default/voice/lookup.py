@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import re
 import time
 from urllib.parse import urlencode
 from xml.etree import ElementTree
@@ -24,6 +25,17 @@ _WORDS = {
            "ES", "¿Enviar esta consulta?", "Buscar", "No se encontraron resultados."),
 }
 _LIMIT = 512 * 1024
+
+
+def research(key, language):
+    """Only an explicit lookup plus a request for an explanation can enable web research."""
+    pattern = {
+        "en": r"(?:find|look up|search for|search the web for) .+ (?:and|then) (?:tell me|explain|summarize|summarise)",
+        "ru": r"(?:найди|поищи|проверь в интернете) .+ (?:и|затем) (?:расскажи|объясни|перескажи|скажи|подытожь)",
+        "de": r"(?:suche|finde) .+ (?:und|dann) (?:erkläre|erzähl|erzähle|fasse)",
+        "es": r"(?:busca|encuentra) .+ (?:y|luego) (?:explica|explícame|dime|resume|cuéntame)",
+    }[language]
+    return bool(re.match(pattern + r"\b", key))
 
 
 def parse(text, language):

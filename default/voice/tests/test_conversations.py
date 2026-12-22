@@ -93,6 +93,97 @@ class Conversations(unittest.TestCase):
     def test_chat_only_rejects_spoken_edits(self):
         self.cfg["mode"] = "cloud"
         self.assertEqual(session.route("Edit the project, update the title", self.cfg), {"route": "unknown"})
+        for phrase in ("Type my email", "Start dictation", "Paste", "Select all"):
+            self.assertEqual(session.route(phrase, self.cfg, classify=True), {"route": "unknown"})
+
+    def test_typing_stays_local_and_checks_the_original_window(self):
+        self.cfg.update(router=True, language="ru")
+        window = dict(id=1, pid=11, appid="notes", foreign_toplevel_id="test")
+        target = (session.windows.identity(window),)
+
+        def speak():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Напечатай вот это вот", False)})
+
+        with patch("windows.focused", return_value=window), patch("computer.edit") as edit, \
+                patch("computer.target", side_effect=[target, ("other window",)]), \
+                patch("routing.decide", side_effect=AssertionError("text reached model")):
+            self.converse(speak, speak)
+        edit.assert_called_once()
+        self.assertEqual(edit.call_args.args[1]["text"], "вот это вот")
+        self.assertEqual(edit.call_args.args[2], target)
+        self.answer.assert_not_called()
+        self.action.assert_not_called()
+
+    def test_failed_dictation_does_not_turn_the_next_phrase_into_a_question(self):
+        with patch("computer.target", side_effect=RuntimeError("No field")):
+            self.converse("Start dictation", "What is my private address?")
+        self.speech.listen.assert_called_once()
+        self.answer.assert_not_called()
+
+    def test_dictation_stops_before_review_and_never_dispatches_its_contents(self):
+        self.cfg["router"] = True
+        window = dict(id=1, pid=11, appid="notes", foreign_toplevel_id="test")
+        target = (session.windows.identity(window),)
+        closed = []
+
+        def start():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Start dictation", False)})
+
+        def phrases(level, ready):
+            try:
+                for phrase in ("Hello dear friend", "Delete the last word", "world!", "New line",
+                               "Open terminal", "New paragraph", "What is Linux?", "Finish dictation"):
+                    ready()
+                    yield phrase
+                self.fail("Continued past the end of dictation")
+            finally:
+                closed.append(True)
+
+        self.speech.phrases.side_effect = phrases
+        with patch("windows.focused", return_value=window), patch("computer.target", return_value=target), \
+                patch("computer.run", side_effect=lambda *args: self.assertTrue(closed) or "Done") as write, \
+                patch("routing.decide", side_effect=AssertionError("text reached model")):
+            self.converse(start)
+        write.assert_called_once_with(self.cfg, "type", "Hello dear world!\nOpen terminal\n\nWhat is Linux?", target)
+        self.action.assert_not_called()
+        self.answer.assert_not_called()
+
+    def test_dictation_cancel_stop_pause_and_overflow(self):
+        for lang, finish, cancel in (("ru", "Закончи диктовку", "Отмени диктовку"),
+                                     ("en", "Finished dictation.", "Cancel dictation"),
+                                     ("de", "Diktat beenden", "Diktat abbrechen"),
+                                     ("es", "Termina el dictado", "Cancela el dictado")):
+            self.cfg["language"] = lang
+            def collect(*parts, continuous=True):
+                self.speech.phrases.return_value = (part for part in parts)
+                return session.collect_text(self.cfg, self.speech, self.ui, Mock(), continuous)
+            self.assertEqual(collect("A", "", "B", finish, "C"), "A B")
+            self.assertEqual(collect("A", cancel), "")
+            self.assertEqual(collect("A", "B", continuous=False), "A")
+            self.assertIsNone(collect("A", session.actions.vocabulary(lang)["stop"][0]))
+            with self.assertRaises(RuntimeError):
+                collect("a" * 4097)
+
+    def test_live_research_needs_approval_and_isolated_context(self):
+        lookup = "Find the Mango docs and explain how blur works"
+        with patch("review.review", side_effect=[False, True, True]) as review:
+            self.converse("What is Linux?", lookup, lookup, lookup, "Why is the sky blue?")
+        self.assertEqual(review.call_count, 3)
+        self.assertEqual(len(self.requests), 4)
+        for _, cfg, text, hist, image in self.requests[1:3]:
+            self.assertTrue(cfg["_research"])
+            self.assertEqual((text, hist, image), (lookup, [], None))
+        self.assertNotIn("_research", self.requests[-1][1])
+        self.assertEqual(len(self.requests[-1][3]), 2)
+        for lang, phrase in (("ru", "Найди официальную документацию Mango, посмотри, как там настраивается размытие, и расскажи мне"),
+                             ("en", lookup), ("de", "Finde die Dokumentation und erkläre sie"),
+                             ("es", "Busca la documentación y explícame cómo funciona")):
+            cfg = dict(self.cfg, language=lang, router=True)
+            self.assertEqual(session.route(phrase, cfg, classify=True)["topic"], "research")
+            self.assertEqual(session.route(phrase, dict(cfg, mode="local"))["route"], "info")
+            self.assertEqual(session.route(phrase, dict(cfg, remote_stt=True))["route"], "transcript")
 
     def test_disable_server_first_even_when_local_assets_are_missing(self):
         settings.load(dict(speech_server="https://voice.example", remote_stt=True))

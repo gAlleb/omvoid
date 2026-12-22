@@ -157,6 +157,7 @@ class VoiceBrains(unittest.TestCase):
         self.assertEqual(brains.ask(TEXT, {"brain": "codex", "model": "test"}, [], PNG), "reply")
         args = self.spawn.call_args.args[0]
         self.assertEqual(args[:6], ["/bin/codex", "-a", "never", "exec", "--sandbox", "read-only"])
+        self.assertIn('web_search="disabled"', args)
         for flag in ("--ephemeral", "--ignore-user-config", "--no-subagents", "shell_tool",
                      "unified_exec", "hooks", "apps", "plugins", "computer_use", "view_image"):
             self.assertIn(flag, args)
@@ -168,6 +169,23 @@ class VoiceBrains(unittest.TestCase):
         payload = self.process.communicate.call_args.args[0]
         self.assertNotIn(b"@/etc", payload)
         self.assertEqual(json.loads(payload)[-1]["content"], TEXT)
+
+    @patch("brains._executable", return_value="/bin/codex")
+    def test_research_is_web_only_and_has_no_prior_context(self, binary):
+        cfg = dict(brain="codex", language="en", mode="hybrid", _research=True)
+        for change in (dict(brain="builtin"), dict(mode="local"), dict(mode="cloud"), dict(remote_stt=True)):
+            with self.assertRaises(RuntimeError):
+                brains.ask("Check the docs", {**cfg, **change}, [])
+        for extras in (dict(history=[dict(role="user", content="secret")]), dict(image=PNG), dict(task="edit")):
+            with self.assertRaises(RuntimeError):
+                brains.ask("Check the docs", cfg, **{"history": [], **extras})
+        self.spawn.assert_not_called()
+        brains.ask("Check the docs", cfg, [])
+        argv = self.spawn.call_args.args[0]
+        self.assertIn('web_search="live"', argv)
+        self.assertIn("shell_tool", argv)
+        self.assertIn("read-only", argv)
+        self.assertIn("Use web search", json.loads(self.process.communicate.call_args.args[0])[0]["content"])
 
     @patch("brains._executable", return_value="/bin/claude")
     def test_claude_tools_disabled_and_png_on_stdin(self, binary):

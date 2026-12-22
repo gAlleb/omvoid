@@ -120,8 +120,10 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
                 return show("planned", content, tr(cfg, "execute"))
             return show("review", content, send)
         steps = steps or planner.local_steps(text, cfg["language"])
-        if not steps and target == "off":
+        if not steps and (target == "off" or planner.compound(text, cfg["language"])):
             raise RuntimeError(tr(cfg, "unknown"))
+        if any(step["action"] == "web" for step in steps):
+            speech = None  # Sending a query or opening a URL always requires manual approval.
         done = planner.execute(cfg, steps, confirm) if steps else planner.run(cfg, text, confirm, request)
         if done:
             return tr(cfg, "done", reply=True)

@@ -36,8 +36,8 @@ class Controls(unittest.TestCase):
         frame = node("frame", states=("active",), children=self.items)
         self.api = Mock()
         self.api.StateType = SimpleNamespace(ACTIVE="active", FOCUSED="focused", SHOWING="showing", CHECKED="checked",
-                                             EDITABLE="editable", ENABLED="enabled")
-        self.entry.value = ""
+                                             EDITABLE="editable", ENABLED="enabled", MULTI_LINE="multi-line")
+        self.entry.value = "ab"
         self.entry.set_text_contents.side_effect = lambda text: setattr(self.entry, "value", text) or True
         self.entry.insert_text.side_effect = lambda i, text, size: setattr(
             self.entry, "value", self.entry.value[:i] + text + self.entry.value[i:]) or True
@@ -61,6 +61,103 @@ class Controls(unittest.TestCase):
             self.assertEqual(computer._parse(text, lang), ("click", "Save"))
         self.assertFalse(computer.request("Do not click Save", "en"))
         self.assertFalse(computer.request("Click Save", "en"))
+
+    def test_edit_commands_keep_literal_content_and_do_not_take_writing_questions(self):
+        for lang, phrase, literal in (
+                ("ru", "Напечатай вот это вот", "вот это вот"),
+                ("ru", "Введи текст доброе утро", "доброе утро"),
+                ("ru", "Напиши сюда адрес электронной почты", "адрес электронной почты"),
+                ("ru", "Пожалуйста, введи текст: Стоп, пожалуйста!", "Стоп, пожалуйста!"),
+                ("ru", "Напечатай. Завтра встречаемся!", "Завтра встречаемся!"),
+                ("ru", "Напечатай.", ""), ("en", "Type", ""),
+                ("en", "Please type: Save and exit!", "Save and exit!"),
+                ("de", "Tippe Grüß dich!", "Grüß dich!"), ("es", "Escribe aquí ¡Hola!", "¡Hola!")):
+            self.assertEqual(computer.edit_request(phrase, lang), dict(action="edit_text", value="type", text=literal))
+        for lang, phrase in (("ru", "Напиши программу"), ("ru", "Не напечатай это"), ("en", "Write Python code"),
+                             ("de", "Schreibe ein Programm"), ("es", "Escribe una función")):
+            self.assertIsNone(computer.edit_request(phrase, lang))
+        for lang, phrases in (
+                ("ru", ["Вставь из буфера обмена", "Выдели всё", "Удали последнее слово", "Перейди на новую строку"]),
+                ("en", ["Paste from clipboard", "Select all", "Delete the last word", "New line"]),
+                ("de", ["Einfügen", "Alles markieren", "Lösche das letzte Wort", "Neue Zeile"]),
+                ("es", ["Pega", "Selecciona todo", "Borra la última palabra", "Nueva línea"])):
+            self.assertEqual([computer.edit_request(s, lang)["value"] for s in phrases],
+                             ["paste", "select_all", "delete_word", "newline"])
+
+    def test_dictation_and_newline_need_multiline_focus_and_the_original_caret(self):
+        target = computer.target(editable=True)
+        newline = computer.edit_request("New line", "en")
+        with self.assertRaisesRegex(RuntimeError, "multiline"):
+            computer.edit(self.cfg, newline, target)
+        self.entry.get_state_set.return_value.contains.side_effect = {
+            "focused", "editable", "multi-line", "enabled", "showing"}.__contains__
+        content = "Первая строка.\nВторая."
+        computer.run(self.cfg, "type", content, target)
+        self.assertEqual(self.entry.value, "ab" + content)
+        target = computer.target(editable=True)
+        self.entry.get_caret_offset.return_value = 1
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            computer.edit(self.cfg, newline, target)
+        computer.edit(self.cfg, newline, computer.target(editable=True))
+        self.assertEqual(self.entry.value, "a\nb" + content)
+        self.entry.get_n_selections.return_value = 1
+        with self.assertRaisesRegex(RuntimeError, "курсор"):
+            computer.target(editable=True, language="ru")
+
+    def test_delete_word_before_caret_checks_exact_preview(self):
+        self.entry.value = "слово Привет! затем"
+        self.entry.get_caret_offset.return_value = 13
+        action = computer.edit_request("Delete last word", "en")
+        self.review.side_effect = lambda *args: setattr(self.entry, "value", "слово Другое! затем") or True
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            computer.edit(self.cfg, action, computer.target(editable=True))
+        self.entry.delete_text.assert_not_called()
+        self.assertIn("Привет!", self.review.call_args.args[3])
+        self.review.side_effect = None
+        self.entry.delete_text.side_effect = lambda a, b: setattr(
+            self.entry, "value", self.entry.value[:a] + self.entry.value[b:]) or True
+        computer.edit(self.cfg, action, computer.target(editable=True))
+        self.entry.delete_text.assert_called_once_with(6, 13)
+        self.assertEqual(self.entry.value, "слово  затем")
+
+    def test_selection_is_verified(self):
+        action = computer.edit_request("Select all", "en")
+        self.entry.add_selection.side_effect = lambda a, b: setattr(self.entry.get_n_selections, "return_value", 1) or True
+        self.api.Text.get_selection.return_value = SimpleNamespace(start_offset=0, end_offset=2)
+        computer.edit(self.cfg, action, computer.target(editable=True))
+        self.entry.add_selection.assert_called_once_with(0, 2)
+        self.entry.get_n_selections.return_value = 0
+        self.api.Text.get_selection.return_value.end_offset = 1
+        with self.assertRaisesRegex(RuntimeError, "verify"):
+            computer.edit(self.cfg, action, computer.target(editable=True))
+
+    @patch("computer._clipboard", return_value="Пример")
+    def test_clipboard_only_after_approval_and_rechecked_focus(self, clipboard):
+        command = computer.edit_request("Paste", "en")
+        target = computer.target(editable=True)
+        self.review.return_value = False
+        computer.edit(self.cfg, command, target)
+        clipboard.assert_not_called()
+        self.review.return_value = True
+        clipboard.side_effect = lambda i: self.window.update(id=33) or "Пример"
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            computer.edit(self.cfg, command, target)
+        self.entry.insert_text.assert_not_called()
+        clipboard.side_effect = None
+        computer.edit(self.cfg, command, computer.target(editable=True))
+        self.assertEqual(self.entry.value, "abПример")
+        self.assertNotIn("Пример", self.review.call_args.args[3])
+
+    @patch("subprocess.check_output")
+    @patch("subprocess.Popen")
+    def test_clipboard_limits_are_checked_before_writing(self, popen, output):
+        proc = popen.return_value.__enter__.return_value
+        proc.wait.return_value = 0
+        for raw in (b"", b"x" * 4097, b"\xff", b"test\0", b"t" * 16385):
+            output.return_value = raw
+            with self.assertRaisesRegex(RuntimeError, "4096"):
+                computer.edit(self.cfg, computer.edit_request("Paste", "en"), computer.target(editable=True))
+        self.entry.insert_text.assert_not_called()
 
     def test_list_search_and_read_exclude_password_and_editable_values(self):
         for text, expected in (("Show controls", "#1  Field · Name\n#2  Button · Save"), ("Find av", "#2  Button · Save")):

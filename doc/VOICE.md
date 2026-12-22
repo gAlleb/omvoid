@@ -168,6 +168,27 @@ request with that site even in private mode. Direct Wikipedia and Google
 News lookups are available only in hybrid mode and have a separate prompt.
 Their replies stay outside model history.
 
+**Search on a specific workspace.** Try “Open the browser on workspace eight
+and search for MangoWC documentation” or “Открой браузер на восьмом рабочем
+столе и найди документацию по Манго”. Review the destination, search site
+and query together. Voice switches to the requested tag and opens one new
+window with the results. This uses the default browser and Google for a
+plain search. No AI is involved. The browser must support `--new-window`.
+
+“Открой браузер на восьмом столе, терминал на девятом и верни меня обратно”
+also returns to the original workspace. Start with one tag selected. Voice
+checks that the expected new window appeared on the requested monitor and
+tag before continuing. If an app reuses another window or reports an
+unexpected app ID, Voice stops the plan. Completed steps stay in effect.
+
+**Search and explain.** In Hybrid mode with Codex, try “Find the official
+MangoWC docs and explain how blur works” or “Найди документацию MangoWC
+и расскажи, как настраивается размытие”. A separate confirmation shows the
+request. Only this phrase goes to Codex, with live web search enabled for
+that answer. No files, screenshot or earlier chat are included. The answer
+can be read with “Show last answer”. Ordinary Codex replies have web search
+disabled. Both web actions require manual approval even with voice confirmation on.
+
 Voice checks installed desktop entries for an exact, unambiguous match and
 opens the application with no arguments. Hidden entries, terminal launchers
 and elevated shortcuts are excluded. To focus an existing window, Voice uses
@@ -193,6 +214,33 @@ A group must have a single application ID and at most ten windows. Voice
 never runs an arbitrary spoken shell command. Clipboard
 history such as cliphist can retain dictated text. Use the dedicated dictation
 shortcut for private text so a misheard prefix cannot turn it into a question.
+
+## Typing and dictation
+
+Click in an editable field with no selection. In a local or hybrid conversation
+say “Type hello world” or “Напечатай вот это вот”. You can also say “Type”
+or “Напечатай”, wait for the text prompt, then dictate one phrase. Check the
+recognized text before accepting. Recognition may add punctuation or quotes.
+
+| English | Русский | Effect |
+| --- | --- | --- |
+| “Begin dictation” | «Начни диктовку» | Collect several phrases locally. Wait for the dictation indicator. |
+| “New line” | «Перейди на новую строку» | Insert a line break in a multiline field or the current draft. |
+| “New paragraph” | «Новый абзац» | Separate paragraphs in the draft. |
+| “Delete the last word” | «Удали последнее слово» | Remove the word before the cursor or at the end of the draft. |
+| “Stop dictation” | «Закончи диктовку» | Review the entire draft once before insertion. |
+| “Cancel dictation” | «Отмени диктовку» | Discard the draft and resume normal listening. |
+| “Select all” | «Выдели всё» | Select all the text in the focused field. |
+| “Paste from clipboard” | «Вставь из буфера обмена» | After approval, read plain text with `wl-paste` and insert it. |
+
+Say dictation controls as separate phrases. Other speech, including “Open
+the browser”, is literal text while dictating. Voice holds back pending
+answers until dictation ends. Silence up to the idle timeout is fine. After
+that, a nonempty draft goes to review. “Stop” or stopping Voice discards
+the draft. The limit is 4,096 characters per insertion. If Voice cannot
+start dictation in the selected field it stops listening, so the next phrase
+cannot become a chat request. Use the dedicated clipboard dictation mode
+for an application without an accessible field.
 
 ## Screen, projects and apps
 

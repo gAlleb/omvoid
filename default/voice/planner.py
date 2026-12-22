@@ -2,11 +2,16 @@
 
 from collections import Counter
 import json
+import os
 import re
+import subprocess
+import time
 
 import actions
+import controls
 import desktop
 import windows
+from settings import LANGUAGES
 
 
 _ALLOWED = {"workspace", "focus", "overview", "launch", "volume", "brightness", "media"}
@@ -37,7 +42,13 @@ def _choices():
 def _label(language, key, step):
     rules = actions.vocabulary(language)
     name, value = step["action"], step.get("value")
-    if name == "app":
+    if name == "web":
+        label = ("New browser window", "Новое окно браузера", "Neues Browserfenster",
+                 "Nueva ventana del navegador")[LANGUAGES.index(language)]
+        if value != "browser":
+            url = controls.web_url(step)
+            label += "  ·  " + (url if value == "site" else url.partition("?")[0] + "  ·  " + step["query"])
+    elif name == "app":
         label = rules["launch"][0].format(app=step["name"]) + f" ({value})"
     elif name == "window":
         label = windows._PREFIXES[language][0] + " " + step["name"]
@@ -70,19 +81,80 @@ _JOIN = {
     "de": r"und dann|und|dann|danach",
     "es": r"y luego|y después|y(?!\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b)|luego|después",
 }
+_ON = (r"on (?:the )?", "на ", r"auf (?:(?:dem|der|den) )?", r"en (?:el )?")
+_BACK = ("take me back|go back|return to the original workspace",
+         "верни меня обратно|вернись обратно|верни меня назад|вернись назад|верни меня на исходный стол",
+         "geh zurück|bring mich zurück|zurück zum ursprünglichen desktop", "vuelve atrás|regresa al escritorio original")
+
+
+def _parts(text, language):
+    return re.split(r"(?:[,;.!?]\s+|\s+)(?:(?:" + _JOIN[language] + r")\s+)|[,;.!?]\s+",
+                    text.strip(), flags=re.I)
+
+
+def compound(text, language):
+    """A single guessed action must not replace an incomplete sequence or destination."""
+    i = LANGUAGES.index(language)
+    if len(_parts(text, language)) > 1:
+        return True
+    key = actions.request(text, language)
+    return bool(re.search(rf" {_ON[i]}.+", key) and any(p.fullmatch(key) for p in desktop._rules(language)[0]))
+
+
+def _placed(part, language, continuation):
+    match = re.fullmatch(rf"(.+) {_ON[LANGUAGES.index(language)]}(.+)", actions.request(part, language))
+    if not match:
+        return
+    command, where = match.groups()
+    if not continuation and not any(p.fullmatch(command) for p in desktop._rules(language)[0]):
+        return
+    if language == "ru":
+        where = re.sub(r"\b(рабочем )?столе\b", "стол", where)
+        for n, word in enumerate("первом втором третьем четвертом пятом шестом седьмом восьмом девятом".split(), 1):
+            where = re.sub(rf"\b(?:{word}|{n}-?м)\b", str(n), where)
+    if continuation and len(where.split()) == 1:
+        where = actions.vocabulary(language)["workspace"][0].format(n=where)
+    destination = actions.parse(where, language, fixed_only=True)
+    if not destination or destination["action"] != "workspace" or type(destination["value"]) is not int:
+        return
+    step = actions.parse(command, language)
+    if not step and continuation:
+        step = actions.parse(actions.vocabulary(language)["launch"][0].format(app=command), language)
+    if step and step["action"] in ("launch", "app"):
+        if step == {"action": "launch", "value": "browser"}:
+            step = dict(action="web", value="browser")
+        return destination, dict(step, on=destination["value"])
 
 
 def local_steps(text, language, *, multiple=False):
     # Require every clause to match. Never run a partial command.
     if not text.isprintable():
         return []
-    parts = re.split(r"(?:[,;.!?]\s+|\s+)(?:(?:" + _JOIN[language] + r")\s+)|[,;.!?]\s+",
-                     text.strip(), flags=re.I)
+    parts = _parts(text, language)
     if len(parts) > 5:
         return []
     result = []
     while parts:
         part = parts.pop(0)
+        previous = result[-1] if result else {}
+        if placed := _placed(part, language, "on" in previous):
+            result.extend(placed)
+            continue
+        if not parts and "on" in previous and actions.request(part, language) in _BACK[LANGUAGES.index(language)].split("|"):
+            result.append(dict(action="return"))
+            continue
+        browser = previous.get("action") in ("launch", "web") and previous.get("value") == "browser"
+        workspace = previous.get("action") == "workspace" and type(previous["value"]) is int
+        if browser or workspace:
+            item = controls.parse(part, language, browser=True)
+            if item and item["value"] in ("google", "github", "youtube", "site"):
+                if browser:
+                    result.pop()
+                web = dict(item, action="web")
+                if result and result[-1]["action"] == "workspace" and type(result[-1]["value"]) is int:
+                    web["on"] = result[-1]["value"]
+                result.append(web)
+                continue
         # The caller already tried the complete phrase. A recognizer may omit
         # commas: split only after a complete built-in action, never an app name.
         step = None if multiple and not parts and not result else actions.parse(part, language)
@@ -98,7 +170,9 @@ def local_steps(text, language, *, multiple=False):
         if step["action"] == "window" and step["value"] is None:
             return []
         result.append(step)
-    return result if not multiple or len(result) > 1 else []
+    if len(result) > 5 or (multiple and len(result) == 1 and result[0]["action"] != "web"):
+        return []
+    return result
 
 
 def repeated_launch(text, steps, language):
@@ -132,7 +206,69 @@ def run(cfg, text, confirm, request) -> bool:
     return execute(cfg, [choices[k] for k in keys], confirm)
 
 
+def _workspace():
+    monitors = windows._mmsg("get", "all-monitors").get("monitors") or []
+    active = [m for m in monitors if isinstance(m, dict) and m.get("active") is True]
+    if len(active) == 1 and active[0].get("name"):
+        tags = active[0].get("active_tags")
+        if isinstance(tags, list) and len(tags) == 1 and type(tags[0]) is int and 1 <= tags[0] <= 9:
+            return active[0]["name"], tags[0]
+    raise RuntimeError("Select one workspace on the active monitor")
+
+
+def _app_ids(step):
+    if step["action"] == "web":
+        expected = subprocess.check_output(["xdg-settings", "get", "default-web-browser"], text=True, timeout=3).strip()
+    elif step["action"] == "app":
+        expected = step["value"]
+    elif step["value"] == "editor":
+        expected = os.environ.get("EDITOR", "nvim")
+        if expected in ("nvim", "vim", "nano", "micro", "hx"):
+            expected = os.environ.get("TERMINAL", "alacritty")
+    else:
+        expected = actions.prepare(step)[0]
+    appid = os.path.basename(expected).removesuffix(".desktop").casefold()
+    if not appid:
+        raise RuntimeError("Cannot identify the application")
+    return next((names for names in windows._PRODUCTS.values() if appid in names), (appid,))
+
+
+def _launch(step, monitor):
+    def clients():
+        items = windows._mmsg("get", "all-clients").get("clients")
+        if not isinstance(items, list) or not all(isinstance(c, dict) and type(c.get("id")) is int for c in items):
+            raise RuntimeError("Cannot verify the Mango window list")
+        return items
+
+    number = step.get("on")
+    if number:
+        expected = _app_ids(step)
+        previous = {item["id"] for item in clients()}
+        if _workspace() != (monitor, number):
+            raise RuntimeError("Mango did not select the requested workspace")
+    if step["action"] == "web":
+        url = "about:blank" if step["value"] == "browser" else controls.web_url(step)
+        subprocess.Popen(["omvoid-launch-browser", "--new-window", url], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        actions.execute(step)
+    # Launching is asynchronous. Switching back too soon puts the new window on the wrong tag.
+    if number:
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            if any(c["id"] not in previous and c.get("monitor") == monitor and c.get("tags") == [number]
+                   and c.get("is_focused") and (c.get("appid") or "").casefold() in expected for c in clients()):
+                return
+            time.sleep(.08)
+        raise RuntimeError(f"No new window confirmed on workspace {number}")
+
+
 def execute(cfg, steps, confirm):
+    placed = any("on" in step for step in steps)
+    if placed:
+        monitor, origin = _workspace()
+        if steps[-1]["action"] == "return":
+            steps = [*steps[:-1], dict(action="workspace", value=origin)]
     lines = []
     for i, step in enumerate(steps, 1):
         key = step["action"]
@@ -142,12 +278,17 @@ def execute(cfg, steps, confirm):
     plan = "\n".join(lines)
     if not confirm(plan, apply=True):
         return False
+    if placed and _workspace() != (monitor, origin):
+        raise RuntimeError("The active workspace changed during review")
     # Recheck the entire plan before the first effect. Indices may have changed.
-    targets = [step for step in steps if step["action"] in ("app", "window")]
+    targets = [{k: v for k, v in step.items() if k != "on"} for step in steps if step["action"] in ("app", "window")]
     if targets:
         current = _choices().values()
         if any(step not in current for step in targets):
             raise RuntimeError("A desktop target changed during review")
     for step in steps:
-        actions.execute(step)
+        if "on" in step or step["action"] == "web":
+            _launch(step, monitor if placed else None)
+        else:
+            actions.execute(step)
     return True

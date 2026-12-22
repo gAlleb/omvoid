@@ -49,6 +49,11 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False):
     if not screen:
         key = actions.request(text, language)
         i = settings.LANGUAGES.index(language)
+        edit = computer.edit_request(text, language)
+        if key in actions.vocabulary(language)["writing"]["begin"]:
+            edit = dict(action="edit_text", value="dictation", text="")
+        if edit:
+            return {"route": "command", **edit} if cfg["mode"] != "cloud" else {"route": "unknown"}
         if key == ("show last answer", "покажи последний ответ", "zeige die letzte antwort", "muestra la última respuesta")[i]:
             return {"route": "command", "action": "show_answer"}
         if key == ("forget context", "забудь контекст", "vergiss den kontext", "olvida el contexto")[i]:
@@ -59,6 +64,10 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False):
             return {"route": "command", "action": "cancel_all"}
         if actions.is_cancel_answer(text, language):
             return {"route": "command", "action": "cancel_answer"}
+        if lookup.research(key, language):
+            if cfg["mode"] == "hybrid" and provider(cfg) == "codex":
+                return {"route": "answer", "provider": "codex", "topic": "research"}
+            return {"route": "info", "text": tr(cfg, "research_mode", reply=True)}
         if topic := tasks.topic(key, language):
             if topic == "edit":
                 if cfg["mode"] == "cloud":
@@ -287,6 +296,43 @@ def interactive(cfg, speech, decision, text):
             return menu.sample(cfg)
 
 
+def collect_text(cfg, speech, display, level, continuous):
+    """Dictated phrases never enter the command router, history or answer queue."""
+    lang = cfg["language"]
+    words = actions.vocabulary(lang)["writing"]
+    draft = ""
+
+    def ready():
+        hint = "«" + words["finish"][0].capitalize() + "»" if continuous else ""
+        display.show("listening", "writing" if continuous else "say_text", draft[-100:], source=hint)
+
+    with contextlib.closing(speech.phrases(level, ready)) as phrases:
+        for phrase in phrases:
+            if not phrase:
+                continue
+            key = actions.request(phrase, lang)
+            if actions.is_stop(phrase, lang):
+                return None
+            if key in words["cancel"]:
+                return ""
+            if not continuous:
+                return phrase
+            if key in words["finish"]:
+                break
+            op = (computer.edit_request(phrase, lang) or {}).get("value")
+            if op == "newline" or key == words["paragraph"]:
+                draft += "\n\n" if key == words["paragraph"] else "\n"
+            elif op == "delete_word":
+                draft = re.sub(r"[^\S\n]*\S+[^\S\n]*\Z", "", draft)
+            else:
+                if draft and not draft.endswith("\n") and phrase[0] not in ",.!?;:":
+                    draft += " "
+                draft += phrase
+            if len(draft) > 4096:
+                raise RuntimeError(tr(cfg, "draft_limit"))
+    return draft if draft.strip() else ""
+
+
 def conversation(cfg, display, once, image, dictate=False, task=None):
     if locked():
         raise RuntimeError("The session is locked")
@@ -294,6 +340,17 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         raise RuntimeError("Desktop tasks require local speech recognition")
     speech = Speech(cfg)
     speech.load()
+    window = None
+
+    def mark_window():
+        # Remember only a Mango identity at speech onset. Inspect fields only for an explicit edit.
+        nonlocal window
+        window = None
+        with contextlib.suppress(OSError, RuntimeError):
+            window = windows.identity(windows.focused())
+
+    if not (task or dictate or image is not None or cfg["remote_stt"] or cfg["mode"] == "cloud"):
+        speech.on_speech = mark_window
     histories, saved, jobs = {}, {}, []
     last_answer = ""
     current = None
@@ -376,8 +433,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             if interrupted:
                 turn, interruption = interruption, None
             else:
+                window = None
                 if task in ("type", "computer"):
-                    target = computer.target()
+                    target = computer.target(editable=True, language=cfg["language"]) if task == "type" else computer.target()
                 ready = ready_job if jobs else None
                 if clause:
                     ready = lambda: time.monotonic() >= deadline
@@ -457,7 +515,16 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     reply = turn_cfg
                     if decision["provider"] == "off":
                         raise RuntimeError(tr(cfg, "choose"))
-                    if topic:
+                    if topic == "research":
+                        import review
+                        display.send(state="hidden")
+                        if not review.review(cfg, "Codex", tr(cfg, "research"), text, tr(cfg, "send").format("Codex")):
+                            pending = tr(cfg, "cancelled")
+                            if once:
+                                break
+                            continue
+                        reply = dict(turn_cfg, _research=True)
+                    elif topic:
                         data = tasks.context(cfg, display, topic, text, saved)
                         if data is None:
                             pending = tr(cfg, "cancelled")
@@ -473,7 +540,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                                      model=decision.get("model", cfg["model"]))
                     if locked():
                         break
-                    history = histories.setdefault(key or provider(reply), [])
+                    history = [] if key == "research" else histories.setdefault(key or provider(reply), [])
                     source = source_name(reply)
                     display.pending = len(jobs) + 1
                     display.show("processing", "thinking", text, source=source)
@@ -530,6 +597,22 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         display.send(state="hidden")
                         review.review(cfg, "OMVOID Voice", "", last_answer or tr(cfg, "no_answer"))
                         pending = ""
+                    elif action == "edit_text":
+                        display.send(state="hidden")
+                        target = computer.target(editable=True, language=cfg["language"])
+                        if target[0] != window:
+                            raise RuntimeError(tr(cfg, "focus_changed"))
+                        op = decision["value"]
+                        if op == "dictation" or (op == "type" and not decision["text"]):
+                            draft = collect_text(cfg, speech, display, level, op == "dictation")
+                            if draft is None:
+                                break
+                            display.send(state="hidden")
+                            done = draft and computer.run(cfg, "type", draft, target)
+                        else:
+                            done = computer.edit(cfg, decision, target)
+                        result = "done" if done else "cancelled"
+                        pending = ""
                     elif action == "edit_project":
                         if "root" not in saved:
                             raise RuntimeError(tr(cfg, "no_context"))
@@ -562,6 +645,11 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as e:
                     pending = str(e)
                     display.show("error", "error", pending, source=local)
+                    # A user waiting to dictate may already be speaking private text.
+                    # Never resume chat automatically if the writing prompt failed.
+                    if action == "edit_text" and decision["value"] in ("type", "dictation") and not decision["text"]:
+                        time.sleep(2)
+                        break
             else:
                 pending = tr(cfg, "unknown") + " · " + text
                 display.show("error", "unknown", text, source=local)

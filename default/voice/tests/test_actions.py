@@ -28,6 +28,9 @@ class VoiceActions(unittest.TestCase):
                         if decision.get("topic"):
                             self.assertIn(decision["topic"], ("screen", "image", "project", "files"))
                             self.assertEqual(decision["route"], "answer")
+                        elif decision["route"] == "plan":
+                            self.assertEqual([s["action"] for s in decision["steps"]], ["workspace", "web"])
+                            self.assertEqual(decision["steps"][0]["value"], 8)
                         else:
                             self.assertIn(decision["route"], ("info", "command"))
                         continue
