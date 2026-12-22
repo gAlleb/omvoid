@@ -99,6 +99,54 @@ class DesktopPlan(unittest.TestCase):
             self.assertEqual(browser.call_args.args[0], ["omvoid-launch-browser", "--new-window",
                                                         planner.controls.web_url(steps[-1])])
 
+    def test_shared_destination_is_required_first_and_checked_for_each_window(self):
+        text = ("Подготовь мне рабочее пространство для разработки. Открой редактор, терминал, "
+                "документацию по питону и расположи всё удобно на девятом рабочем столе.")
+        cfg = settings.resolve(dict(language="ru", mode="hybrid", brain="codex", voice_confirm=True))
+        required = ["workspace.9", "launch.editor", "launch.terminal", "search.1"]
+        self.assertEqual(session.route(text, cfg)["topic"], "plan")
+        _, payload, choices = planner.prepare(cfg, text, self.confirm)
+        self.assertEqual(payload["required"], required)
+        self.assertEqual(set(choices), set(required))
+        self.assertIn("Рабочий стол 9", self.confirm.call_args.args[0])
+        self.assertEqual(payload["searches"], {"search.1": ["google", "документацию по питону"]})
+        for keys in [required[1:], required[1:] + required[:1], ["workspace.8", *required[1:]]]:
+            with self.subTest(keys=keys), self.assertRaisesRegex(RuntimeError, "рабочий стол 9"):
+                planner.resolve(json.dumps(keys), choices, text, "ru")
+        for keys in [required[:-1], required + required[:1], [required[0], *reversed(required[1:])]]:
+            with self.subTest(keys=keys), self.assertRaises(RuntimeError):
+                planner.resolve(json.dumps(keys), choices, text, "ru")
+        steps = planner.resolve(json.dumps(required), choices, text, "ru")
+        with patch("planner._workspace", return_value=("DP-1", 2)), patch("planner._launch") as launch:
+            self.assertTrue(planner.execute(cfg, steps, self.confirm))
+            self.assertTrue(self.confirm.call_args.args[0].startswith("1. Рабочий стол 9\n"))
+            self.execute.assert_called_once_with(dict(action="workspace", value=9))
+            self.assertEqual([(c.args[0]["value"], c.args[0]["on"]) for c in launch.call_args_list],
+                             [("editor", 9), ("terminal", 9), ("google", 9)])
+
+    def test_trailing_workspace_is_not_part_of_a_documentation_query(self):
+        for lang, text, query in (
+            ("ru", "Открой редактор, терминал и документацию по Python на рабочем столе 9.", "документацию по Python"),
+            ("ru", "Открой редактор, терминал и документацию по Python на 9-м столе", "документацию по Python"),
+            ("en", "Open the editor, terminal and Python docs on the ninth workspace.", "Python docs"),
+            ("de", "Öffne den Editor, das Terminal und die Python-Dokumentation auf Desktop neun", "Python-Dokumentation"),
+            ("es", "Abre el editor, la terminal y la documentación de Python en el escritorio nueve", "documentación de Python"),
+        ):
+            with self.subTest(lang=lang, text=text):
+                steps = planner.local_steps(text, lang)
+                self.assertEqual(steps, planner.requested_steps(text, lang))
+                self.assertEqual(steps[0], dict(action="workspace", value=9))
+                self.assertEqual([s["on"] for s in steps[1:]], [9, 9, 9])
+                self.assertEqual(steps[-1]["query"], query)
+
+    def test_unresolved_group_workspace_stops_before_review(self):
+        for destination in ("на десятом столе", "на рабочем столе 0", "на восьмом и девятом столе",
+                            "на столе 8 и на столе 9", "на столе 8 и 9"):
+            text = "Подготовь рабочее место. Открой редактор, терминал и расположи окна " + destination
+            with self.subTest(destination=destination), self.assertRaisesRegex(RuntimeError, "один рабочий стол"):
+                planner.prepare(dict(language="ru"), text, self.confirm)
+        self.confirm.assert_not_called()
+
     def test_planned_search_uses_only_local_choices(self):
         for language, text, engine, query in (
             ("en", "Open the editor, terminal and Python docs", "google", "Python docs"),

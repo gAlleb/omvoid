@@ -222,11 +222,11 @@ Wikipedia and news queries go directly to those services and stay out of AI chat
 1. “Go to workspace three, open the browser and lower the volume” performs three actions in sequence.
 2. “Open the browser on workspace eight and search for MangoWC documentation” requests one new browser window with Google results on workspace 8.
 3. “Open the browser on workspace eight, terminal on nine and take me back” opens both apps and returns to the original workspace.
-4. “Open the editor, terminal and Python documentation” starts both apps and opens search results for the documentation. Voice builds this list locally.
+4. “Open the editor, terminal and Python documentation on workspace nine” gives Voice four local actions. It switches to workspace 9 first, then opens the editor, terminal and a browser window with search results there.
 
 Each plan supports **up to five steps**. Switching workspaces and launching an app use one step each. You can combine workspace changes, focus, overview, app launches, volume, brightness and playback. A browser or workspace step can also lead into a search. Voice only runs a local sequence if it understands every part. If an app fails to open during execution, completed steps stay in effect.
 
-**For a broader goal**, choose a model under **Settings → AI for answers and plans** in **Private** or **Hybrid**. During a conversation, try “Set up my workspace for development. Open the editor, terminal and Python documentation.”
+**For a broader goal**, choose a model under **Settings → AI for answers and plans** in **Private** or **Hybrid**. During a conversation, try “Set up my workspace for development. Open the editor, terminal and Python documentation and arrange everything on workspace nine.” Check that **Workspace 9** appears first in the plan.
 
 1. **Review what the model will receive.** Check the request, available actions, apps, windows and search terms. Select **Show full request** to see the exact data and the planning instructions. Approve sending them manually. If you selected Codex, this uses Codex tokens.
 2. **Review the proposed steps separately.** The model can only choose from the listed actions. It cannot run arbitrary shell commands. Voice takes search terms from your request, so expect search results for “Python documentation”. Mango arranges the windows using its current layout. Choose **Run actions**, or use voice approval below when offered.

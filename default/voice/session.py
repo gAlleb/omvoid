@@ -418,12 +418,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     answer = job.result()
                     if job.plan is not None:
                         # A proposal is never spoken, saved in chat or used as a command.
-                        try:
-                            steps = planner.resolve(answer, job.plan, job.question, cfg["language"])
-                        except RuntimeError:
-                            raise RuntimeError(tr(cfg, "invalid_plan")) from None
-                        source = job.source
                         display.pending = len(jobs) - 1
+                        steps = planner.resolve(answer, job.plan, job.question, cfg["language"])
+                        source = job.source
                         pending = run_plan(job.question, steps, source)
                         cancel(job)
                         if once:
