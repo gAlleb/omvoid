@@ -1,6 +1,6 @@
 [[keyboard.bindings]]
 action = "Paste"
-key = "V"
+key = 47 # Physical V/М key across keyboard layouts.
 mods = "SUPER"
 
 [[keyboard.bindings]]
