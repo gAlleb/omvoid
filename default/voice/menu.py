@@ -36,13 +36,14 @@ LABELS = {
                 "In die Zwischenablage diktieren", "Dictar al portapapeles"),
     "settings": ("Settings", "Настройки", "Einstellungen", "Ajustes"),
     "advanced": ("Advanced", "Дополнительно", "Erweitert", "Avanzado"),
-    "router": ("Local intent model", "Разбор фраз локальной моделью", "Lokale Absichtserkennung", "Interpretación local"),
+    "router": ("Command suggestions from Qwen", "Подсказки Qwen для команд",
+               "Befehlsvorschläge von Qwen", "Sugerencias de comandos de Qwen"),
     "voice_confirm": ("Confirm action plans by voice", "Подтверждать планы голосом",
                       "Pläne per Sprache bestätigen", "Confirmar planes por voz"),
-    "advanced_hint": ("Qwen can suggest actions for unfamiliar commands. Your selected AI answers questions.",
-                      "Qwen помогает понять команды. На вопросы отвечает выбранный ИИ.",
-                      "Qwen deutet unbekannte Befehle. Die gewählte KI beantwortet Fragen.",
-                      "Qwen interpreta órdenes poco habituales. La IA elegida responde a las preguntas."),
+    "advanced_hint": ("Qwen suggests one action. Your chosen AI answers questions and makes plans.",
+                      "Qwen подсказывает одно действие. Выбранный ИИ отвечает и составляет планы.",
+                      "Qwen schlägt eine Aktion vor. Die gewählte KI antwortet und plant.",
+                      "Qwen sugiere una acción. La IA elegida responde y crea planes."),
     "speech_server": ("Speech server", "Сервер речи", "Sprachserver", "Servidor de voz"),
     "remote_stt": ("Send audio to server", "Передавать голос на сервер", "Audio an Server senden", "Enviar audio al servidor"),
     "server_voice": ("Server voice", "Голос с сервера", "Serverstimme", "Voz del servidor"),
@@ -146,14 +147,14 @@ LABELS = {
     "preview": ("Listen to a sample", "Послушать пример", "Probe anhören", "Escuchar una muestra"),
     "sample": ("This is how I sound. How can I help?", "Так звучит мой голос. Чем могу помочь?",
                "So klingt meine Stimme. Wie kann ich helfen?", "Así suena mi voz. ¿En qué puedo ayudarte?"),
-    "qwen4_help": ("More capable than 0.6B, but slower on CPU. Text only. Switches to private mode.",
-                   "Лучше справляется со сложными вопросами, но отвечает медленнее. Только текст. Включит локальный режим.",
-                   "Stärker als 0.6B, aber langsamer. Nur Text. Aktiviert den privaten Modus.",
-                   "Más capaz y lento que 0.6B. Solo texto. Activa el modo privado."),
-    "builtin_help": ("Answers simple text questions offline. Selecting it switches to private mode.",
-                     "Отвечает на простые вопросы без сети. При выборе заменит текущего провайдера и включит локальный режим.",
-                     "Beantwortet einfache Textfragen offline. Die Auswahl aktiviert den privaten Modus.",
-                     "Responde a preguntas sencillas sin conexión. Al elegirlo se activa el modo privado."),
+    "qwen4_help": ("Offline text model for harder questions and plans. Slower than 0.6B on CPU.",
+                   "Для сложных вопросов и планов без сети. Только текст. Работает медленнее 0.6B.",
+                   "Offline-Textmodell für komplexe Fragen und Pläne. Langsamer als 0.6B.",
+                   "Modelo de texto sin conexión para preguntas y planes complejos. Más lento que 0.6B."),
+    "builtin_help": ("Small offline text model for simple questions. Check the steps in its plans.",
+                     "Небольшая модель для простых вопросов без сети. Проверяй шаги в её планах.",
+                     "Kleines Offline-Textmodell für einfache Fragen. Prüfe die Schritte im Plan.",
+                     "Modelo pequeño sin conexión para preguntas sencillas. Revisa los pasos del plan."),
     "piper_help": ("Reads answers aloud. Choosing another language also changes the reply language.",
                    "Читает ответы вслух. Если выбрать голос на другом языке, изменится и язык ответов.",
                    "Liest Antworten vor. Eine andere Sprache ändert auch die Antwortsprache.",
@@ -174,11 +175,12 @@ LABELS = {
     "hybrid": ("Hybrid", "Гибридный", "Hybrid", "Híbrido"),
     "cloud": ("Chat only", "Только разговор", "Nur Chat", "Solo conversación"),
     "local_info": ("Local AI only", "Только локальный ИИ", "Nur lokale KI", "Solo IA local"),
-    "hybrid_info": ("Local commands, AI for questions", "Команды локально, вопросы ИИ",
-                    "Lokale Befehle, Fragen an KI", "Comandos locales, preguntas a la IA"),
+    "hybrid_info": ("Local commands, AI for answers and plans", "Команды локально, ответы и планы от ИИ",
+                    "Lokale Befehle, KI für Antworten und Pläne", "Comandos locales, IA para respuestas y planes"),
     "cloud_info": ("No desktop commands", "Без команд рабочего стола",
                    "Keine Desktop-Befehle", "Sin comandos de escritorio"),
-    "brain": ("AI for questions", "Кто отвечает на вопросы", "KI für Fragen", "IA para preguntas"),
+    "brain": ("AI for answers and plans", "ИИ для ответов и планов",
+              "KI für Antworten und Pläne", "IA para respuestas y planes"),
     "custom": ("Custom HTTPS API", "Свой API по HTTPS", "Eigene HTTPS-API", "API HTTPS propia"),
     "missing": ("CLI not found", "CLI не найден", "CLI fehlt", "No se encontró la CLI"),
     "model": ("Model name", "Название модели", "Modellname", "Nombre del modelo"),
@@ -587,7 +589,9 @@ def menu(cfg, save, run):
             elif page == "advanced":
                 import speech_io
                 rows = {}
+                hint = t["remote_warning"]
                 if not cfg["remote_stt"]:
+                    hint = t["cloud_info" if cfg["mode"] == "cloud" else "advanced_hint"]
                     if cfg["mode"] != "cloud":
                         rows["router"] = t["router"] + "\t" + t["on" if cfg["router"] else "off"]
                         if not (cfg["tts_adapter"] or cfg["server_voice"]):
@@ -599,7 +603,6 @@ def menu(cfg, save, run):
                     rows["remote_stt"] = t["remote_stt"] + "\t" + t["on" if cfg["remote_stt"] else "off"]
                     if not cfg["remote_stt"]:
                         rows["server_voice"] = t["server_voice"] + "\t" + (cfg["server_voice"] or t["off"])
-                hint = t["remote_warning" if cfg["remote_stt"] else "advanced_hint"]
             elif page == "models":
                 rows = model_rows(cfg, t)
                 if selected is None and "setup" not in rows:
