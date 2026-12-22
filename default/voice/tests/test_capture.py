@@ -169,6 +169,16 @@ class VoiceCapture(unittest.TestCase):
         self.assertEqual(audio[0], ((frames * 512 - 20000) // 512) / 32768)
         self.assertEqual(audio[-1], ((frames * 512 - 6241) // 512) / 32768)
 
+    def test_silence_timeout_and_manual_stop(self):
+        self.vad.empty.return_value = True
+        self.read.return_value = bytes(1024)
+        for seconds in (30, 45, 120, 600, 0):
+            self.speech.cfg["idle_timeout"] = seconds
+            self.read.reset_mock()
+            with patch("speech.time.monotonic", side_effect=lambda: self.read.call_count):
+                self.assertIsNone(self.speech.listen(Mock(), abort=lambda: self.read.call_count >= 700))
+            self.assertEqual(self.read.call_count, seconds or 700)
+
 
 class SpeechBackends(unittest.TestCase):
     def setUp(self):

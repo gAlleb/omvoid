@@ -18,35 +18,39 @@ _QUESTIONS = {
         "time": ("time", "whats the time", "what time is it", "what's the time", "what is the current time", "tell me the time"),
         "date": ("whats the date", "what's the date", "what is the date", "what's today's date", "what is today's date",
                  "what's the date today", "what is the date today", "what day is it", "what day is it today"),
-        "disk": ("how much disk space is free", "how much space is left", "how much free disk space do i have"),
-        "memory": ("how much ram is free", "how much memory is available", "how much free memory do i have"),
         "battery": ("what's my battery level", "how much battery is left", "battery level", "what is the battery level"),
     },
     "ru": {
         "time": ("который час", "сколько времени", "сколько сейчас времени", "какое сейчас время"),
         "date": ("какое сегодня число", "какая сегодня дата", "какой сегодня день", "какой сегодня день недели",
                  "какое число сегодня", "какая дата сегодня", "скажи сегодняшнюю дату"),
-        "disk": ("сколько места на диске", "сколько свободного места на диске",
-                 "сколько места осталось на диске", "сколько свободного места"),
-        "memory": ("сколько свободной памяти", "сколько свободной оперативной памяти",
-                   "сколько оперативной памяти свободно", "сколько свободной оперативки"),
         "battery": ("какой заряд батареи", "сколько осталось заряда", "сколько заряда осталось", "заряд батареи"),
     },
     "de": {
         "time": ("wie spät ist es", "wie viel uhr ist es", "wieviel uhr ist es"),
         "date": ("welches datum ist heute", "welches datum haben wir heute", "welcher tag ist heute",
                  "was ist das heutige datum"),
-        "disk": ("wie viel speicherplatz ist frei", "wie viel platz ist noch frei", "wie viel platz ist auf der festplatte frei"),
-        "memory": ("wie viel arbeitsspeicher ist frei", "wie viel ram ist frei", "wie viel arbeitsspeicher ist verfügbar"),
         "battery": ("wie voll ist der akku", "wie ist der akkustand", "wie viel akku habe ich noch", "akkustand"),
     },
     "es": {
         "time": ("qué hora es", "qué hora es ahora", "dime la hora"),
         "date": ("qué fecha es hoy", "cuál es la fecha de hoy", "qué día es hoy", "dime la fecha"),
-        "disk": ("cuánto espacio libre queda", "cuánto espacio queda en el disco", "cuánto espacio libre tengo"),
-        "memory": ("cuánta memoria queda libre", "cuánta memoria ram tengo libre", "cuánta ram hay disponible"),
         "battery": ("cuánta batería queda", "cuánta batería tengo", "cuál es el nivel de batería", "nivel de batería"),
     },
+}
+
+# Question prefix, availability, optional words, RAM and disk. Availability can
+# precede or follow the resource, but any other qualifier must prevent a match.
+_FREE_SPACE = {
+    "en": (r"(?:tell me )?how much ", r"free|available|left|remaining", r"is there|is|do i have|have i got|still",
+           r"ram|memory", r"disk space|storage(?: space)?|space(?: on (?:the |my )?(?:hard )?(?:disk|drive))?"),
+    "ru": (r"(?:а )?(?:(?:под)?скажи(?: мне)? )?сколько ", r"осталось|остается|(?:свободн|доступн)(?:о|ой|ого)",
+           r"у меня|сейчас|еще", r"(?:оперативной )?памяти|оперативки|озу|ram",
+           r"места|(?:места |памяти )?на (?:жестком )?диске|на диске места|дискового пространства"),
+    "de": (r"(?:sag mir )?wie ?viel ", r"frei|verfügbar|übrig|noch", r"ist|habe ich|gibt es",
+           r"arbeitsspeicher|ram", r"speicherplatz|platz(?: auf der festplatte)?"),
+    "es": (r"(?:dime )?cu[aá]nt[ao] ", r"libre|disponible|queda", r"hay|tengo|me|todavía",
+           r"memoria(?: ram)?|ram", r"espacio(?: en (?:el )?disco(?: duro)?)?"),
 }
 
 _ANSWERS = {
@@ -86,6 +90,19 @@ _MATH = {
     "de": ("wie viel ist|wieviel ist|was ist|berechne", "plus", "minus", "mal", "geteilt durch|durch"),
     "es": ("cuánto es|cuánto son|calcula", "más|mas", "menos", "por|multiplicado por", "dividido entre|dividido por|entre"),
 }
+
+
+def _free_space(query, language):
+    prefix, available, optional, memory, disk = _FREE_SPACE[language]
+    match = re.match(prefix, query)
+    if not match:
+        return None
+    resource, count = re.subn(rf"\b(?:{available})\b", " ", query[match.end():])
+    resource = " ".join(re.sub(rf"\b(?:{optional})\b", " ", resource).split())
+    if count and re.fullmatch(memory, resource):
+        return "memory"
+    if (count or resource == "места на диске") and re.fullmatch(disk, resource):
+        return "disk"
 
 
 def _calculate(query, language, lang):
@@ -161,6 +178,7 @@ def reply(text: str, language: str, reply_language: str) -> str | None:
     """Match a whole question before reading data. No commands or network access."""
     query = actions.request(re.sub(r"(?<=\d),(?=\d)", ".", text), language)
     topic = next((k for k, phrases in _QUESTIONS.get(language, {}).items() if query in phrases), None)
+    topic = topic or _free_space(query, language)
     lang = language if reply_language == "auto" else reply_language
     if not topic:
         return _calculate(query, language, lang)

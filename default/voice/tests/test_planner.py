@@ -134,10 +134,13 @@ class DesktopPlan(unittest.TestCase):
                 patch("planner.windows._mmsg", return_value={"clients": []}) as ipc, \
                 patch("planner.subprocess.Popen") as launch, patch("review.review", return_value=False) as review, \
                 patch("planner.subprocess.check_output", return_value="brave-origin-nightly.desktop\n"):
-            self.assertIsNone(tasks.run(cfg, Mock(), "plan", text, speech=Mock()))
-            self.assertIsNone(review.call_args.kwargs["speech"])
+            speech = Mock()
+            self.assertIsNone(tasks.run(cfg, Mock(), "plan", text, speech=speech))
+            self.assertIs(review.call_args.kwargs["speech"], speech)
             self.assertIn("www.google.com/search", review.call_args.args[3])
             self.assertIn("Mango docs", review.call_args.args[3])
+            self.assertIsNone(tasks.run(cfg, Mock(), "plan", "Open browser and open example.org", speech=speech))
+            self.assertIsNone(review.call_args.kwargs["speech"])
             self.execute.assert_not_called()
             launch.assert_not_called()
             with self.assertRaisesRegex(RuntimeError, "did not select"):
@@ -153,6 +156,19 @@ class DesktopPlan(unittest.TestCase):
             launch.assert_called_once()
             self.assertEqual(launch.call_args.args[0], ["omvoid-launch-browser", "--new-window",
                                                        "https://www.google.com/search?q=Mango+docs"])
+
+    def test_plan_mode_reviews_search_locally_and_provider_requests_manually(self):
+        cfg = settings.resolve(dict(language="en", mode="hybrid", brain="codex", voice_confirm=True))
+        speech = Mock()
+        with patch("session.locked", return_value=False), patch("review.review", side_effect=[False, True, False]) as review, \
+                patch("brains.ask", return_value='["workspace.3"]') as ask:
+            self.assertIsNone(tasks.run(cfg, Mock(), "plan", "Search GitHub for Mango", speech=speech))
+            ask.assert_not_called()
+            self.assertIn("github.com/search", review.call_args.args[3])
+            self.assertIsNone(tasks.run(cfg, Mock(), "plan", "Organize my windows", speech=speech))
+            ask.assert_called_once()
+            self.assertEqual([c.kwargs["speech"] for c in review.call_args_list], [speech, None, speech])
+            self.execute.assert_not_called()
 
     def test_wait_for_windows_before_switching_away_and_returning(self):
         text = "Открой браузер на восьмом столе, терминал на девятом и верни меня обратно"

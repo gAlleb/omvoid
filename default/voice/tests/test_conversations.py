@@ -302,9 +302,15 @@ class Conversations(unittest.TestCase):
         self.assertEqual((options["language"], options["reply_language"], options["voice"]), ("en", "ru", "ru-irina"))
         self.assertEqual(settings.CONFIG.read_bytes(), before)
 
-    def test_only_an_allowlisted_plan_can_open_the_confirmation_microphone(self):
+    def test_voice_approval_for_plans_and_searches_excludes_lookups_and_research(self):
         self.cfg["voice_confirm"] = True
-        with patch("review.review", return_value=False) as review:
-            self.converse("Go to workspace three, open the browser and lower the volume")
-        self.assertIs(review.call_args.kwargs["speech"], self.speech)
+        with patch("review.review", return_value=False) as review, patch("planner._workspace", return_value=("DP-1", 2)):
+            self.converse("Go to workspace three, open the browser and lower the volume", "Search Google for Mango",
+                          "Search Wikipedia for Mango", "Read the news about Mango", "Find Mango and explain it")
+            self.assertEqual([c.kwargs.get("speech") for c in review.call_args_list], [self.speech] * 2 + [None] * 3)
+            self.cfg["language"] = "ru"
+            self.converse("Открой браузер на восьмом рабочем столе и найди документацию по Манго")
+            self.assertIs(review.call_args.kwargs["speech"], self.speech)
+            self.assertIn("документацию по Манго", review.call_args.args[3])
+        self.answer.assert_not_called()
         self.action.assert_not_called()

@@ -73,9 +73,9 @@ _PREFIX = {
     "youtube": ("search youtube for", "найди на ютубе|найди на youtube", "suche auf youtube nach", "busca en youtube"),
     "site": ("open website|open", "открой сайт|открой", "öffne die webseite|öffne", "abre el sitio|abre"),
 }
-_WEB = {"google": "https://www.google.com/search?q=", "github": "https://github.com/search?q=",
-        "youtube": "https://www.youtube.com/results?search_query=", "weather": "https://wttr.in/",
-        "speed": "https://speed.cloudflare.com/"}
+SEARCH = {"google": "https://www.google.com/search?q=", "github": "https://github.com/search?q=",
+          "youtube": "https://www.youtube.com/results?search_query="}
+_WEB = {**SEARCH, "weather": "https://wttr.in/", "speed": "https://speed.cloudflare.com/"}
 _PRIVATE = ("in (?:a )?private (?:window|mode)|privately|incognito", "(?:в режиме )?инкогнито|в приватном окне",
             "im privaten fenster|privat", "en privado|en una ventana privada|en incógnito")
 
@@ -133,13 +133,23 @@ def web_url(step):
     raise ValueError("Unknown web action")
 
 
-def run(cfg, decision, text):
+def review_voice(cfg, speech, steps):
+    if not cfg.get("voice_confirm") or cfg["remote_stt"] or cfg["server_voice"] or cfg["tts_adapter"]:
+        return
+    # Only fixed search destinations can share a query after spoken approval.
+    if all(step["value"] in SEARCH for step in steps if step["action"] in ("control", "web")):
+        return speech
+
+
+def run(cfg, decision, text, *, speech=None):
     import session
     op, query = decision["value"], decision.get("query", "")
     done = tr(cfg, "done", reply=True)
 
     def approved(details):
-        return review.review(cfg, "OMVOID Voice", text, details, tr(cfg, "execute")) and not session.locked()
+        voice = review_voice(cfg, speech, [decision])
+        accepted = review.review(cfg, "OMVOID Voice", text, details, tr(cfg, "execute"), speech=voice)
+        return accepted and not session.locked()
 
     if op == "track":
         song = subprocess.check_output(["playerctl", "metadata", "--format", "{{artist}} — {{title}}"],

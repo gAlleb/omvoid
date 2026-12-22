@@ -54,6 +54,10 @@ LABELS = {
     "send_replies": ("Send reply text to the speech server?", "Отправлять текст ответов на сервер озвучки?",
                      "Antworten an den Sprachserver senden?", "¿Enviar las respuestas al servidor de voz?"),
     "speech": ("Speech and voice", "Речь и голос", "Sprache und Stimme", "Habla y voz"),
+    "idle_timeout": ("Stop after silence", "Отключение при тишине", "Bei Stille beenden", "Terminar tras un silencio"),
+    "until_stopped": ("Until stopped", "До команды «Стоп»", "Bis zum Stopp", "Hasta detenerlo"),
+    "seconds": ("{} s", "{} с", "{} s", "{} s"),
+    "minutes": ("{} min", "{} мин", "{} Min.", "{} min"),
     "effect": ("Appearance", "Оформление", "Darstellung", "Apariencia"),
     "panel": ("Panel", "Панель", "Leiste", "Panel"),
     "edge": ("Edge glow", "Подсветка края", "Leuchtender Rand", "Borde luminoso"),
@@ -205,6 +209,12 @@ ICONS = {"toggle": "󰍬", "stop": "󰍭", "once": "󰭻", "dictate": "󰅌", "f
 def labels(cfg):
     i = list(LANGUAGES).index(cfg["language"])
     return {key: row[i] for key, row in LABELS.items()}
+
+
+def idle_label(t, seconds):
+    if not seconds:
+        return t["until_stopped"]
+    return t["seconds"].format(seconds) if seconds % 60 else t["minutes"].format(seconds // 60)
 
 
 def rofi():
@@ -589,7 +599,8 @@ def menu(cfg, save, run):
             else:
                 rows = {"reply_language": t["reply_language"] + "\t" + LANGUAGES[cfg["reply_language"]],
                         "voice": t["voice"] + "\t" + (cfg["server_voice"] or cfg["tts_adapter"] or voices[cfg["voice"]]),
-                        "profile": t["profile"] + "\t" + profiles[cfg["profile"]]}
+                        "profile": t["profile"] + "\t" + profiles[cfg["profile"]],
+                        "idle_timeout": t["idle_timeout"] + "\t" + idle_label(t, cfg["idle_timeout"])}
                 for option in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn"):
                     rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
                 if cfg["remote_stt"]:
@@ -637,6 +648,14 @@ def menu(cfg, save, run):
             continue
         if key == "brain":
             patch = provider_settings(t, names, cfg)
+        elif key == "idle_timeout":
+            current = cfg[key]
+            options = {n: idle_label(t, n) for n in sorted({30, 45, 60, 120, 300, 600, current}) if n}
+            options[0] = t["until_stopped"]
+            value = dialog(t, t[key], options, selected=current)
+            if value is None or value == current:
+                continue
+            patch = {key: value}
         elif key == "speech_server":
             option = dialog(t, t[key], {"url": "HTTPS…", "off": t["off"]}, "OMVOID_VOICE_SERVER_KEY")
             if not option:

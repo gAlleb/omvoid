@@ -160,7 +160,8 @@ Voice checks the target again before closing a window. It never executes arbitra
 | “Cancel timer tea” or “Cancel the last timer” | Cancel the latest timer with that name or the most recent timer. |
 | “Cancel all timers” | Stop all Voice timers. |
 | “What time is it?” or “What is the date?” | Get the local time or date. |
-| “How much disk space is free?” or “How much RAM is free?” | Check the drive containing your home folder or available memory. |
+| “How much RAM do I have left?” or “How much RAM is free?” | Voice reads available memory from `MemAvailable` in `/proc/meminfo`. |
+| “How much space is left on the disk?” or “How much disk space is free?” | Voice checks free space on the volume containing your home folder. Both readings come directly from the system without AI. |
 | “How much battery is left?” | Get battery charge and, when available, an estimated time. |
 | “What is two plus two?” or “Calculate twelve divided by three” | Calculate one operation on two numbers. Subtraction and multiplication work too. |
 
@@ -226,7 +227,9 @@ A local plan supports **up to five steps**. Switching workspaces and launching a
 
 For launches on a specific workspace, start with one active workspace on the monitor. Voice checks for a new focused window there. An app that reuses a window elsewhere may stop the plan. The browser needs `--new-window` support.
 
-Saying “Open terminal, open terminal” in one breath counts as one launch. To request two, say “Open terminal and then open terminal”. The optional **Confirm action plans by voice** setting applies to eligible plans. Plans with web links or searches always need manual approval.
+Saying “Open terminal, open terminal” in one breath counts as one launch. To request two, say “Open terminal and then open terminal”.
+
+**To search without clicking**, turn on **Settings → Advanced → Confirm action plans by voice**. This works for Google, GitHub and YouTube searches, including searches on a specific workspace. Check the destination and query in the dialog. When the microphone appears, say “Yes, confirm” within 10 seconds. Any other reply, silence or **Esc** cancels the whole plan. The browser receives the query only after approval. Other links, weather and speed tests still require manual approval.
 
 [↑ Contents](#contents)
 
@@ -454,6 +457,8 @@ as well. You can always stop with **Super+V**.
 
 ### Microphone and timing
 
+If Voice stops while you type, open **Settings → Speech and voice → Stop after silence**. Typing does not reset the timer. Choose 30 or 45 seconds, or 1, 2, 5 or 10 minutes. **Until stopped** keeps the microphone open during silence. Say “Stop” or press **Super+V** to end the conversation. With this option, one-shot requests still wait up to 45 seconds for speech.
+
 Voice uses the default PipeWire input. To select a specific microphone,
 run `pactl list short sources` and copy its source name from the second
 column. Avoid entries ending in `.monitor`, which capture playback. Stop
@@ -464,7 +469,7 @@ your other settings and use valid JSON. Restart Voice to apply the changes.
 | --- | --- | --- |
 | `microphone` | `""` | Use a quoted source name or restore the empty string for the system default. |
 | `silence_ms` | `550` | Pause threshold in milliseconds, 250–2000. Try `800` if you often pause between words. |
-| `idle_timeout` | `45` | Seconds of inactivity before listening ends, 5–600. |
+| `idle_timeout` | `45` | Allow 5–600 seconds of silence. Set to `0` to disable the timer in conversations. |
 | `speed` | `1.0` | Piper speech rate, 0.5–2.0. Try `0.9` for slower playback. |
 
 [↑ Contents](#contents)
@@ -518,7 +523,7 @@ omvoid-voice doctor
 
 Check `router`, `local_model`, `mode` and `brain` in the output. The router uses the selected built-in Qwen when possible. With a different provider it prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. The router can still return local answers when **AI for questions** is **Off**. Disable it with `omvoid-voice router off` for predictable command matching or to send ordinary questions straight to your chosen provider in Hybrid.
 
-**Confirm action plans by voice** is a separate switch under **Advanced**, off by default. Use `omvoid-voice voice-confirm on` to enable it. When a plan shows a microphone, say “Yes, confirm” within ten seconds. Any other response or silence cancels the plan. Window closures, file edits, data sharing and app controls keep their manual checks. Alacritty always requires its own voice confirmation.
+**Confirm action plans by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to enable spoken approval for [plans and browser searches](#combining-actions). This requires local recognition and built-in speech support. Closing windows, editing files, sending data to AI and using app controls retain their manual checks. Alacritty has its own voice confirmation.
 
 ### Choose a provider
 

@@ -285,7 +285,7 @@ def interactive(cfg, speech, decision, text):
     if action == "lookup":
         return lookup.run(cfg, decision)
     if action == "control":
-        return controls.run(cfg, decision, text)
+        return controls.run(cfg, decision, text, speech=speech)
     if action == "voice":
         import menu
         patch = menu.voice_patch(cfg, decision["value"])
@@ -338,6 +338,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         raise RuntimeError("The session is locked")
     if cfg.get("remote_stt") and (task or image is not None or dictate):
         raise RuntimeError("Desktop tasks require local speech recognition")
+    # A one-shot request must not leave the microphone open indefinitely.
+    if (once or task) and not cfg["idle_timeout"]:
+        cfg = dict(cfg, idle_timeout=settings.DEFAULT["idle_timeout"])
     speech = Speech(cfg)
     speech.load()
     window = None
@@ -474,7 +477,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     display.send(state="hidden")
                     result = computer.run(cfg, task, text, target, confirm_terminal=confirm_terminal)
                 else:
-                    result = tasks.run(cfg, display, task, text)
+                    result = tasks.run(cfg, display, task, text, speech=speech)
                 display.show("speaking", "done" if result else "cancelled", result or "")
                 if result and cfg["speak"]:
                     speech.say(spoken_text(result[:900]))

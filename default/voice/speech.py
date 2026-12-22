@@ -286,7 +286,7 @@ class Speech:
         recent = deque(maxlen=math.ceil(30 * 16000 * 2 / window))
         captured = 0
         start = time.monotonic()
-        idle = self.cfg["idle_timeout"]
+        idle = self.cfg["idle_timeout"] or math.inf
         last_meter = 0
         peak = 0
         speaker = self.vad is getattr(self, "speaker_vad", None)

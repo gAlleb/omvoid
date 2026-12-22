@@ -44,12 +44,26 @@ class Controls(unittest.TestCase):
             action = session.route(text, self.cfg)
             self.approve.return_value = False
             self.assertIsNone(controls.run(self.cfg, action, text))
-            self.approve.assert_called_with(self.cfg, "OMVOID Voice", text, url, "Run actions")
+            self.approve.assert_called_with(self.cfg, "OMVOID Voice", text, url, "Run actions", speech=None)
             self.launch.assert_not_called()
             self.approve.return_value = True
             controls.run(self.cfg, action, text)
             self.assertEqual(self.launch.call_args.args[0], ["omvoid-launch-browser", url])
             self.launch.reset_mock()
+
+    def test_only_browser_searches_can_use_local_spoken_approval(self):
+        cfg = dict(self.cfg, voice_confirm=True)
+        speech = object()
+        for text in ("Search Google for Mango", "Search GitHub for Mango", "Search YouTube for Mango",
+                     "Open example.org", "Open example.org privately", "Open weather", "Lock screen"):
+            with self.subTest(text=text):
+                self.assertIsNone(session.interactive(cfg, speech, session.route(text, cfg), text))
+                self.assertIs(self.approve.call_args.kwargs["speech"], speech if text.startswith("Search") else None)
+        text = "Search Google for Mango"
+        for option in (dict(voice_confirm=False), dict(remote_stt=True), dict(server_voice="remote"), dict(tts_adapter="tool")):
+            session.interactive({**cfg, **option}, speech, session.route(text, cfg), text)
+            self.assertIsNone(self.approve.call_args.kwargs["speech"])
+        self.launch.assert_not_called()
 
     def test_private_site_passes_a_separate_flag_after_approval(self):
         for lang, text in (("en", "Open example.org/Docs in a private window"),

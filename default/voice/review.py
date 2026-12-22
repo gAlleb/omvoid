@@ -128,6 +128,7 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
         _fill(view, content.replace("\0", "␀"), diff)
         if speech:
             from speech import CONFIRM
+            scroll.set_min_content_height(110)
             hint = Gtk.Label(label="…", xalign=0)
             area.pack_start(hint, False, False, 0)
         dialog.show_all()

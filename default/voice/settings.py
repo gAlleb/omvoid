@@ -63,6 +63,8 @@ def resolve(raw):
     for key, value in cfg.items():
         if key in RANGES:
             lo, hi = RANGES[key]
+            if key == "idle_timeout" and type(value) is int and value == 0:
+                continue
             if type(value) not in (float, int) or not lo <= value <= hi or (key != "speed" and type(value) != int):
                 raise ValueError(f"Expected {key} in {lo}..{hi}")
         elif type(value) != type(DEFAULT[key]) or (isinstance(value, str) and not value.isprintable()):

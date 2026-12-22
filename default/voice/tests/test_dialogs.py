@@ -94,6 +94,26 @@ class VoiceMenu(unittest.TestCase):
             if installed:
                 self.assertIn("Codex CLI", root.args[3])
 
+    def test_silence_menu_preserves_custom_values_and_distinguishes_zero_from_escape(self):
+        with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop") as stop:
+            cfg = settings.load({"language": "ru", "idle_timeout": 90})
+            for picked in (None, 0, 120, 45):
+                selection = ["settings", "speech", "idle_timeout", picked, None, None, None]
+                with patch("menu.dialog", side_effect=selection) as dialog:
+                    menu.menu(cfg, main.menu_save, Mock())
+                picker = dialog.call_args_list[3]
+                self.assertEqual(picker.kwargs["selected"], cfg["idle_timeout"])
+                self.assertIn(cfg["idle_timeout"], picker.args[2])
+                self.assertIn(0, picker.args[2])
+                expected = cfg["idle_timeout"] if picked is None else picked
+                cfg = settings.load()
+                self.assertEqual(cfg["idle_timeout"], expected)
+                self.assertTrue(dialog.call_args_list[4].args[2]["idle_timeout"].endswith(picker.args[2][expected]))
+            self.assertEqual(stop.call_count, 3)
+            for invalid in (-1, False, 0.0, 1, 601):
+                with self.assertRaises(ValueError):
+                    settings.resolve(dict(idle_timeout=invalid))
+
     def test_model_overview_distinguishes_selected_downloaded_and_missing(self):
         for language in settings.LANGUAGES:
             cfg = settings.resolve(dict(language=language, mode="hybrid", brain="codex"))

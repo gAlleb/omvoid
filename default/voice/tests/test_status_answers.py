@@ -8,6 +8,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import session
+import settings
 import status_answers as status
 
 
@@ -70,6 +72,27 @@ class StatusAnswers(unittest.TestCase):
         info.read_text.return_value = "MemFree: 1234 kB\n"
         self.assertEqual(status.reply("Сколько свободной памяти?", "ru", "es"), "No pude obtener esos datos.")
 
+    @patch("status_answers.shutil.disk_usage")
+    @patch("status_answers._MEMINFO")
+    def test_free_space_precedes_model_routing(self, info, usage):
+        info.read_text.return_value = "MemFree: 1 kB\nMemAvailable: 2621440 kB\n"
+        usage.return_value.free = 12 * 2**30
+        self.enterContext(patch("routing.decide", side_effect=AssertionError("unexpected AI routing")))
+        for language, memory, disk in (
+            ("ru", "Сколько осталось оперативной памяти?", "Сколько осталось места на диске?"),
+            ("ru", "А сколько оперативной памяти осталось?", "Скажи, сколько на диске осталось места?"),
+            ("ru", "Скажи, сколько у меня сейчас свободно ОЗУ?", "А сколько осталось свободного места?"),
+            ("en", "How much RAM do I have left?", "How much space is left on the disk?"),
+            ("de", "Wie viel Arbeitsspeicher ist noch verfügbar?", "Wie viel Platz habe ich noch auf der Festplatte?"),
+            ("es", "¿Cuánta memoria RAM me queda?", "¿Cuánto espacio libre queda en el disco?"),
+        ):
+            cfg = settings.resolve(dict(language=language, reply_language="en", mode="hybrid", brain="codex", router=True))
+            for text, expected in ((memory, "2.5 GiB of RAM"), (disk, "12.0 GiB free")):
+                with self.subTest(text=text):
+                    result = session.route(text, cfg, classify=True)
+                    self.assertEqual(result["route"], "info")
+                    self.assertIn(expected, result["text"])
+
     def test_battery_absence_peripherals_and_multiple_packs(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(status, "_POWER", Path(tmp)):
             for name, kind, level, scope, present in (
@@ -95,9 +118,14 @@ class StatusAnswers(unittest.TestCase):
 
     @patch("status_answers._battery")
     @patch("status_answers.shutil.disk_usage")
-    def test_unrelated_speech_does_not_query_the_machine(self, usage, battery):
-        for text in ("Скажи, сколько места на диске, и открой браузер", "Диктовка: заряд батареи", "What time is it?", ""):
+    @patch("status_answers._MEMINFO")
+    def test_unrelated_speech_does_not_query_the_machine(self, info, usage, battery):
+        for text in ("Скажи, сколько места на диске, и открой браузер", "Диктовка: заряд батареи", "What time is it?", "",
+                     "Как освободить место на диске?", "Сколько оперативной памяти установлено?",
+                     "Сколько осталось памяти на телефоне?", "А сколько места осталось на внешнем диске?"):
             self.assertIsNone(status.reply(text, "ru", "ru"))
+        self.assertIsNone(status.reply("How much RAM is free on my server?", "en", "en"))
+        info.read_text.assert_not_called()
         usage.assert_not_called()
         battery.assert_not_called()
 

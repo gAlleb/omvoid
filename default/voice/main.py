@@ -189,7 +189,7 @@ def doctor(cfg):
     local_name = local_ai.NAMES["qwen4" if model == "4b" else "builtin"] if model is not None else None
     return dict(hardware=models.hardware(), recommended=dict(recognition=speech, answers=ai),
                 router=cfg["router"], local_model=local_name, remote_stt=cfg["remote_stt"],
-                voice_confirm=cfg["voice_confirm"], **sound,
+                voice_confirm=cfg["voice_confirm"], idle_timeout=cfg["idle_timeout"], **sound,
                 at_spi=accessibility, duck=cfg["duck"], speaker_interrupt=cfg["speaker_interrupt"],
                 language=cfg["language"], reply_language=cfg["reply_language"],
                 recognition_language="auto" if models.profile(cfg) == "parakeet" else cfg["language"],

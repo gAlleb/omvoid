@@ -2,6 +2,7 @@
 import json
 
 import brains
+import controls
 import planner
 import project
 import review
@@ -92,9 +93,7 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
         display.send(state="hidden")
         if session.locked():
             return False
-        # Only the final allowlisted desktop plan may be approved by voice.
-        voice = speech if (title == "planned" and cfg.get("voice_confirm")
-                           and not (cfg["tts_adapter"] or cfg["server_voice"] or cfg["remote_stt"])) else None
+        voice = controls.review_voice(cfg, speech, steps) if title == "planned" else None
         accepted = review.review(cfg, tr(cfg, title), text, content, button, diff=diff, speech=voice)
         return accepted and not session.locked()
 
@@ -120,10 +119,14 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
                 return show("planned", content, tr(cfg, "execute"))
             return show("review", content, send)
         steps = steps or planner.local_steps(text, cfg["language"])
-        if not steps and (target == "off" or planner.compound(text, cfg["language"])):
-            raise RuntimeError(tr(cfg, "unknown"))
-        if any(step["action"] == "web" for step in steps):
-            speech = None  # Sending a query or opening a URL always requires manual approval.
+        if not steps:
+            if planner.compound(text, cfg["language"]):
+                raise RuntimeError(tr(cfg, "unknown"))
+            search = controls.parse(text, cfg["language"])
+            if search and search["value"] in controls.SEARCH:
+                steps = [dict(search, action="web")]
+            elif target == "off":
+                raise RuntimeError(tr(cfg, "unknown"))
         done = planner.execute(cfg, steps, confirm) if steps else planner.run(cfg, text, confirm, request)
         if done:
             return tr(cfg, "done", reply=True)

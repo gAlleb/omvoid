@@ -156,6 +156,15 @@ class VoiceSession(unittest.TestCase):
                 session.conversation(settings.load(), Mock(), False, None)
             engine.assert_not_called()
 
+    def test_manual_stop_does_not_leave_a_one_shot_microphone_open(self):
+        cfg = settings.resolve(dict(idle_timeout=0))
+        with patch("session.locked", return_value=False), patch("session.Speech") as engine:
+            engine.return_value.listen.return_value = None
+            for once, task in ((True, None), (False, "plan"), (False, None)):
+                session.conversation(cfg, Mock(), once, None, task=task)
+                self.assertEqual(engine.call_args.args[0]["idle_timeout"], 45 if once or task else 0)
+        self.assertEqual(cfg["idle_timeout"], 0)
+
     def test_corrupted_model_never_extracted(self):
         self.config.write_bytes(b"truncated")
         with self.assertRaisesRegex(RuntimeError, "SHA256"):
