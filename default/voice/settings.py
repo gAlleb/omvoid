@@ -86,6 +86,11 @@ def resolve(raw):
         raise ValueError("Choose an external provider first")
     if cfg["mode"] == "hybrid" and cfg["brain"] == "off":
         raise ValueError("Choose a provider first")
+    if cfg["mode"] == "local" and cfg["brain"] in EXTERNAL:
+        # Keep the external selection on disk, out of the active offline session.
+        import local_ai
+        model = local_ai.installed_model(cfg)
+        cfg.update(brain="builtin" if model is not None else "off", model=model or "", endpoint="", key_env="")
     if cfg["speech_server"] or cfg["remote_stt"] or cfg["server_voice"] or cfg["tts_adapter"]:
         import speech_io
         speech_io.validate(cfg)
@@ -139,9 +144,12 @@ def provider(cfg):
 
 def source_name(cfg):
     brain = provider(cfg)
-    if brain in INTERNAL or brain == "off":
+    if brain == "builtin":
+        import local_ai
+        return local_ai.NAMES[local_ai.choice(cfg)]
+    if brain == "off":
         return tr(cfg, "local")
-    return {"openai": "OpenAI", "openrouter": "OpenRouter", "custom": "HTTPS"}.get(brain, brain.title())
+    return {"openai": "OpenAI", "openrouter": "OpenRouter", "custom": "HTTPS", "local": "localhost"}.get(brain, brain.title())
 
 
 def tr(cfg, key, reply=False):

@@ -12,7 +12,7 @@ import brains
 import local_ai
 import models
 import session
-from settings import CHOICES, EXTERNAL, language_profile, provider, tr, user_effects
+from settings import CHOICES, EXTERNAL, INTERNAL, language_profile, load, provider, tr, user_effects
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,10 +39,10 @@ LABELS = {
     "router": ("Local intent model", "Разбор фраз локальной моделью", "Lokale Absichtserkennung", "Interpretación local"),
     "voice_confirm": ("Confirm action plans by voice", "Подтверждать планы голосом",
                       "Pläne per Sprache bestätigen", "Confirmar planes por voz"),
-    "advanced_hint": ("Qwen can interpret unfamiliar phrases. Proposed actions still need approval.",
-                      "Qwen разбирает незнакомые фразы. Действия нужно подтвердить.",
-                      "Qwen deutet unbekannte Sätze. Aktionen benötigen eine Bestätigung.",
-                      "Qwen interpreta frases desconocidas. Las acciones requieren confirmación."),
+    "advanced_hint": ("Qwen can suggest actions for unfamiliar commands. Your selected AI answers questions.",
+                      "Qwen помогает понять команды. На вопросы отвечает выбранный ИИ.",
+                      "Qwen deutet unbekannte Befehle. Die gewählte KI beantwortet Fragen.",
+                      "Qwen interpreta órdenes poco habituales. La IA elegida responde a las preguntas."),
     "speech_server": ("Speech server", "Сервер речи", "Sprachserver", "Servidor de voz"),
     "remote_stt": ("Send audio to server", "Передавать голос на сервер", "Audio an Server senden", "Enviar audio al servidor"),
     "server_voice": ("Server voice", "Голос с сервера", "Serverstimme", "Voz del servidor"),
@@ -71,6 +71,8 @@ LABELS = {
               "Elige tu idioma y descarga los modelos de voz locales. No necesitas cuenta."),
     "hybrid_status": ("Local commands  ·  Questions → {}", "Команды локально  ·  Вопросы → {}",
                       "Lokale Befehle  ·  Fragen → {}", "Órdenes locales  ·  Preguntas → {}"),
+    "local_status": ("Private  ·  Questions → {}", "Локальный  ·  Вопросы → {}",
+                     "Lokal  ·  Fragen → {}", "Local  ·  Preguntas → {}"),
     "cloud_status": ("All speech → {}", "Все фразы → {}", "Alle Sätze → {}", "Todas las frases → {}"),
     "speech_hint": ("Speaker interruption requires PipeWire WebRTC and voice interruption.",
                     "Для динамиков нужны WebRTC в PipeWire и включённое прерывание голосом.",
@@ -171,7 +173,7 @@ LABELS = {
     "local": ("Private", "Локальный", "Lokal", "Local"),
     "hybrid": ("Hybrid", "Гибридный", "Hybrid", "Híbrido"),
     "cloud": ("Chat only", "Только разговор", "Nur Chat", "Solo conversación"),
-    "local_info": ("On this device", "Всё на этом устройстве", "Nur auf diesem Gerät", "En este dispositivo"),
+    "local_info": ("Local AI only", "Только локальный ИИ", "Nur lokale KI", "Solo IA local"),
     "hybrid_info": ("Local commands, AI for questions", "Команды локально, вопросы ИИ",
                     "Lokale Befehle, Fragen an KI", "Comandos locales, preguntas a la IA"),
     "cloud_info": ("No desktop commands", "Без команд рабочего стола",
@@ -185,10 +187,6 @@ LABELS = {
                 "Проверь адрес HTTPS. Ключи и параметры запроса указывать нельзя.",
                 "HTTPS-Adresse ohne Schlüssel und Abfrageparameter eingeben.",
                 "Usa una URL HTTPS sin claves ni parámetros de consulta."),
-    "first": ("Choose an AI provider first.", "Сначала выбери провайдера ИИ.",
-              "Zuerst einen KI-Anbieter auswählen.", "Elige primero un proveedor de IA."),
-    "external": ("Chat mode requires an external provider.", "Для разговора выбери внешнего провайдера.",
-                 "Der Chat benötigt einen externen Anbieter.", "El chat necesita un proveedor externo."),
     "cancel": ("Cancel", "Отмена", "Abbrechen", "Cancelar"),
     "allow": ("Allow", "Разрешить", "Zulassen", "Permitir"),
     "ask_hybrid": ("Send recognized questions and AI requests as text to {}? Unclear commands stay local.",
@@ -286,7 +284,12 @@ def _secret_input(title, t, save):
     return review.entry(title, t["cancel"], save, secret=True)
 
 
-def provider_settings(t, names, cfg):
+def answer_key(cfg):
+    brain = provider(cfg)
+    return local_ai.choice(cfg) if brain == "builtin" else brain
+
+
+def provider_settings(t, names, cfg, *, mode=None):
     i = list(LANGUAGES).index(cfg["language"])
     c = {key: labels[i] for key, labels in _CREDENTIALS.items()}
     found = brains.available()
@@ -294,8 +297,13 @@ def provider_settings(t, names, cfg):
     for key in ("ollama", "codex", "claude", "gemini"):
         choices[key] += "\t" + (c["installed"] if key in found else t["missing"])
     choices["gemini"] += " · " + c["key"]
-    brain = dialog(t, t["brain"], choices)
-    if not brain:
+    if mode == "hybrid":
+        del choices["off"]
+    elif mode == "cloud":
+        choices = {key: label for key, label in choices.items() if key in EXTERNAL}
+    current = answer_key(cfg)
+    brain = dialog(t, t["brain"], choices, selected=current)
+    if not brain or (brain == current and brain in local_ai.NAMES):
         return
     if brain in ("codex", "claude", "gemini") and brain not in found:
         subprocess.run(rofi() + ["-e", t["missing"]])
@@ -310,7 +318,7 @@ def provider_settings(t, names, cfg):
                 return
             names = {**names, brain: names[brain] + " · " + c["signed_in"]}
     # Never carry a previous provider's endpoint or key variable into a new one.
-    patch = provider_defaults(brain)
+    patch = provider_defaults(brain, mode or cfg["mode"])
     if brain in ("ollama", "local", "openai", "openrouter", "custom"):
         model = dialog(t, t["model"], message=names[brain])
         if not model:
@@ -329,9 +337,9 @@ def provider_settings(t, names, cfg):
             return
         patch["endpoint"] = endpoint
     if brain in EXTERNAL:
-        if not consent(t, "hybrid", names, patch):
+        if not consent(t, mode or "hybrid", names, patch):
             return
-        patch["mode"] = "hybrid"
+        patch["mode"] = mode or "hybrid"
     if brain in brains.KEYS:
         same = cfg["brain"] == brain and (brain != "custom" or cfg["endpoint"] == patch["endpoint"])
         previous = cfg["key_env"] if same else ""
@@ -358,10 +366,12 @@ def provider_settings(t, names, cfg):
     return patch
 
 
-def provider_defaults(brain):
-    if brain == "qwen4":
-        return dict(brain="builtin", mode="local", model="4b", endpoint="", key_env="")
-    return dict(brain=brain, mode="local", model="", endpoint="", key_env=brains.KEYS.get(brain, ""))
+def provider_defaults(brain, mode="local"):
+    model = "4b" if brain == "qwen4" else ""
+    if model:
+        brain = "builtin"
+    mode = "hybrid" if mode == "hybrid" and brain in INTERNAL else "local"
+    return dict(brain=brain, mode=mode, model=model, endpoint="", key_env=brains.KEYS.get(brain, ""))
 
 
 def profile_names(cfg):
@@ -441,7 +451,7 @@ def choose_model(cfg, t, key, title):
     if key == "smart_turn":
         return {key: not cfg[key]}
     if key in local_ai.NAMES:
-        return None if active else provider_defaults(key)
+        return None if active else provider_defaults(key, cfg["mode"])
     profile = "auto" if key == models.BY_LANGUAGE[pick] else key
     return dict(profile=profile) if pick == language else dict(language=pick, profile=profile)
 
@@ -522,8 +532,7 @@ def home(cfg, t, names, freefall):
         rows = {"setup": t["welcome"], "examples": t["examples"],
                 "settings": t["settings"] + "…", "freefall": ff}
     else:
-        brain = local_ai.choice(cfg) if provider(cfg) == "builtin" else provider(cfg)
-        hint = t["local_info"] if mode == "local" else t[mode + "_status"].format(names[brain])
+        hint = t[mode + "_status"].format(names[answer_key(cfg)])
         if cfg["remote_stt"]:
             hint = t["remote_warning"]
         elif cfg["server_voice"]:
@@ -570,7 +579,7 @@ def menu(cfg, save, run):
                         "speech": t["speech"] + "…",
                         "effect": t["effect"] + "\t" + t[cfg["effect"]],
                         "mode": t["mode"] + "\t" + t[cfg["mode"]],
-                        "brain": t["brain"] + "\t" + names[local_ai.choice(cfg) if cfg["brain"] == "builtin" else cfg["brain"]],
+                        "brain": t["brain"] + "\t" + names[answer_key(cfg)],
                         "models": t["models"] + "…", "advanced": t["advanced"] + "…", "doctor": t["doctor"]}
                 hint = t[cfg["mode"] + "_info"]
                 if cfg["server_voice"] or cfg["remote_stt"]:
@@ -705,18 +714,20 @@ def menu(cfg, save, run):
                 for voice in models.VOICES[cfg["reply_language"]]:
                     voices[voice] += "\t" + model_status(cfg, t, voice)
             value = dialog(t, t[key], choices[key], selected=cfg[key])
-            if not value:
+            if not value or (key == "mode" and value == cfg[key]):
                 continue
             patch = choose_voice(cfg, t, value) if key == "voice" and value != "auto" else {key: value}
             if key == "voice" and value == "auto":
                 patch.update(tts_adapter="", server_voice="")
             if key == "mode" and value != "local":
-                if cfg["brain"] == "off" or (value == "cloud" and cfg["brain"] not in EXTERNAL):
-                    hint = t["external" if value == "cloud" else "first"]
-                    subprocess.run(rofi() + ["-e", hint])
-                    continue
-                if cfg["brain"] in EXTERNAL and not consent(t, value, names, cfg):
-                    continue
+                # The saved provider may differ from the active offline model.
+                try:
+                    target = load(patch, persist=False)
+                except ValueError:
+                    patch = provider_settings(t, names, cfg, mode=value)
+                else:
+                    if target["brain"] in EXTERNAL and not consent(t, value, names, target):
+                        continue
         if patch:
             cfg = save(patch)
             if key == "effect" and not session.active():

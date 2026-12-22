@@ -94,11 +94,12 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False):
                 return {"route": "command", **steps[0]}
             return {"route": "plan", "steps": steps}
         # Silence, clipped commands and unknown apps are not evidence of a question.
-        if classify and cfg.get("router"):
-            import routing
-            return routing.decide(text, cfg)
-        if cfg["mode"] == "hybrid" and not actions.is_question(text, language):
-            return {"route": "unknown"}
+        if not actions.is_question(text, language):
+            if classify and cfg.get("router"):
+                import routing
+                return routing.decide(text, cfg)
+            if cfg["mode"] == "hybrid":
+                return {"route": "unknown"}
     brain = provider(cfg)
     if brain != "off":
         return {"route": "answer", "provider": brain}
@@ -543,9 +544,6 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         if key != topic:
                             forget(key)
                             last_answer = ""
-                    elif decision["provider"] == "builtin":
-                        reply = dict(turn_cfg, brain="builtin", mode="local", endpoint="", key_env="",
-                                     model=decision.get("model", cfg["model"]))
                     if locked():
                         break
                     history = [] if key == "research" else histories.setdefault(key or provider(reply), [])

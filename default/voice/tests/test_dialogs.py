@@ -161,6 +161,42 @@ class VoiceMenu(unittest.TestCase):
                 save.assert_not_called()
         self.assertEqual(self.terminal.call_count, 3)
 
+    def test_return_from_private_requires_consent_for_saved_provider(self):
+        with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop"), \
+                patch("local_ai.installed_model", return_value=""), patch("models.installed", return_value=True):
+            settings.load(dict(language="ru", mode="hybrid", brain="codex"))
+            cfg = settings.load(dict(mode="local"))
+            for accepted in (None, False, True):
+                choices = ["settings", "mode", "hybrid", accepted, None, None]
+                with patch("menu.dialog", side_effect=choices) as dialog:
+                    menu.menu(cfg, main.menu_save, Mock())
+                root, page, _, consent, updated, _ = dialog.call_args_list
+                self.assertIn("Qwen3 0.6B", root.args[3])
+                self.assertIn("Qwen3 0.6B", page.args[2]["brain"])
+                self.assertIn("Codex CLI", consent.args[3])
+                self.assertIn("Codex CLI" if accepted else "Qwen", updated.args[2]["brain"])
+                self.assertEqual(settings.load()["mode"], "hybrid" if accepted else "local")
+
+    def test_choosing_qwen_in_hybrid_keeps_the_mode(self):
+        cfg = settings.resolve(dict(language="ru", mode="hybrid", brain="codex"))
+        with patch("menu.dialog", return_value="qwen4"):
+            change = menu.provider_settings(menu.labels(cfg), menu.PROVIDERS, cfg)
+        self.assertEqual((change["mode"], change["brain"], change["model"]), ("hybrid", "builtin", "4b"))
+
+    def test_first_mode_selection_offers_only_compatible_providers(self):
+        with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop"), \
+                patch("brains.available", return_value={"codex": "codex"}), patch("models.installed", return_value=False):
+            for mode, pick in (("hybrid", ["builtin"]), ("cloud", ["codex", "skip", True])):
+                cfg = settings.load(dict(language="ru", mode="local", brain="off"))
+                choices = ["settings", "mode", mode, *pick, None, None]
+                with patch("menu.dialog", side_effect=choices) as dialog:
+                    menu.menu(cfg, main.menu_save, Mock())
+                options = dialog.call_args_list[3].args[2]
+                self.assertNotIn("off", options)
+                self.assertEqual("builtin" in options, mode == "hybrid")
+                self.assertEqual(settings.load()["mode"], mode)
+                self.assertEqual(settings.load()["brain"], pick[0])
+
     def test_missing_install_opens_only_the_interactive_installer(self):
         for index, language in enumerate(settings.LANGUAGES):
             self.assertEqual(self.select(language), menu.LABELS["install_freefall"][index])

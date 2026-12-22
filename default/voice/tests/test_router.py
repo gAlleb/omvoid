@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import routing
+import session
+import settings
 
 
 class Router(unittest.TestCase):
@@ -17,19 +19,24 @@ class Router(unittest.TestCase):
         self.enterContext(patch("socket.socket", side_effect=AssertionError("unexpected socket")))
         self.cfg = dict(router=True, mode="hybrid", language="en", brain="codex")
 
-    def test_distinct_question_routes_and_no_remote_fallback(self):
-        self.ask.return_value = "general"
-        self.assertEqual(routing.decide("Why is the sky blue?", self.cfg),
-                         dict(route="answer", provider="builtin", model=""))
-        self.ask.return_value = "coding"
-        for lang, text in (("en", "Write a program"), ("ru", "Напиши скрипт"),
-                           ("de", "Schreib ein Programm"), ("es", "Escribe un programa")):
-            cfg = dict(self.cfg, language=lang)
-            self.assertEqual(routing.decide(text, cfg), dict(route="answer", provider="codex"))
-            self.assertEqual(routing.decide(text, dict(cfg, mode="local"))["provider"], "builtin")
-        self.assertEqual(routing.decide("Open the mystery app", self.cfg), dict(route="unknown"))
+    def test_only_selected_provider_answers_questions(self):
+        for lang, text in (("en", "Why is the sky blue?"), ("en", "Why start a terminal?"),
+                           ("ru", "Объясни, что такое виртуальный рабочий стол."),
+                           ("ru", "Напиши скрипт"), ("de", "Was ist Linux?"), ("es", "¿Qué es Linux?")):
+            for provider in settings.INTERNAL | settings.EXTERNAL:
+                cfg = settings.resolve(dict(self.cfg, language=lang, brain=provider))
+                with self.subTest(text=text, provider=provider):
+                    self.assertEqual(session.route(text, cfg, classify=True), dict(route="answer", provider=provider))
+            cfg = settings.resolve(dict(self.cfg, language=lang, mode="local", brain="off"))
+            self.assertEqual(session.route(text, cfg, classify=True), dict(route="unknown"))
+        self.ask.assert_not_called()
+
+    def test_uncertain_commands_never_reach_chat(self):
+        cfg = settings.resolve(self.cfg)
+        self.ask.return_value = "question"
+        self.assertEqual(session.route("Open the mystery app?", cfg, classify=True), dict(route="unknown"))
         self.ask.side_effect = RuntimeError("offline")
-        self.assertEqual(routing.decide("Write a program", self.cfg), dict(route="unknown"))
+        self.assertEqual(session.route("Open the mystery app", cfg, classify=True), dict(route="unknown"))
 
     def test_model_can_only_propose_a_fixed_reviewed_step(self):
         for lang, text, reply, action, value in (
@@ -44,7 +51,7 @@ class Router(unittest.TestCase):
             self.assertNotIn("coding", self.ask.call_args.kwargs["grammar"])
             self.assertNotIn("dictate", self.ask.call_args.kwargs["grammar"])
         for reply, text in (("workspace 1", "Switch to workspace 11"), ("open browser", "Open unknown app"),
-                            ("open terminal", "Why start a terminal?"), ("agent", "I want a browser"),
+                            ("none", "Maybe a terminal"), ("agent", "I want a browser"),
                             ("open terminal", "Run something fun"), ("open browser; reboot", "Launch a browser"),
                             ('{"action":"launch","value":"browser"}', "I want a browser")):
             self.ask.return_value = reply

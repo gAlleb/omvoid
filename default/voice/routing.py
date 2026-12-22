@@ -7,13 +7,9 @@ from functools import lru_cache
 import actions
 import local_ai
 import planner
-import settings
 
 
 _NEGATIVE = re.compile(r"\b(?:no|not|never|don['’]t|не|нет|нельзя|никогда|nicht|kein|keine|nunca)\b", re.I)
-_TOPIC = ("You are a topic classifier. Classify the request into one category.\nExamples:\nWhy is water blue? => general\n"
-          "Write a Python app => coding\nЧто такое солнце? => general\nНапиши программу => coding\n"
-          "Compare two academic papers in detail => research\nReturn just the label.")
 
 
 @lru_cache(maxsize=4)
@@ -40,23 +36,17 @@ def decide(text, cfg):
             or len(text.split()) < 2 or not any(c.isalpha() for c in text)):
         return unknown
     language = cfg["language"]
-    question = actions.is_question(text, language)
     # This classifier can only choose one step. Never let it drop part of a request.
-    if not question and (_NEGATIVE.search(text) or re.search(r"[;|\x60$<>]", text)
-                         or planner.compound(text, language)):
+    if _NEGATIVE.search(text) or re.search(r"[;|\x60$<>]", text) or planner.compound(text, language):
         return unknown
     model = local_ai.installed_model(cfg)
     if model is None:
         return unknown
-    if question:
-        choices = ["general", "coding", "research", "unclear"]
-        prompt = _TOPIC
-    else:
-        steps, _ = _commands("en" if language == "de" else language)
-        _, topics = _commands(language)
-        choices = [*steps, "question", "none"]
-        prompt = ("Choose the most similar desktop command, question or none if no exact match. Options: "
-                  + ", ".join(choices) + ". Return only the command.")
+    steps, _ = _commands("en" if language == "de" else language)
+    _, topics = _commands(language)
+    choices = [*steps, "none"]
+    prompt = ("Choose the most similar desktop command, or none for a question or no exact match. Options: "
+              + ", ".join(choices) + ". Return only the command.")
     grammar = "root ::= " + " | ".join(map(json.dumps, choices))
     try:
         answer = local_ai.ask([dict(role="system", content=prompt), dict(role="user", content=text)],
@@ -64,14 +54,8 @@ def decide(text, cfg):
                               runtime=cfg.get("_local_ai"), grammar=grammar)
     except RuntimeError:
         return unknown
-    if answer not in choices or answer in ("unclear", "none"):
+    if answer not in steps:
         return unknown
-    if question:
-        if answer in ("coding", "research") and cfg["mode"] == "hybrid" and settings.provider(cfg) in settings.EXTERNAL:
-            return dict(route="answer", provider=settings.provider(cfg))
-        return dict(route="answer", provider="builtin", model=model)
-    if answer == "question":
-        return dict(route="answer", provider="builtin", model=model) if text.endswith("?") else unknown
     step = steps[answer]
     name, value = step["action"], step.get("value")
     words = actions.request(text, language).split()

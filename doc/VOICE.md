@@ -29,8 +29,8 @@ What do you want to say? Choose a row first. You can change your mind later with
 | “Next workspace”, “Type hello”, “Set a timer for five minutes” | **Private**, AI **Off**, **Local intent model** off | The lightest start. Commands, dictation and built-in system answers work after the speech download. |
 | Short questions on a modest laptop, without a cloud account | **Private** + **Qwen3 0.6B** | Short offline answers. Try a short explanation before relying on it for harder work. |
 | Better offline answers or help with small snippets | **Private** + **Qwen3 4B** | More capacity at the cost of RAM, disk space and CPU time. Use a local service if you already have a suitable model running. |
-| Local desktop control plus detailed answers from an existing account | **Hybrid** + a signed-in CLI or configured API. Start with the intent model off. | Known commands run locally. Recognized open questions can go to the selected provider. |
-| Mostly offline, with selected coding and research questions sent out | **Hybrid** + external provider + **Local intent model** | Qwen classifies unfamiliar phrases locally. Check the [routing rules](#modes-and-ai-models) before using private material. |
+| Control the desktop locally and ask questions through an existing account | **Hybrid** + a signed-in CLI or configured API | Known commands run locally. Recognized general questions go directly to the selected provider and count toward its usage limits. |
+| Phrase commands more freely | **Private** or **Hybrid** + **Local intent model** | For an unclear command, Qwen can suggest an action for you to approve. Your choice of answering model stays the same. |
 | A conversation in which “Open terminal” should be chat text | **Chat only** + an external provider | Normal spoken desktop commands are disabled in conversation. Dedicated tools such as clipboard dictation remain separate. |
 
 **Speech recognition, actions and spoken replies have separate settings.** Use the symptom to find which one to adjust.
@@ -38,7 +38,7 @@ What do you want to say? Choose a row first. You can change your mind later with
 | What happens | Example | What to change |
 | --- | --- | --- |
 | Sound becomes words | You said “workspace eight” but the panel shows the wrong words. | **Input language**, microphone or [recognizer](#speech-and-audio). Start with Canary for English and GigaAM for Russian. |
-| Words become an action or answer | The words are right, but the app did not open or an answer went to the wrong provider. | Check the [command](#voice-commands), installed apps, mode, **AI for questions** and optional local intent model. |
+| Words become an action or answer | The words are right, but an app did not open or the wrong model answered. | For actions, check the [command](#voice-commands) and installed apps. For answers, check the mode and **AI for questions**. |
 | An answer becomes sound | The answer is right but spoken in the wrong language or voice. | **Speech and voice → Reply language**, **Voice** and spoken replies. |
 
 A mode controls what Voice may do with a phrase. A provider supplies answers. The recognizer listens in all three modes. **Private** keeps external AI providers out of the conversation. A web search, a separately enabled speech server or Freefall can still use the network.
@@ -85,7 +85,7 @@ The first menu differs from the one you see after setup. During a conversation t
 
 ### How a phrase becomes an action
 
-PipeWire supplies audio only while capture is active. A local detector finds speech and pauses. The selected recognizer produces text. Voice checks known commands before asking a model in Private and Hybrid. For example, “Open the browser” starts an app. To try “How do I open the browser?”, enable an answering provider and leave the local intent model off. With commands only, this open question goes unanswered. If a phrase is unfamiliar, pause and try the exact wording from the tables.
+PipeWire supplies audio only while capture is active. A local detector finds speech and pauses. The selected recognizer produces text. In Private and Hybrid, Voice checks for known commands first. “Open the browser” starts an app. “How do I open the browser?” goes to the answering model if you have one enabled. If a phrase is unfamiliar, pause and try the exact wording from the tables.
 
 Try the text alone with English selected. This preview neither runs the command nor contacts a model.
 
@@ -101,7 +101,7 @@ Look for `"route": "command"`, `"action": "workspace"` and `"value": 8`. If this
 
 Use **Private** or **Hybrid** with local speech recognition. Set the input language to English for these examples. Say one quoted phrase at a time. If a command needs a particular app, make sure it is installed first.
 
-The heading on the panel shows who handled a phrase, for example **Local** or **Codex**. A correct local command in Hybrid uses no external AI tokens. A browser search still sends your query to the search engine.
+The panel shows **Local** for desktop commands and system readings. For AI answers it shows the provider, such as **Codex**, or the built-in model and size, such as **Qwen3 0.6B**. Local commands use no external AI tokens, even in Hybrid. A browser search still sends your query to the search engine.
 
 ### Workspaces and focus
 
@@ -243,7 +243,7 @@ Saying “Open terminal, open terminal” in one breath counts as one launch. To
 | Separate the command from the text | “Type”, wait for **Say the text**, then say “Good morning” | The next phrase is the text. |
 | Dictate a paragraph | “Begin dictation”, dictate several phrases, then “Finish dictation” | Voice collects a draft locally and inserts it once. |
 | Copy the words for later | “Copy to clipboard hello world” | Replaces the regular clipboard. Paste it yourself. |
-| Keep the next phrase out of chat | **Ctrl+Super+V** while idle, then dictate | Copies one phrase without sending its contents to the question router. Available even in Chat only. |
+| Keep the next phrase out of chat | **Ctrl+Super+V** while idle, then dictate | Copies one phrase to the clipboard without sending it to the answering model. Available even in Chat only. |
 | Dictate once without a command prefix | **Screen, projects and apps → Dictate into the focused field**, or `omvoid-voice type` | Captures one phrase literally, including words that sound like commands. |
 
 **A sample note.** In a multiline editor, say “Begin dictation”. Wait for the panel. Say “Call Anna tomorrow”, pause, say “New paragraph”, then “Bring the notes” and “Finish dictation”. The editor should receive two paragraphs in a single insertion. The recognizer can supply its own punctuation.
@@ -410,7 +410,7 @@ It leaves your current choices alone.
 - **Silero VAD** finds speech in the microphone signal. It is required even for commands alone.
 - **[Smart Turn 3.2](https://huggingface.co/pipecat-ai/smart-turn-v3)** estimates whether you have finished speaking. On x86_64 it adds about 43 MB with its dependencies.
 - **Piper** reads replies. While Voice is idle, open **Piper → a voice → Listen to a sample**. Confirm the download if needed. Sampling keeps your previous selection. **Choose this voice** enables local playback, replaces a server voice or plug-in and switches the reply language if necessary.
-- **Qwen** generates text answers. Choosing it here changes the AI provider and switches Voice to **Private** mode.
+- **Qwen** generates text answers. Choosing it here replaces the selected AI provider. If you are already in **Hybrid**, that mode stays active.
 
 | Reply language | Automatic Piper voice | Alternative |
 | --- | --- | --- |
@@ -476,17 +476,17 @@ your other settings and use valid JSON. Restart Voice to apply the changes.
 
 ## Modes and AI models
 
-In **Settings**, choose **AI for questions** and then **Mode**. Under **Advanced**, leave **Local intent model** off for the first test. Start listening again after changing these settings.
+Use **Settings → Mode** to switch modes while keeping your provider. If the mode needs a provider and none is configured, Voice offers compatible choices. Use **Settings → AI for questions** to change the provider. Restart the conversation after changing these settings.
 
 ### What happens to a phrase?
 
 | Mode | How Voice handles ordinary speech |
 | --- | --- |
-| **Private** (`local`, default) | Known commands and system questions stay on the device. With a local AI selected, unmatched speech can become a local question. External AI answers are disabled even if the provider is still saved. |
-| **Hybrid** (`hybrid`) | Commands and system questions run locally first. With the router off, recognized questions go to the chosen provider. Unclear commands normally prompt a repeat. Requires a provider, which can also be local. |
+| **Private** (`local`, default) | Commands and system questions stay on this computer. Only local models can answer other questions. [Switching from an external provider](#keys-and-returning-to-local-use) activates Qwen if installed. |
+| **Hybrid** (`hybrid`) | Voice handles known commands and system readings locally. Other recognized questions go directly to the selected provider, local or external, with **Local intent model** on or off. |
 | **Chat only** (`cloud`) | Ordinary speech goes to the external provider as chat. Saying “Open the browser” can send those words to the provider. It will not open the browser. Stop and cancel still work. Explicit typing, window control and project edits are blocked in the conversation. |
 
-Try “Open the browser” and “How do I open the browser?” in Hybrid. The first is an action, the second a question. For an unusual question, say “Question, explain how a window manager works” in one breath. Voice uses the beginning of the phrase in your selected input language. A question mark alone is insufficient. Recognition errors can change where text goes.
+With **Hybrid** and **Codex**, “Open the browser” starts the browser locally. “How do I open the browser?” goes to Codex and uses tokens, just like a programming question. For an unusual question, say “Question, explain how a window manager works” in one breath. Voice checks the first words in your input language. A question mark alone is insufficient. Recognition errors can change where text goes.
 
 **Private controls AI answers.** Searching the web still contacts a website. A speech server or third-party voice plug-in can also transmit data independently. To keep speech and answers on the computer, use offline recognition, Piper and either **Off** or built-in Qwen. Check the behavior of any local server you run.
 
@@ -497,7 +497,7 @@ Try “Open the browser” and “How do I open the browser?” in Hybrid. The f
 | **[Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)** | About 421 MB including the CPU runtime | Start here for quick definitions and simple questions. Check its answers. It can produce invalid plans and code edits even for small tasks. |
 | **[Qwen3 4B](https://huggingface.co/unsloth/Qwen3-4B-GGUF)** | About 2.50 GB of weights plus the same runtime if missing | Try it for more demanding text questions. Expect more memory use and a longer wait on CPU. Setup recommends it from 8 GiB of total RAM and four available logical CPUs. |
 
-These are download sizes. Actual memory use also includes the speech models, the conversation and your other apps. If the desktop slows down, try 0.6B or disable AI answers and the router. Both models use CPU-only [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) with Q4_K_M weights, a 4,096-token context, a 3,600-byte input budget including instructions and up to 128 generated tokens per answer. For large files or long replies, choose a suitable server model. For screenshots, choose an image-capable model. Built-in Qwen and Gemini CLI accept text only.
+These are download sizes. Actual memory use also includes the speech models, the conversation and your other apps. If the desktop slows down, try 0.6B or disable AI answers and command suggestions. Both models use CPU-only [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) with Q4_K_M weights, a 4,096-token context, a 3,600-byte input budget including instructions and up to 128 generated tokens per answer. For large files or long replies, choose a suitable server model. For screenshots, choose an image-capable model. Built-in Qwen and Gemini CLI accept text only.
 
 To try the small model without a microphone, run the following commands after initial speech setup.
 
@@ -513,7 +513,15 @@ To switch, run `omvoid-voice brain builtin 4b` followed by `omvoid-voice setup`.
 
 ### Local intent model
 
-Turn this on if you prefer to phrase commands more freely, or want to reduce external requests in Hybrid. Known commands still run first. For unfamiliar speech, a local Qwen can propose a single action for approval. It can also answer general questions. In Hybrid with an external provider, ordinary questions classified as coding or research can go to that provider. Explicit requests involving a project, the screen or live web research have their own checks. Classification can be wrong. If classification fails or the result is unclear, Voice asks you to repeat the phrase.
+With local recognition in Private or Hybrid, enable **Settings → Advanced → Local intent model** to try more flexible commands. If the rules miss a command, local Qwen can suggest one action for approval. If the suggestion is unclear, Voice asks you to repeat. This setting has no role in answering questions or choosing who receives them. **AI for questions → Off** disables AI answers even when command suggestions are enabled.
+
+Try these three phrases in **Hybrid** with **Codex** selected.
+
+| Phrase | Local intent model off | Local intent model on |
+| --- | --- | --- |
+| “Open the terminal” | Voice opens the terminal locally | Same action |
+| “I need a terminal” | Voice asks you to repeat | Qwen can suggest opening the terminal, subject to your approval |
+| “How do I open the terminal?” | Codex answers | Codex answers |
 
 ```bash
 omvoid-voice router on
@@ -521,21 +529,20 @@ omvoid-voice setup
 omvoid-voice doctor
 ```
 
-Check `router`, `local_model`, `mode` and `brain` in the output. The router uses the selected built-in Qwen when possible. With a different provider it prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. The router can still return local answers when **AI for questions** is **Off**. Disable it with `omvoid-voice router off` for predictable command matching or to send ordinary questions straight to your chosen provider in Hybrid.
+Check `router` and `local_model` in the output. Command suggestions use the selected built-in Qwen when available. With another provider, Voice prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. Run `omvoid-voice router off` to use only the command rules.
 
 **Confirm action plans by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to enable spoken approval for [plans and browser searches](#combining-actions). This requires local recognition and built-in speech support. Closing windows, editing files, sending data to AI and using app controls retain their manual checks. Alacritty has its own voice confirmation.
 
 ### Choose a provider
 
 1. Open **Settings → AI for questions**. Choose a provider and, where prompted, a model identifier. For Codex CLI and Claude CLI, **Check sign-in** tests the account separately from finding the executable.
-2. Selecting a local option activates **Private**. Approving an external provider in the menu activates **Hybrid**. For free conversation choose **Settings → Mode → Chat only** or run `omvoid-voice mode cloud` with an external provider selected.
-3. Run `omvoid-voice doctor` to check the active configuration. Use `omvoid-voice test "How do I open the browser?"` to preview rule matching without calling AI or executing an action. It skips the intent model. `omvoid-voice ask "Explain Wayland briefly"` tests a real answer from the selected provider and may incur charges. Use a live session to test routing by Qwen.
+2. Approving an external provider in the menu activates **Hybrid**. Selecting a local model keeps **Hybrid** if already active and otherwise activates **Private**. **Off** returns to **Private**. With an external provider, choose **Settings → Mode → Chat only** or run `omvoid-voice mode cloud` for free conversation.
+3. Check the active configuration with `omvoid-voice doctor`. Run `omvoid-voice test "How do I open the browser?"` to preview the rules without calling a model or executing an action. Use a live session to try command suggestions. `omvoid-voice ask "Explain Wayland briefly"` requests a real answer from the active provider and may incur charges.
 
 **With the CLI, every `brain` selection resets the mode to `local`.** Enable external answers separately, after selecting the provider. For example, with a signed-in Codex CLI and local speech recognition, run these commands.
 
 ```bash
 omvoid-voice brain agent codex
-omvoid-voice router off
 omvoid-voice mode hybrid
 omvoid-voice test "Explain how a window manager works"
 ```
@@ -561,7 +568,9 @@ For key-based providers the menu offers **Environment variable**, **Save or repl
 
 Pass the **variable name** to `--key-env`. Keep secret values out of commands and `voice.json`. A variable exported in a terminal reaches `omvoid-voice start` launched from that terminal. The supervised service inherits its environment from runsvdir. If answers work only in your terminal, check the service environment or use the keyring.
 
-Run `omvoid-voice mode local` to block external AI answers while keeping the provider selection. For example, after using Codex in Hybrid, you can switch to Private for a meeting and later return with `omvoid-voice mode hybrid`. The local intent model can still respond while in Private.
+To pause external AI without losing your provider, switch from **Hybrid** to **Settings → Mode → Private** or run `omvoid-voice mode local`. Voice uses an installed Qwen3 0.6B first, then 4B. If neither is installed, AI answers are off. The switch downloads nothing.
+
+To use the same external provider again, choose **Mode → Hybrid** and approve the prompt, or run `omvoid-voice mode hybrid`. Choosing a different provider under **AI for questions** replaces the saved choice.
 
 For commands and dictation without a language model, run both commands below. Previously downloaded models remain on disk.
 
@@ -701,7 +710,7 @@ Start with **Settings → Diagnostics** or `omvoid-voice doctor`. Look at `confi
 | No speech detected, or the last words are cut off | Wait for **Listening**. Check the default input, then [microphone and timing](#microphone-and-timing). Compare live speech with the WAV test above. |
 | English commands produce Cyrillic or repeated prompts | Check `language`, `recognition_language` and `profile`. For English choose **English** as the input language and **By language** for recognition and check for `en` and `canary`. End the previous session. The keyboard layout and reply language do not select the recognizer. |
 | The words look right, but the workspace never changes | Use `test` with the exact words. Check for `command` and `workspace`. Use Private or Hybrid with `remote_stt` off, a running Mango session and `mmsg` available. |
-| A question goes to an unexpected model, or there is no answer | Inspect `mode`, `brain`, `router` and `local_model`. Check CLI sign-in or key access. Review [how questions are routed](#modes-and-ai-models). |
+| A question goes to an unexpected model, or there is no answer | Check the panel, `mode` and `brain`. Check CLI sign-in or key access. See [how Voice chooses a provider](#modes-and-ai-models). |
 | There is text but no audio | Check `voice`, run `omvoid-voice voice on` and `omvoid-voice setup`, then try `say`. For interruptions on speakers inspect `aec_active` during a conversation. |
 | Voice asks for a cursor, or pastes nothing | Keep the same window focused with an empty editable field. Check `at_spi`, `missing_tools` and [Brave and Alacritty](#brave-and-alacritty). If the field is unavailable, use **Ctrl+Super+V** and paste manually. |
 | A review window appears or the microphone is busy | Check the listed steps. Approve the intended plan or cancel it with Esc before the next phrase. Use [explicit dictation](#dictation-and-editing) for a simple insertion. |

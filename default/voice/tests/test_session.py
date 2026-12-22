@@ -65,7 +65,8 @@ class VoiceSession(unittest.TestCase):
                 settings.load(patch_)
             self.assertEqual(settings.load(), cfg)
 
-    def test_only_explicit_external_mode_can_send(self):
+    @patch("local_ai.installed_model", return_value=None)
+    def test_only_explicit_external_mode_can_send(self, _model):
         for name in settings.EXTERNAL:
             cfg = settings.resolve({"brain": name})
             self.assertEqual(settings.provider(cfg), "off")
@@ -85,6 +86,24 @@ class VoiceSession(unittest.TestCase):
         self.assertEqual(session.route("Перестань слушать", cfg)["route"], "stop")
         main.main("brain", "claude")
         self.assertEqual(settings.provider(settings.load()), "off")
+
+    def test_offline_switch_uses_installed_qwen_and_preserves_external_settings(self):
+        for brain in ("codex", "custom"):
+            original = settings.load(dict(mode="hybrid", brain=brain, router=True, model="remote",
+                                          endpoint="https://api.example.test/v1", key_env="VOICE_TEST_KEY"))
+            for model in ("", "4b", None):
+                with self.subTest(brain=brain, model=model), patch("local_ai.installed_model", return_value=model):
+                    main.main("mode", "local")
+                    cfg = settings.load()
+                    self.assertEqual((cfg["model"], cfg["key_env"], cfg["endpoint"]), (model or "", "", ""))
+                    decision = session.route("Почему небо голубое?", cfg, classify=True)
+                    if model is None:
+                        self.assertEqual(decision, {"route": "unknown"})
+                    else:
+                        self.assertEqual(decision, {"route": "answer", "provider": "builtin"})
+                        self.assertIn("4B" if model else "0.6B", settings.source_name(cfg))
+                    main.main("mode", "hybrid")
+                    self.assertEqual(settings.load(), original)
 
     def test_dictation_is_local_even_in_chat_mode(self):
         cfg = settings.resolve(dict(mode="cloud", brain="gemini"))

@@ -270,14 +270,12 @@ class Conversations(unittest.TestCase):
         self.assertEqual([r[4] for r in self.requests], [b"image", b"image", None])
         self.assertEqual(self.requests[-1][3], [])
 
-    def test_optional_router_keeps_provider_history_separate(self):
+    def test_questions_keep_the_selected_model_and_history_across_a_command(self):
         self.cfg["router"] = True
-        with patch("routing.decide", side_effect=[{"route": "answer", "provider": p}
-                                                 for p in ("builtin", "codex", "builtin")]) as classify:
+        with patch("routing.decide", side_effect=AssertionError("unexpected classifier")):
             self.converse("What is red?", "Open terminal", "Explain this code", "Why is it red?")
-        self.assertEqual(classify.call_count, 3)
-        self.assertEqual([len(r[3]) for r in self.requests], [0, 0, 2])
-        self.assertEqual(self.requests[0][1]["mode"], "local")
+        self.assertEqual([len(r[3]) for r in self.requests], [0, 2, 4])
+        self.assertTrue(all(r[1]["brain"] == "codex" for r in self.requests))
         self.action.assert_called_once()
 
     def test_remote_recognition_cannot_drive_apps_or_send_transcripts_to_external_ai(self):

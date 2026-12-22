@@ -15,6 +15,7 @@ def profile(lang, mode="hybrid"):
 
 class VoiceRouting(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("local_ai.installed_model", return_value=None))
         self.clients = self.enterContext(patch("windows.clients", return_value=[
             {"id": 14, "appid": "brave-origin-nightly"},
         ]))
