@@ -249,20 +249,26 @@ window#waybar {
 }
 
 
+#custom-voice label {
+    min-width: 22px;
+}
+
 #custom-voice {
-    padding: 0 4px;
-    margin: 0 -2px;
+    margin: 3px 1px;
+    border-radius: 50%;
     color: @fg;
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+    transition: background-color 200ms ease, box-shadow 200ms ease;
 }
 
-#custom-voice.listening {
-    background-color: @fg;
-    color: @bg;
+#custom-voice:not(.idle) {
+    background-color: @color3_70;
 }
 
-#custom-voice.processing, #custom-voice.speaking, #custom-voice.loading {
-    color: @fg;
-    box-shadow: inset 0 -2px @fg;
+#custom-voice.listening, #custom-voice.confirming {
+    background-color: @color3;
+    box-shadow: inset 0 0 0 1px alpha(@fg, 0.65);
 }
 
 #custom-agent-usage {
