@@ -458,7 +458,7 @@ other file in the repo.
 ## Voice control
 
 Open the Voice menu with **Super+Shift+V**. Setup downloads the selected
-models and leaves the microphone off. Press **Super+V** to start or stop
+models and leaves the microphone off. Press **Super+Alt+V** to start or stop
 a conversation. **Ctrl+Super+V** dictates one phrase to the clipboard.
 Desktop commands and dictation work locally without an AI account.
 

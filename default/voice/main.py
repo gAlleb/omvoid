@@ -212,7 +212,7 @@ def waybar():
             cfg = load()
         except (ValueError, OSError):
             cfg = settings.resolve({})
-        tooltip = (tr(cfg, "active" if state else "idle") + "  ·  Super+V\n" +
+        tooltip = (tr(cfg, "active" if state else "idle") + "  ·  Super+Alt+V\n" +
                    tr(cfg, "settings") + "\n" +
                    cfg["language"].upper() + "  ·  " + cfg["mode"] + "  ·  " + provider(cfg))
         if state.get("pending"):
@@ -247,7 +247,7 @@ def screen_region(cfg, gui=False):
 
 def start(cfg, command, gui=False):
     if session.active():
-        raise RuntimeError("Already listening. Stop with Super+V first.")
+        raise RuntimeError("Already listening. Stop with Super+Alt+V first.")
     if cfg["remote_stt"] and command not in ("toggle", "start", "once"):
         raise RuntimeError("Switch back to local recognition for desktop tasks")
     task = command if command in ("plan", "project", "code", "type", "computer") else None

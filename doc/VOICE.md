@@ -4,7 +4,7 @@
 
 Use your voice to switch workspaces, type in a focused field, set a timer or ask a question. Start with the local commands. Add an answering model when you want explanations or help with a project.
 
-> **First time?** Press **Super+Shift+V**, choose **Set up voice control**, then follow [First run](#first-run). **Super+V** stops the microphone at any time during a conversation. Super is the Windows or logo key.
+> **First time?** Press **Super+Shift+V**, choose **Set up voice control**, then follow [First run](#first-run). **Super+Alt+V** stops the microphone at any time during a conversation. Super is the Windows or logo key.
 
 ## Contents
 
@@ -64,8 +64,8 @@ Voice normally works with commands and the controls exposed by the app. If a but
 1. Open **OMVOID → Controls → Voice** or press **Super+Shift+V**. In a terminal, run `omvoid-voice menu`. See [Running a checkout](#running-a-checkout) if the command is missing.
 2. Select **Set up voice control**. Choose the language you will speak. Choose **By language** for a first test. The star marks a hardware recommendation. The number beside each choice is the remaining download.
 3. Choose **Commands and dictation only** to test the microphone and controls. You can add Qwen or another provider later. No account is needed for this test.
-4. Wait for the download to finish. Setup leaves the microphone off. Press **Super+V** or choose **Start a conversation**. Wait until the panel says **Listening**.
-5. Say “What is the date?” and wait for the answer. Say “Switch to the next workspace”, pause, then “Go to the previous desktop”. Say “Stop listening” or press **Super+V**.
+4. Wait for the download to finish. Setup leaves the microphone off. Press **Super+Alt+V** or choose **Start a conversation**. Wait until the panel says **Listening**.
+5. Say “What is the date?” and wait for the answer. Say “Switch to the next workspace”, pause, then “Go to the previous desktop”. Say “Stop listening” or press **Super+Alt+V**.
 
 The automatic profile with the default voice downloads about **190 MB for English** or **207 MB for Russian** on a fresh x86_64 installation. Optional AI and smart pause models are extra. Download sizes vary with what is already on disk.
 
@@ -73,7 +73,7 @@ The automatic profile with the default voice downloads about **190 MB for Englis
 
 | Shortcut or menu entry | When to use it |
 | --- | --- |
-| **Super+V** or left-click the Waybar microphone | Toggle a conversation. Press again to stop, including during playback. |
+| **Super+Alt+V** or left-click the Waybar microphone | Toggle a conversation. Press again to stop, including during playback. |
 | **Super+Shift+V** or right-click | Open the menu. Type to filter, press Enter to choose and Esc to go back. |
 | Middle-click or **One command or question** | Listen once and stop. |
 | **Ctrl+Super+V** or **Dictate to clipboard** | Capture a single phrase for manual pasting. |
@@ -294,7 +294,7 @@ For open questions, [choose a provider](#modes-and-ai-models). To practice, ask 
 | “Forget context” | Cancel pending work and clear the session’s chat, selected files and screenshot. |
 | “Stop”, “Stop listening” or “Stop the agent” | End the conversation, stop the current reply and cancel queued answers. |
 
-Say **“Stop”** on its own. It also ends the conversation during voice confirmation and discards an unfinished draft. To discard only the draft, say “Cancel dictation”. To stop by voice during playback, enable [voice interruption](#pauses-interruptions-and-media) with headphones. Speakers also require **Interrupt on speakers** and verified echo cancellation. If the microphone is paused, press **Super+V**.
+Say **“Stop”** on its own. It also ends the conversation during voice confirmation and discards an unfinished draft. To discard only the draft, say “Cancel dictation”. To stop by voice during playback, enable [voice interruption](#pauses-interruptions-and-media) with headphones. Speakers also require **Interrupt on speakers** and verified echo cancellation. If the microphone is paused, press **Super+Alt+V**.
 
 You can have three questions in progress and still issue commands. The panel shows the pending count. The first available reply starts first. A streaming reply finishes before the next one starts. Built-in Qwen, Ollama, compatible streaming services, Claude CLI and Gemini CLI can return partial answers. Codex CLI returns a finished answer. Code blocks and long URLs stay on screen.
 
@@ -469,11 +469,11 @@ Interruption and media volume control use `pactl` with local PipeWire.
 Speaker interruption also needs `pw-cli`, `pw-dump`, `setpriv` and PipeWire’s
 WebRTC echo cancellation module. If Voice cannot verify the microphone and
 output route, it pauses capture during playback. Single-turn tasks do this
-as well. You can always stop with **Super+V**.
+as well. You can always stop with **Super+Alt+V**.
 
 ### Microphone and timing
 
-If Voice stops while you type, open **Settings → Speech and voice → Stop after silence**. Typing does not reset the timer. Choose 30 or 45 seconds, or 1, 2, 5 or 10 minutes. **Until stopped** keeps the microphone open during silence. Say “Stop” or press **Super+V** to end the conversation. With this option, one-shot requests still wait up to 45 seconds for speech.
+If Voice stops while you type, open **Settings → Speech and voice → Stop after silence**. Typing does not reset the timer. Choose 30 or 45 seconds, or 1, 2, 5 or 10 minutes. **Until stopped** keeps the microphone open during silence. Say “Stop” or press **Super+Alt+V** to end the conversation. With this option, one-shot requests still wait up to 45 seconds for speech.
 
 Voice uses the default PipeWire input. To select a specific microphone,
 run `pactl list short sources` and copy its source name from the second
@@ -696,7 +696,7 @@ omvoid-voice test "Switch to the next workspace"
 
 **If you already run OMVOID**, use `omvoid-update`. Select `mango/conf/keybindings.conf`, `mango/conf/layout.conf`, `waybar/config-mango` and `waybar/style-mango.css` if listed. If you customized these files, compare the versions and preserve your changes first. The updater runs migrations and reloads Mango and Waybar. A plain `git pull` leaves these steps pending.
 
-**If you tried Voice in a separate directory**, stop the conversation. To keep your preferences and downloads, copy `voice.json` to the settings directory and the contents of `models/` to the data directory in the table below. Back up any existing profile first. In your terminal, run `unset OMVOID_VOICE_HOME`, then `omvoid-voice doctor`. When `missing_assets` is empty and `download_mb` is zero, press **Super+V** to start.
+**If you tried Voice in a separate directory**, stop the conversation. To keep your preferences and downloads, copy `voice.json` to the settings directory and the contents of `models/` to the data directory in the table below. Back up any existing profile first. In your terminal, run `unset OMVOID_VOICE_HOME`, then `omvoid-voice doctor`. When `missing_assets` is empty and `download_mb` is zero, press **Super+Alt+V** to start.
 
 OMVOID includes the controls. First setup downloads the Sherpa-ONNX CPU runtime, Silero, the recognizer and any selected voices or optional models. It checks SHA-256 hashes against the [speech catalog](../default/voice/catalog.json) and the [Qwen and llama.cpp download list](../default/voice/local_ai.py). Local speech needs glibc, x86_64 or aarch64, and CPython 3.11–3.14. The desktop uses Mango, PipeWire, Rofi, GTK and Cairo. On older installations check `gtk-layer-shell`, `python3-gobject`, `python3-cairo` and `at-spi2-core`. For programmatic paste shortcuts you also need `wl-clipboard` and `ydotool` with its daemon.
 
@@ -729,7 +729,7 @@ Start with **Settings → Diagnostics** or `omvoid-voice doctor`. Look at `confi
 
 | Symptom | What to check |
 | --- | --- |
-| Setup ended and nothing is listening | This is expected. Check `missing_assets` and `download_mb`. When ready, press **Super+V** again. If the panel says it is already listening, use `omvoid-voice status` and `omvoid-voice stop`. |
+| Setup ended and nothing is listening | This is expected. Check `missing_assets` and `download_mb`. When ready, press **Super+Alt+V** again. If the panel says it is already listening, use `omvoid-voice status` and `omvoid-voice stop`. |
 | No speech detected, or the last words are cut off | Wait for **Listening**. Check the default input, then [microphone and timing](#microphone-and-timing). Compare live speech with the WAV test above. |
 | English commands produce Cyrillic or repeated prompts | Check `language`, `recognition_language` and `profile`. For English choose **English** as the input language and **By language** for recognition and check for `en` and `canary`. End the previous session. The keyboard layout and reply language do not select the recognizer. |
 | The words look right, but the workspace never changes | Use `test` with the exact words. Check for `command` and `workspace`. Use Private or Hybrid with `remote_stt` off, a running Mango session and `mmsg` available. |
