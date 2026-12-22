@@ -83,7 +83,8 @@ def _fill(view, content, diff):
     buf.place_cursor(buf.get_start_iter())
 
 
-def review(cfg, title: str, message: str, content: str, accept: str | None = None, *, diff=False, speech=None) -> bool:
+def review(cfg, title: str, message: str, content: str, accept: str | None = None, *,
+           diff=False, speech=None, details=None) -> bool:
     Gdk, Gtk, Pango = _gtk()
     dialog = Gtk.Dialog(title="OMVOID Voice", modal=True, resizable=False)
     try:
@@ -107,6 +108,12 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
                             wrap_mode=Gtk.WrapMode.NONE if diff else Gtk.WrapMode.WORD_CHAR)
         scroll.add(view)
         area.pack_start(scroll, True, True, 0)
+        if details:
+            label = ("Show full request", "Показать запрос целиком", "Ganze Anfrage anzeigen",
+                     "Mostrar solicitud completa")[LANGUAGES.index(cfg["language"])]
+            toggle = Gtk.CheckButton(label=label)
+            toggle.connect("toggled", lambda box: _fill(view, details if box.get_active() else content, False))
+            area.pack_start(toggle, False, False, 0)
         close = ("Close", "Закрыть", "Schließen", "Cerrar")[LANGUAGES.index(cfg["language"])]
         cancel = dialog.add_button(tr(cfg, "cancel") if accept else close, Gtk.ResponseType.CANCEL)
         if accept:

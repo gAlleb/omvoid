@@ -1,4 +1,4 @@
-"""Optional offline intent selection. A model can propose a review, never run a command."""
+"""Identify requests for a desktop plan and optional offline command suggestions."""
 
 import json
 import re
@@ -7,9 +7,30 @@ from functools import lru_cache
 import actions
 import local_ai
 import planner
+from settings import LANGUAGES
 
 
-_NEGATIVE = re.compile(r"\b(?:no|not|never|don['’]t|не|нет|нельзя|никогда|nicht|kein|keine|nunca)\b", re.I)
+_SETUP = (
+    r"(?:set up|prepare|organize|arrange) (?:my |a |the )?(?:[\w-]+ )?(?:workspace|desktop|windows)",
+    r"(?:подготовь|организуй|собери|настрой|расположи) (?:(?:мне|мой|мое|мои) )?(?:рабочее (?:пространство|место)|рабочий стол|окна)",
+    r"(?:bereite|organisiere|ordne|richte) (?:mir )?(?:meine[nr]? |die |den )?(?:arbeitsfläche|arbeitsplatz|desktop|fenster)",
+    r"(?:prepara|organiza|ordena|configura) (?:mi |mis |el |las )?(?:espacio de trabajo|escritorio|ventanas)",
+)
+
+
+def plan_request(text, language):
+    """Only an explicit desktop task may prompt for sharing a planning request."""
+    if not text.isprintable() or len(text) > 500 or planner.NEGATIVE.search(text) or re.search(r"[;|\x60$<>]", text):
+        return False
+    setup = _SETUP[LANGUAGES.index(language)] + r"\b"
+    if re.match(setup, actions.request(text, language)):
+        return True
+    # The user can also name the apps first and ask to arrange the windows last.
+    parts = planner._parts(text, language)
+    if len(parts) < 2 or not re.match(setup, parts[-1], re.I):
+        return False
+    first = actions.parse(parts[0], language, fixed_only=True)
+    return bool(first and first["action"] == "launch")
 
 
 @lru_cache(maxsize=4)
@@ -37,7 +58,7 @@ def decide(text, cfg):
         return unknown
     language = cfg["language"]
     # This classifier can only choose one step. Never let it drop part of a request.
-    if _NEGATIVE.search(text) or re.search(r"[;|\x60$<>]", text) or planner.compound(text, language):
+    if planner.NEGATIVE.search(text) or re.search(r"[;|\x60$<>]", text) or planner.compound(text, language):
         return unknown
     model = local_ai.installed_model(cfg)
     if model is None:

@@ -20,6 +20,7 @@ import controls
 import interrupt
 import lookup
 import planner
+import routing
 import settings
 import status_answers
 import tasks
@@ -95,8 +96,11 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False):
             return {"route": "plan", "steps": steps}
         # Silence, clipped commands and unknown apps are not evidence of a question.
         if not actions.is_question(text, language):
+            if routing.plan_request(text, language):
+                if provider(cfg) == "off":
+                    return {"route": "info", "text": tr(cfg, "choose")}
+                return {"route": "answer", "provider": provider(cfg), "topic": "plan"}
             if classify and cfg.get("router"):
-                import routing
                 return routing.decide(text, cfg)
             if cfg["mode"] == "hybrid":
                 return {"route": "unknown"}
@@ -401,12 +405,30 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             return speech.say(text)
         return interrupt.speak(speech, text, level)
 
+    def run_plan(text, steps, source):
+        done = tasks.run(cfg, display, "plan", text, steps=steps, speech=speech)
+        display.show("speaking", "done" if done else "cancelled", source=source)
+        return done or tr(cfg, "cancelled")
+
     try:
         while not speech.stop_requested:
             if interruption is None and (job := ready_job()):
                 workspace_until = 0
                 try:
                     answer = job.result()
+                    if job.plan is not None:
+                        # A proposal is never spoken, saved in chat or used as a command.
+                        try:
+                            steps = planner.resolve(answer, job.plan, job.question, cfg["language"])
+                        except RuntimeError:
+                            raise RuntimeError(tr(cfg, "invalid_plan")) from None
+                        source = job.source
+                        display.pending = len(jobs) - 1
+                        pending = run_plan(job.question, steps, source)
+                        cancel(job)
+                        if once:
+                            break
+                        continue
                     partial = isinstance(answer, dict)
                     if partial:
                         current = job
@@ -430,7 +452,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     pending = answer
                     if partial:
                         continue
-                except RuntimeError as error:
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                     pending, source = str(error), job.source
                     display.show("error", "error", pending, source=source)
                     time.sleep(3)
@@ -526,6 +548,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     topic = decision.get("topic")
                     key = {"screen": "image", "project": "files", "refresh": "files"}.get(topic, topic)
                     reply = turn_cfg
+                    instructions = tasks._ASK if key == "files" else None
+                    plan = None
                     if decision["provider"] == "off":
                         raise RuntimeError(tr(cfg, "choose"))
                     if topic == "research":
@@ -537,6 +561,16 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                                 break
                             continue
                         reply = dict(turn_cfg, _research=True)
+                    elif topic == "plan":
+                        proposal = tasks.run(cfg, display, "plan", text, select_only=True)
+                        if not proposal:
+                            pending = tr(cfg, "cancelled")
+                            if once:
+                                break
+                            continue
+                        instructions, payload, plan = proposal
+                        request = json.dumps(payload, ensure_ascii=False)
+                        reply = dict(turn_cfg, speak=False)
                     elif topic:
                         data = tasks.context(cfg, display, topic, text, saved)
                         if data is None:
@@ -550,7 +584,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             last_answer = ""
                     if locked():
                         break
-                    history = [] if key == "research" else histories.setdefault(key or provider(reply), [])
+                    history = [] if key in ("research", "plan") else histories.setdefault(key or provider(reply), [])
                     source = source_name(reply)
                     display.pending = len(jobs) + 1
                     display.show("processing", "thinking", text, source=source)
@@ -558,7 +592,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     if cfg["speak"] and reply["reply_language"] != cfg["reply_language"]:
                         import models
                         speaker = Speech(reply, synthesis=True) if models.installed(models.voice(reply)) else None
-                    job = Answer(reply, request, history, picture, task=tasks._ASK if key == "files" else None)
+                    job = Answer(reply, request, history, picture, task=instructions)
+                    job.plan = plan
                     job.speaker = speaker
                     job.question, job.history, job.source, job.spoken = text, history, source, ""
                     jobs.append(job)
@@ -574,9 +609,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             source = local
             if decision["route"] == "plan":
                 try:
-                    done = tasks.run(cfg, display, "plan", text, steps=decision["steps"], speech=speech)
-                    pending = done or tr(cfg, "cancelled")
-                    display.show("speaking", "done" if done else "cancelled", source=local)
+                    pending = run_plan(text, decision["steps"], local)
                 except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                     pending = str(error)
                     display.show("error", "error", pending, source=local)

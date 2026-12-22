@@ -38,6 +38,30 @@ class Router(unittest.TestCase):
         self.ask.side_effect = RuntimeError("offline")
         self.assertEqual(session.route("Open the mystery app", cfg, classify=True), dict(route="unknown"))
 
+    def test_explicit_workspace_goals_use_the_selected_ai_independently_of_suggestions(self):
+        for lang, text in (
+            ("ru", "Подготовь мне рабочее пространство для разработки. Открой редактор, терминал и документацию по Python."),
+            ("en", "Set up my workspace for development. Open the editor, terminal and Python documentation."),
+            ("de", "Richte meinen Arbeitsplatz zum Programmieren ein."),
+            ("es", "Prepara mi espacio de trabajo para programar."),
+        ):
+            for mode, brain in (("hybrid", "codex"), ("local", "builtin")):
+                for router in (True, False):
+                    cfg = settings.resolve(dict(language=lang, mode=mode, brain=brain, router=router))
+                    self.assertEqual(session.route(text, cfg, classify=True),
+                                     dict(route="answer", provider=brain, topic="plan"))
+                    self.assertEqual(session.route(text, dict(cfg, brain="off"))["route"], "info")
+                    for protected in (dict(cfg, mode="cloud"), dict(cfg, remote_stt=True)):
+                        self.assertNotIn("topic", session.route(text, protected, classify=True))
+        self.ask.assert_not_called()
+
+    def test_negations_questions_and_incomplete_requests_never_start_planning(self):
+        cfg = settings.resolve(self.cfg)
+        for text in ("Do not set up my workspace", "Set up my desktop if it is empty",
+                     "Open the editor and erase my files", "How do I set up my workspace?",
+                     "Set up my workspace; reboot", "Type set up my workspace"):
+            self.assertNotIn("topic", session.route(text, cfg), text)
+
     def test_model_can_only_propose_a_fixed_reviewed_step(self):
         for lang, text, reply, action, value in (
             ("en", "I would like to start the browser", "open browser", "launch", "browser"),

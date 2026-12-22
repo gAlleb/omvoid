@@ -27,7 +27,13 @@ class DesktopPlan(unittest.TestCase):
         self.request = Mock(return_value='["workspace.3","app.1","window.1"]')
 
     def plan(self, text="На третий стол, открой Paint и вернись в Chat", lang="ru"):
-        return planner.run({"language": lang}, text, self.confirm, self.request)
+        cfg = {"language": lang}
+        plan = planner.prepare(cfg, text, self.confirm)
+        if not plan:
+            return False
+        instructions, payload, choices = plan
+        steps = planner.resolve(self.request(instructions, payload), choices, text, lang)
+        return planner.execute(cfg, steps, self.confirm)
 
     def test_exact_review_before_provider_then_before_execution(self):
         order = Mock()
@@ -38,8 +44,11 @@ class DesktopPlan(unittest.TestCase):
                          ["confirm", "request", "confirm", "execute", "execute", "execute"])
         instructions, payload = self.request.call_args.args
         review, plan = self.confirm.call_args_list
-        self.assertEqual(review.kwargs, {"apply": False})
-        preview, prompt = review.args[0].split("\n\n")
+        self.assertFalse(review.kwargs["apply"])
+        self.assertIn("Рабочий стол 3", review.args[0])
+        self.assertIn("Paint", review.args[0])
+        self.assertNotIn("workspace.3", review.args[0])
+        preview, prompt = review.kwargs["details"].split("\n\n")
         self.assertEqual(json.loads(preview), payload)
         self.assertEqual(prompt, instructions)
         self.assertEqual(payload["apps"], {"app.1": "Paint"})
@@ -61,6 +70,71 @@ class DesktopPlan(unittest.TestCase):
         self.assertFalse(self.plan())
         self.request.assert_called_once()
         self.execute.assert_not_called()
+
+    def test_workspace_request_binds_search_to_the_original_words(self):
+        text = ("Подготовь мне рабочее пространство для разработки. Открой редактор, терминал, "
+                "документацию по Python и расположи всё удобно")
+        cfg = dict(language="ru")
+        _, payload, choices = planner.prepare(cfg, text, self.confirm)
+        required = ["launch.editor", "launch.terminal", "search.1"]
+        self.assertEqual(payload["required"], required)
+        self.assertEqual(set(choices), set(required))
+        self.assertEqual(payload["searches"], {"search.1": ["google", "документацию по Python"]})
+        for keys in (required[:1], required[:2], required[1:], required + ["search.1"], required + ["launch.telegram"],
+                     required + ["site"], required + ["https://example.org"], [*required[:2], "search.1?q=secret"]):
+            with self.subTest(keys=keys), self.assertRaises(RuntimeError):
+                planner.resolve(json.dumps(keys), choices, text, "ru")
+        steps = planner.resolve(json.dumps(required), choices, text, "ru")
+        with patch("planner.subprocess.Popen") as browser:
+            self.confirm.return_value = False
+            self.assertFalse(planner.execute(cfg, steps, self.confirm))
+            self.assertIn("www.google.com/search  ·  документацию по Python", self.confirm.call_args.args[0])
+            self.execute.assert_not_called()
+            browser.assert_not_called()
+            self.confirm.return_value = True
+            self.assertTrue(planner.execute(cfg, steps, self.confirm))
+            self.assertEqual(self.execute.call_args_list, [call(dict(action="launch", value=app))
+                                                           for app in ("editor", "terminal")])
+            browser.assert_called_once()
+            self.assertEqual(browser.call_args.args[0], ["omvoid-launch-browser", "--new-window",
+                                                        planner.controls.web_url(steps[-1])])
+
+    def test_planned_search_uses_only_local_choices(self):
+        for language, text, engine, query in (
+            ("en", "Open the editor, terminal and Python docs", "google", "Python docs"),
+            ("de", "Öffne den Editor, das Terminal und die Python-Dokumentation", "google", "Python-Dokumentation"),
+            ("es", "Abre el editor, la terminal y la documentación de Python", "google", "documentación de Python"),
+            ("ru", "Открой редактор, терминал и найди на GitHub Python PEP", "github", "Python PEP"),
+            ("en", "Open editor, terminal and search YouTube for C++ & Python", "youtube", "C++ & Python"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(planner.requested_steps(text, language), [
+                    dict(action="launch", value="editor"), dict(action="launch", value="terminal"),
+                    dict(action="web", value=engine, query=query)])
+                self.assertEqual(planner.local_steps(text, language), planner.requested_steps(text, language))
+        self.assertEqual(planner.local_steps("Открой редактор Терминал и документацию по Питону.", "ru"),
+                         [dict(action="launch", value="editor"), dict(action="launch", value="terminal"),
+                          dict(action="web", value="google", query="документацию по Питону")])
+        self.request.return_value = '["launch.editor", "search.1"]'
+        with self.assertRaises(RuntimeError):
+            self.plan("Open the editor and arrange my windows", "en")
+        self.execute.assert_not_called()
+
+    def test_qwen_plan_fits_with_a_large_app_catalogue(self):
+        import brains
+        import local_ai
+        self.apps.return_value.update({f"extra{i}.desktop": f"Application {i}" for i in range(300)})
+        cfg = dict(language="en", reply_language="ru", brain="builtin")
+        prompt, payload, choices = planner.prepare(cfg, "Bring up Paint", self.confirm)
+        self.assertEqual(list(payload["apps"].values()), ["Paint"])
+        self.assertFalse(payload["windows"])
+        self.assertNotIn("window.1", choices)
+        messages = brains.messages_for(json.dumps(payload, ensure_ascii=False), "ru", [], prompt)
+        self.assertLess(len(local_ai._prompt(messages).encode()), 3600)
+        self.confirm.reset_mock()
+        with self.assertRaises(RuntimeError):
+            planner.prepare(cfg, "Open terminal, editor, files, calculator, browser and Telegram", self.confirm)
+        self.confirm.assert_not_called()
 
     def test_reject_whole_plan_before_any_effect(self):
         for reply in (None, "", "not JSON", "null", "[]", "{}", '["overview"] trailing',
@@ -197,7 +271,7 @@ class DesktopPlan(unittest.TestCase):
     def test_reordering_never_retargets_approved_steps(self):
         self.apps.side_effect = [self.apps.return_value, {"a.desktop": "Other", **self.apps.return_value}]
         self.request.return_value = '["app.1"]'
-        self.assertTrue(self.plan())
+        self.assertTrue(self.plan("Открой Paint"))
         self.execute.assert_called_once_with({"action": "app", "value": "org.example.paint.desktop",
                                              "name": "Paint"})
 
@@ -210,6 +284,8 @@ class DesktopPlan(unittest.TestCase):
             ("es", "Ve al escritorio tres, abre el navegador y baja el volumen", "Escritorio 3"),
         ):
             with self.subTest(language=lang):
+                phrases = planner.actions.vocabulary(lang)["phrases"]
+                text += ", " + phrases["media.pause"][0] + ", " + phrases["overview"][0]
                 self.assertTrue(self.plan(text, lang))
                 self.assertIn(label, self.confirm.call_args.args[0])
                 self.assertEqual(self.request.call_args.args[1]["request"], text)

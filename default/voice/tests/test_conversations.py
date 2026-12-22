@@ -100,6 +100,61 @@ class Conversations(unittest.TestCase):
         job.close.assert_called_once()
         self.action.assert_not_called()
 
+    def test_workspace_plan_is_private_until_approved_and_separate_from_chat(self):
+        self.cfg.update(language="ru", router=True, voice_confirm=True)
+        text = ("Подготовь мне рабочее пространство для разработки. Открой редактор, терминал, "
+                "документацию по Python и расположи всё удобно.")
+        before, plan, after = Mock(), Mock(), Mock()
+        before.result.return_value = "Первый ответ."
+        plan.result.return_value = '["launch.editor","launch.terminal","search.1"]'
+        after.result.return_value = "Второй ответ."
+        self.answer.side_effect = [before, plan, after]
+        with patch("desktop.applications", return_value={}), patch("windows.clients", return_value=[]), \
+                patch("review.review", side_effect=[False, True, True]) as review, patch("planner._launch") as browser:
+            self.converse("Почему небо синее?", text, text, "Почему трава зелёная?")
+        self.assertEqual(self.answer.call_count, 3)
+        request = self.answer.call_args_list[1]
+        self.assertEqual(request.args[0]["brain"], "codex")
+        self.assertFalse(request.args[0]["speak"])
+        self.assertEqual(request.args[2:], ([], None))
+        self.assertEqual(request.kwargs["task"], session.planner._INSTRUCTIONS)
+        self.assertEqual(json.loads(request.args[1])["request"], text)
+        self.assertEqual([c.kwargs["speech"] for c in review.call_args_list], [None, None, self.speech])
+        self.assertIn("документацию по Python", review.call_args.args[3])
+        self.assertEqual([c.args[0]["value"] for c in self.action.call_args_list], ["editor", "terminal"])
+        browser.assert_called_once_with(dict(action="web", value="google", query="документацию по Python"), None)
+        self.assertNotIn(text, str(after.history))
+        self.assertIn("Первый ответ.", str(after.history))
+        self.assertNotIn("launch.editor", str(self.ui.show.call_args_list))
+        self.assertEqual(self.ui.pending, 0)
+
+    def test_stop_while_planning_discards_the_proposal(self):
+        job = Mock()
+        job.ready.return_value = False
+        self.answer.side_effect = [job]
+        with patch("desktop.applications", return_value={}), patch("windows.clients", return_value=[]), \
+                patch("review.review", return_value=True) as review:
+            self.converse("Set up my development workspace", "Stop listening", "Open terminal")
+        job.close.assert_called_once()
+        job.result.assert_not_called()
+        review.assert_called_once()
+        self.action.assert_not_called()
+
+    def test_invalid_or_declined_model_plan_never_executes_or_speaks_json(self):
+        self.cfg.update(speak=True)
+        invalid, declined = Mock(), Mock()
+        invalid.result.return_value = '["launch.editor"]'
+        declined.result.return_value = '["launch.editor","launch.terminal"]'
+        self.answer.side_effect = [invalid, declined]
+        text = "Set up my workspace. Open the editor and terminal."
+        with patch("desktop.applications", return_value={}), patch("windows.clients", return_value=[]), \
+                patch("review.review", side_effect=[True, True, False]) as review, patch("interrupt.speak") as say:
+            self.converse(text, text)
+        self.assertEqual(review.call_count, 3)
+        self.action.assert_not_called()
+        say.assert_not_called()
+        self.assertEqual(self.ui.pending, 0)
+
     def test_interruption_does_not_cancel_a_second_job(self):
         self.cfg.update(interrupt=True, speak=True)
         a, b = Mock(), Mock()

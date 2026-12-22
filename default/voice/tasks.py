@@ -6,6 +6,7 @@ import controls
 import planner
 import project
 import review
+import routing
 from settings import LANGUAGES, provider, source_name, tr
 
 # A follow-up must explicitly name its context. Ordinary questions never inherit
@@ -82,19 +83,19 @@ def _array(raw, cfg):
 def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None, root=None):
     import session
     target = provider(cfg)
-    if target == "off" and task != "plan":
+    if target == "off" and (task != "plan" or select_only):
         raise RuntimeError(tr(cfg, "choose"))
     if task not in ("plan", "project", "code") or (task == "plan" and cfg["mode"] == "cloud"):
         raise RuntimeError("Task is disabled")
     language = cfg["reply_language"]
-    send = tr(cfg, "send").format(target)
+    send = tr(cfg, "send").format(source_name(cfg))
 
-    def show(title, content, button=None, *, diff=False):
+    def show(title, content, button=None, *, diff=False, details=None):
         display.send(state="hidden")
         if session.locked():
             return False
         voice = controls.review_voice(cfg, speech, steps) if title == "planned" else None
-        accepted = review.review(cfg, tr(cfg, title), text, content, button, diff=diff, speech=voice)
+        accepted = review.review(cfg, tr(cfg, title), text, content, button, diff=diff, speech=voice, details=details)
         return accepted and not session.locked()
 
     def request(instructions, payload):
@@ -114,21 +115,29 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
                 raise RuntimeError(tr(cfg, "small_context")) from None
 
     if task == "plan":
-        def confirm(content, *, apply):
+        def confirm(content, *, apply, details=None):
             if apply:
                 return show("planned", content, tr(cfg, "execute"))
-            return show("review", content, send)
-        steps = steps or planner.local_steps(text, cfg["language"])
+            return show("review", content, send, details=details)
+        lang = cfg["language"]
+        if select_only:
+            return planner.prepare(cfg, text, confirm)
+        steps = steps or planner.local_steps(text, lang)
         if not steps:
-            if planner.compound(text, cfg["language"]):
+            if planner.compound(text, lang) and not routing.plan_request(text, lang):
                 raise RuntimeError(tr(cfg, "unknown"))
-            search = controls.parse(text, cfg["language"])
+            search = controls.parse(text, lang)
             if search and search["value"] in controls.SEARCH:
                 steps = [dict(search, action="web")]
-            elif target == "off":
+        if not steps:
+            if target == "off":
                 raise RuntimeError(tr(cfg, "unknown"))
-        done = planner.execute(cfg, steps, confirm) if steps else planner.run(cfg, text, confirm, request)
-        if done:
+            proposal = planner.prepare(cfg, text, confirm)
+            if not proposal:
+                return None
+            instructions, payload, choices = proposal
+            steps = planner.resolve(request(instructions, payload), choices, text, lang)
+        if planner.execute(cfg, steps, confirm):
             return tr(cfg, "done", reply=True)
         return None
 
