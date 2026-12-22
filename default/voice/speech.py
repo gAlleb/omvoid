@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import math
 import os
+import re
 import select
 import subprocess
 import sys
@@ -19,6 +20,22 @@ from endpoint import MIN_SPEECH_MS, Turn
 
 def samples(pcm):
     return [v / 32768 for v in array("h", pcm)]
+
+
+def spoken_text(text):
+    """Keep code and long links on the display, including an unfinished streaming fence."""
+    text = re.sub(r"```.*?(?:```|$)", " ", text, flags=re.S)
+    text = re.sub(r"\[([^\]]+)\]\(https?://[^)]*\)", r"\1", text)
+    text = re.sub(r"https?://\S+|(?m:^\s*(?:#{1,6}|[-*+>])\s+)|\*\*|__|`", " ", text)
+    return " ".join(text.split())
+
+
+def _amplify(audio, peak):
+    # Ignore the noise floor, leave normal speech alone and never clip peaks.
+    if not 0.001 < peak < 0.18:
+        return audio
+    gain = min(6, 0.18 / peak)
+    return [v * gain for v in audio]
 
 
 def transcript(text, language):
@@ -50,10 +67,13 @@ def write_wav(filename, rate, pcm):
 @contextmanager
 def pipewire(binary, rate, target="", *, pinned=False):
     args = [binary, "--raw", "--rate", str(rate), "--channels", "1", "--format", "s16"]
+    if binary == "pw-play":
+        # Do not let media ducking lower the assistant's own voice.
+        args += ["--media-role", "Speech"]
     if target:
         args += ["--target", target]
     if pinned:
-        # Never move ongoing playback or capture from headphones to speakers.
+        # Never fall back to an unverified source or speaker during playback.
         args += ["--latency", "32ms", "-P",
                  "{ node.dont-fallback = true node.dont-reconnect = true node.dont-move = true }"]
     io = dict(stdout=subprocess.PIPE, bufsize=0) if binary == "pw-record" else dict(stdin=subprocess.PIPE)
@@ -70,9 +90,9 @@ def pipewire(binary, rate, target="", *, pinned=False):
 
 
 class Speech:
-    def __init__(self, cfg):
+    def __init__(self, cfg, *, synthesis=False):
         self.cfg = cfg
-        self.lib = models.runtime(cfg)
+        self.lib = models.runtime(cfg, synthesis=synthesis)
         self.threads = min(4, max(1, models.hardware()["cpus"] // 2))
         self.speaker = None
         self.recognizer = None
@@ -134,7 +154,8 @@ class Speech:
         if self.recognizer is None:
             self._load_recognizer()
         stream = self.recognizer.create_stream()
-        stream.accept_waveform(16000, audio)
+        # A single gain per utterance keeps the original speech dynamics.
+        stream.accept_waveform(16000, _amplify(audio, max(map(abs, audio), default=0)))
         self.recognizer.decode_stream(stream)
         return transcript(stream.result.text, self.cfg["language"])
 
@@ -154,11 +175,16 @@ class Speech:
         return audio.sample_rate, pcm.tobytes()
 
     def chunks(self, text):
-        # Bound the first synthesis pass even when an agent returns a long paragraph.
-        for part in textwrap.wrap(text, width=200):
-            if not any(c.isalnum() for c in part):
-                continue
-            yield self.synthesize(part)
+        # Prepare at most one extra chunk while the previous one is playing.
+        parts = (part for part in textwrap.wrap(text, width=200) if any(c.isalnum() for c in part))
+        first = next(parts, None)
+        if first:
+            audio = self.synthesize(first)
+            for part in parts:
+                future = self.worker.submit(self.synthesize, part)
+                yield audio
+                audio = future.result()
+            yield audio
 
     def say(self, text):
         for rate, pcm in self.chunks(text):
@@ -173,17 +199,17 @@ class Speech:
         with pipewire("pw-record", 16000, target, pinned=bool(pinned_mic)) as recorder:
             if pinned_mic and not select.select([recorder.stdout], [], [], 1)[0]:
                 raise RuntimeError("No audio from the selected source")
-            return self.segment(recorder.stdout, level, ready, on_ready=on_ready)
+            return self.segment(recorder.stdout, level, ready, on_ready=on_ready, preamp=not pinned_mic)
 
-    def segment(self, source, level, ready=None, *, on_ready=None):
+    def segment(self, source, level, ready=None, *, on_ready=None, preamp=True):
         """Return the final recognition job so the microphone can close before we wait."""
         turn = Turn(self)
         try:
-            return self._capture(turn, source, level, ready, on_ready)
+            return self._capture(turn, source, level, ready, on_ready, preamp)
         finally:
             turn.cancel()
 
-    def _capture(self, turn, source, level, ready, on_ready):
+    def _capture(self, turn, source, level, ready, on_ready, preamp):
         window = 512 * 2
         buf = bytearray()
         # Keep the onset of short commands even if VAD fires after the first word.
@@ -192,6 +218,7 @@ class Speech:
         start = time.monotonic()
         idle = self.cfg["idle_timeout"]
         last_meter = 0
+        peak = 0
 
         def crop(first, last):
             offset = captured - len(recent) * (window // 2)
@@ -218,7 +245,12 @@ class Speech:
             frame = samples(buf)
             buf.clear()
             captured += len(frame)
-            self.vad.accept_waveform(frame)
+            # Slowly release the peak across syllables. Only the detectors see
+            # this boost, and never while an answer may leak into the mic.
+            if preamp:
+                peak = max(peak * 0.96, max(map(abs, frame)))
+            detected = _amplify(frame, peak)
+            self.vad.accept_waveform(detected)
             # PipeWire can still be connecting after pw-record starts. Announce
             # listening only once the first full frame is safely in the buffer.
             if on_ready is not None:
@@ -228,7 +260,7 @@ class Speech:
             if now - last_meter >= 0.06:
                 level(min(1.0, math.sqrt(sum(x*x for x in frame) / len(frame)) * 8))
                 last_meter = now
-            job = turn.accept(frame, captured, crop)
+            job = turn.accept(detected, captured, crop)
             if job is not None:
                 return job
         return None

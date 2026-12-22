@@ -1,15 +1,18 @@
 """Text-only answers from an explicitly selected backend. No tool dispatch."""
 
 import base64
+import codecs
 import http.client
 import json
 import os
 from pathlib import Path
 import re
+import selectors
 import signal
 import subprocess
 import tempfile
 import threading
+import time
 from urllib.parse import urlsplit
 
 
@@ -64,14 +67,66 @@ def available() -> dict[str, str]:
     return {name: path for name in (*_CLI, "ollama") if (path := _executable(name))}
 
 
+def _cli_env(brain):
+    # Never pass credentials for other providers or shell/Node startup hooks.
+    names = ("HOME", "USER", "LANG", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", *_CLI_ENV[brain])
+    return {key: os.environ[key] for key in names if key in os.environ}
+
+
+def signed_in(brain):
+    """Only an explicit menu action may run a client to check its login."""
+    if brain not in ("codex", "claude") or not (binary := _executable(brain)):
+        return False
+    try:
+        result = subprocess.run([binary, "login" if brain == "codex" else "auth", "status"],
+                                cwd="/", env=_cli_env(brain), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=5, check=True)
+        return brain == "codex" or json.loads(result.stdout).get("loggedIn") is True
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return False
+
+
+KEYRING = "@keyring"
+
+
+def keyring(brain, settings, *, store=None):
+    if brain not in KEYS or settings.get("key_env") != KEYRING:
+        raise RuntimeError("No keyring selected for this provider")
+    attrs = ["service", "omvoid-voice", "provider", brain]
+    label = brain
+    if brain == "custom":
+        url, path = endpoint(brain, settings)
+        if url.scheme != "https":
+            raise RuntimeError("Keyring requires HTTPS")
+        label = url.netloc
+        attrs += ["host", url.hostname, "endpoint", f"https://{url.netloc}{path}"]
+    if store is not None and not re.fullmatch(r"[!-~]{1,4096}", store):
+        raise RuntimeError("Invalid API key")
+    args = ["lookup"] if store is None else ["store", "--label", f"OMVOID Voice · {label}"]
+    try:
+        result = subprocess.run(["secret-tool", *args, *attrs], input=store, text=True,
+                                stdin=subprocess.DEVNULL if store is None else None,
+                                stdout=subprocess.PIPE if store is None else subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=8 if store is None else 60, check=True)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise RuntimeError("Cannot access the desktop keyring") from None
+    if store is None:
+        if not re.fullmatch(r"[!-~]{1,4096}", result.stdout):
+            raise RuntimeError("Invalid API key in desktop keyring")
+        return result.stdout
+
+
 def _key(brain, settings):
     name = settings.get("key_env") or (KEYS.get(brain) if brain != "custom" else None)
     if not name:
         return None
+    if name == KEYRING:
+        return keyring(brain, settings)
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise RuntimeError("Invalid API key variable name")
     value = os.environ.get(name, "")
-    if not value or not value.isascii() or not value.isprintable():
+    if not re.fullmatch(r"[!-~]{1,4096}", value):
         raise RuntimeError(f"Set {name} before using {brain}")
     return value
 
@@ -99,7 +154,7 @@ def endpoint(brain, settings):
     return url, path
 
 
-def _http(brain, model, settings, messages, image, timeout):
+def _http(brain, model, settings, messages, image, timeout, emit=None):
     if not model:
         raise RuntimeError("Select a model first")
     if brain == "ollama" and model.lower().endswith((":cloud", "-cloud")):
@@ -118,15 +173,45 @@ def _http(brain, model, settings, messages, image, timeout):
                 {"type": "text", "text": last["content"]},
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png}},
             ]
-    payload = {"model": model, "messages": messages, "stream": False}
+    payload = {"model": model, "messages": messages, "stream": bool(emit)}
     # Direct connections never forward local data through a proxy or follow redirects.
     cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+    deadline = time.monotonic() + timeout
     conn = cls(url.hostname, url.port, timeout=timeout)
     try:
         conn.request("POST", path, json.dumps(payload).encode(), headers)
         response = conn.getresponse()
         if response.status != 200:
             raise RuntimeError(f"{brain} returned HTTP {response.status}")
+        if emit and (brain == "ollama" or "text/event-stream" in response.getheader("Content-Type", "")):
+            parts = []
+            remaining = 2 * 1024 * 1024
+            while remaining > 0 and (line := response.readline(remaining)):
+                if time.monotonic() > deadline:
+                    raise TimeoutError
+                remaining -= len(line)
+                if brain != "ollama" and not line.startswith(b"data:"):
+                    continue
+                raw = line.removeprefix(b"data:").strip()
+                if raw == b"[DONE]" and brain != "ollama":
+                    return "".join(parts)
+                if not raw:
+                    continue
+                event = json.loads(raw)
+                if "error" in event:
+                    raise RuntimeError("Answer stream failed")
+                if brain == "ollama":
+                    message = event.get("message", {})
+                elif event.get("choices"):
+                    message = event["choices"][0].get("delta", {})
+                else:
+                    continue
+                if piece := message.get("content"):
+                    parts.append(piece)
+                    emit(piece)
+                if brain == "ollama" and event.get("done") is True:
+                    return "".join(parts)
+            raise RuntimeError("Incomplete answer stream")
         data = json.loads(response.read(2 * 1024 * 1024))
     finally:
         conn.close()
@@ -138,7 +223,41 @@ def _terminate(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def _run(args, prompt, cwd, env, timeout):
+def _stream(process, prompt, timeout, emit):
+    # A screenshot on stdin can be much larger than the pipe buffer.
+    deadline = time.monotonic() + timeout
+    pending = memoryview(prompt.encode())
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    parts, size = [], 0
+    with selectors.DefaultSelector() as io:
+        io.register(process.stdin, selectors.EVENT_WRITE)
+        io.register(process.stdout, selectors.EVENT_READ)
+        while io.get_map():
+            events = io.select(deadline - time.monotonic())
+            if not events or time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+            for key, event in events:
+                if event == selectors.EVENT_WRITE:
+                    pending = pending[os.write(key.fd, pending[:4096]):]
+                    if not pending:
+                        io.unregister(key.fd)
+                        process.stdin.close()
+                else:
+                    chunk = os.read(key.fd, 8192)
+                    size += len(chunk)
+                    if size > 2 * 1024 * 1024:
+                        raise RuntimeError("Answer too long")
+                    part = decoder.decode(chunk, final=not chunk)
+                    if part:
+                        parts.append(part)
+                        emit(part)
+                    if not chunk:
+                        io.unregister(key.fd)
+        process.wait(timeout=deadline - time.monotonic())
+    return "".join(parts)
+
+
+def _run(args, prompt, cwd, env, timeout, emit=None):
     # The voice worker can be cancelled mid-answer. Terminate the CLI's whole group.
     main = threading.current_thread() is threading.main_thread()
     if main:
@@ -148,7 +267,10 @@ def _run(args, prompt, cwd, env, timeout):
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as process:
             try:
-                output, _ = process.communicate(prompt.encode(), timeout=timeout)
+                if emit:
+                    output = _stream(process, prompt, timeout, emit)
+                else:
+                    output = process.communicate(prompt.encode(), timeout=timeout)[0].decode()
             finally:
                 if process.returncode is None:
                     try:
@@ -157,22 +279,38 @@ def _run(args, prompt, cwd, env, timeout):
                         pass
             if process.returncode:
                 raise RuntimeError(f"{Path(args[0]).name} failed. Check CLI version and sign-in")
-            return output.decode()
+            return output
     finally:
         if main:
             signal.signal(signal.SIGTERM, previous)
 
 
-def _cli(brain, model, settings, messages, image, timeout):
+def _cli_stream(brain, emit):
+    # Ignore reasoning, tool events, diagnostics and echoed prompts.
+    buffer = ""
+    def read(piece):
+        nonlocal buffer
+        *lines, buffer = (buffer + piece).split("\n")
+        for line in lines:
+            if not line.strip():
+                continue
+            event = json.loads(line)
+            if brain == "claude" and event.get("type") == "stream_event":
+                delta = event["event"].get("delta", {})
+                if delta.get("type") == "text_delta":
+                    emit(delta["text"])
+            elif brain == "gemini" and event.get("type") == "message" and event.get("role") == "assistant":
+                emit(event["content"])
+    return read
+
+
+def _cli(brain, model, settings, messages, image, timeout, emit=None):
     if brain == "gemini" and image is not None:
         raise RuntimeError("Screen input is unavailable in Gemini CLI")
     binary = _executable(brain)
     if not binary:
         raise RuntimeError(f"{brain} is not installed")
-    # Never pass credentials for other providers or shell/Node startup hooks.
-    names = ("HOME", "USER", "LANG", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
-             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", *_CLI_ENV[brain])
-    env = {key: os.environ[key] for key in names if key in os.environ}
+    env = _cli_env(brain)
     # JSON keeps role boundaries. Escape @ so CLIs cannot expand dictated file references.
     prompt = json.dumps(messages, ensure_ascii=False).replace("@", r"\u0040")
     args = [binary]
@@ -193,8 +331,12 @@ def _cli(brain, model, settings, messages, image, timeout):
             args += ["--print", "--restricted", "--tools", "", "--strict-mcp-config",
                      "--disable-slash-commands", "--no-session-persistence", "--no-chrome",
                      "--permission-mode", "dontAsk"]
+            if emit or image is not None:
+                args += ["--output-format", "stream-json", "--verbose"]
+            if emit:
+                args += ["--include-partial-messages"]
             if image is not None:
-                args += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+                args += ["--input-format", "stream-json"]
                 content = [{"type": "text", "text": prompt},
                            {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                        "data": base64.b64encode(image).decode("ascii")}}]
@@ -206,23 +348,28 @@ def _cli(brain, model, settings, messages, image, timeout):
                    "PATH": os.environ.get("PATH", os.defpath), "LANG": "C.UTF-8"}
             policy = work / "deny.toml"
             policy.write_text('[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n')
-            args += ["--admin-policy", str(policy), "--output-format", "text",
+            args += ["--admin-policy", str(policy), "--output-format", "stream-json" if emit else "text",
                      "--prompt", "Answer the last user message in the conversation on stdin."]
         if model:
             args += ["--model", model]
         if brain == "codex":
             args += ["--", "-"]
-        output = _run(args, prompt + "\n", work, env, timeout)
-        if brain == "claude" and image is not None:
+        # codex exec supplies completed messages, not token deltas.
+        read = _cli_stream(brain, emit) if emit and brain != "codex" else None
+        output = _run(args, prompt + "\n", work, env, timeout, emit=read)
+        if brain == "gemini" and emit:
+            return "".join(e["content"] for e in map(json.loads, output.splitlines())
+                           if e.get("type") == "message" and e.get("role") == "assistant")
+        if brain == "claude" and (image is not None or emit):
             for line in output.splitlines():
                 event = json.loads(line)
                 if event.get("type") == "result" and not event.get("is_error"):
                     return event["result"]
-            raise RuntimeError("Claude did not return an image response")
+            raise RuntimeError("Claude did not return a response")
         return output
 
 
-def ask(text: str, settings: dict, history: list[dict], image: bytes | None = None, *, task=None) -> str:
+def ask(text: str, settings: dict, history: list[dict], image: bytes | None = None, *, task=None, emit=None) -> str:
     """Return an answer or a safe error. Never send messages to a fallback provider."""
     brain = settings.get("brain", "off")
     if brain == "off":
@@ -255,12 +402,12 @@ def ask(text: str, settings: dict, history: list[dict], image: bytes | None = No
         messages.append({"role": "user", "content": text})
         if brain == "builtin":
             if image is not None:
-                raise RuntimeError("Qwen3 0.6B supports text only")
+                raise RuntimeError("Qwen3 supports text only")
             import local_ai
-            answer = local_ai.ask(messages, timeout)
+            answer = local_ai.ask(messages, timeout, large=model == "4b", emit=emit)
         else:
             call = _cli if brain in _CLI else _http
-            answer = call(brain, model, settings, messages, image, timeout)
+            answer = call(brain, model, settings, messages, image, timeout, emit=emit)
         if not isinstance(answer, str) or not answer.strip():
             raise RuntimeError("The model returned no text")
         if task:

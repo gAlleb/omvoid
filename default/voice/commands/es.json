@@ -2,7 +2,25 @@
   "stop": ["stop", "detente", "deja de escuchar", "para de escuchar", "detén el control por voz"],
   "dictate": ["dictado", "dicta", "copia al portapapeles", "copia en el portapapeles"],
   "please": ["por favor"],
+  "voice_choices": {
+    "next": ["cambia de voz", "cambia la voz", "siguiente voz"],
+    "female": ["usa una voz femenina", "cambia a voz femenina"],
+    "male": ["usa una voz masculina", "cambia a voz masculina"]
+  },
   "requests": ["puedes", "podrías", "podrias", "me puedes", "me podrías"],
+  "cancel_answer": ["cancela", "cancelar", "cancela la respuesta", "cancelar respuesta", "deja de responder", "deja de hablar", "detén la respuesta", "cancela la generación", "cancela las tareas"],
+  "voice": ["cambia la voz a", "cambia de voz a", "cambiar la voz a", "pon la voz de", "usa la voz de", "voz"],
+  "small": "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve",
+  "tens": "veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa",
+  "extra": {"un": 1, "una": 1, "cien": 100, "dieciseis": 16, "veintiún": 21, "veintiuno": 21, "veintidós": 22, "veintitrés": 23, "veintiséis": 26},
+  "percent": ["por ciento", "por cien"],
+  "volume": ["volumen", "volumen al", "volumen a", "pon el volumen al", "pon el volumen a", "ajusta el volumen al", "ajusta el volumen a", "establece el volumen al", "sube el volumen al", "baja el volumen al"],
+  "brightness": ["brillo", "brillo al", "brillo a", "pon el brillo al", "pon el brillo a", "ajusta el brillo al", "ajusta el brillo a", "establece el brillo al", "sube el brillo al", "baja el brillo al"],
+  "timer": ["pon un temporizador de", "pon un temporizador para", "pon el temporizador en", "inicia un temporizador de", "establece un temporizador de", "temporizador para", "temporizador de", "temporizador"],
+  "units": ["segundo segundos seg s", "minuto minutos min m", "hora horas h"],
+  "labels": ["con el nombre", "llamado", "para"],
+  "cancel_timer": ["cancela el último temporizador", "cancela el temporizador", "cancela temporizador", "cancelar temporizador", "detén el temporizador", "para el temporizador"],
+  "cancel_all": ["cancela todos los temporizadores", "detén todos los temporizadores", "cancelar todos los temporizadores"],
   "questions": [
     "qué", "que", "quién", "quiénes", "cómo", "como", "cuándo", "dónde", "cuál", "cuáles",
     "por qué", "para qué", "cuánto", "cuánta", "cuántos", "cuántas", "es", "son", "hay", "puedo",
@@ -56,7 +74,15 @@
     "media.previous": ["pista anterior", "canción anterior"],
     "screenshot": ["haz una captura de pantalla", "captura de pantalla", "toma una captura de pantalla"]
   },
+  "more_examples": [
+    "¿Qué fecha es hoy?", "¿Cuánto es dos más dos?", "¿Qué está sonando?",
+    "Muestra los temporizadores", "Mueve la ventana al tercer escritorio", "Alterna pantalla completa",
+    "Cierra esta ventana", "En esta ventana, muestra los controles", "En esta ventana, pulsa Guardar",
+    "Abre ajustes de sonido", "Busca en GitHub Mango", "Busca en Wikipedia Linux"
+  ],
   "examples": [
+    "Pon el volumen al treinta y cinco por ciento", "Brillo al 70 por ciento", "Temporizador de cinco minutos",
+    "Cancela el temporizador", "Cancela la respuesta", "Cambia la voz a Davefx",
     "Cambia al tercer escritorio", "Ve al siguiente escritorio", "Abre el navegador", "Abre la terminal",
     "Abre archivos", "Foco a la derecha", "Vista general", "Reduce el volumen", "Aumenta el brillo",
     "Siguiente canción", "Toma una captura de pantalla", "Dictado: ¡Hola, mundo!", "Deja de escuchar"

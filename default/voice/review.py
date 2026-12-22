@@ -24,6 +24,28 @@ def _close(dialog):
     display.sync()
 
 
+def entry(title, cancel, accept, *, secret=False):
+    # GTK's own emoji chooser works without a Rofi plugin. Passwords never enter Rofi history.
+    _, Gtk, _ = _gtk()
+    prompt = Gtk.Dialog(title=title, modal=True, resizable=False)
+    try:
+        prompt.set_border_width(12)
+        field = Gtk.Entry(visibility=not secret, width_chars=40, show_emoji_icon=not secret)
+        if secret:
+            field.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+        prompt.get_content_area().add(field)
+        prompt.add_button(cancel, Gtk.ResponseType.CANCEL)
+        prompt.add_button(accept, Gtk.ResponseType.ACCEPT)
+        prompt.show_all()
+        if not secret:
+            from gi.repository import GLib
+            GLib.idle_add(field.emit, "insert-emoji")
+        if prompt.run() == Gtk.ResponseType.ACCEPT:
+            return field.get_text()
+    finally:
+        _close(prompt)
+
+
 def choose_folder(cfg) -> Path | None:
     _, Gtk, _ = _gtk()
     lang = LANGUAGES.index(cfg["language"])

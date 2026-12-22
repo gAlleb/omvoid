@@ -1,0 +1,160 @@
+"""Explicit desktop controls. No model output enters this dispatcher."""
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from urllib.parse import quote_plus
+
+import actions
+import review
+from settings import LANGUAGES, tr
+
+# Fixed commands only. An optional tool can be missing on a minimal installation.
+_TOOLS = {
+    "audio": "pavucontrol", "bluetooth": "blueman-manager", "wifi": "alacritty -e nmtui",
+    "monitor": "wdisplays", "menu": "omvoid-menu", "apps": "omvoid-app-menu", "power": "wlogout",
+    "clipboard": "rofi -modi clipboard:cliphist-rofi-img -show clipboard -show-icons",
+    "agents": "omvoid-launch-agent --set",
+    "play": "playerctl play-pause", "stop": "playerctl stop",
+    "dnd": "dunstctl set-paused toggle", "clear": "dunstctl close-all",
+    "bar": "pkill -USR1 -x waybar", "lock": "swaylock", "record": "omvoid-cmd-screenrecord region",
+    "screensaver": "swaylock --color 000000",
+    "awake": "caffeine start --activate --time 01:00", "idle": "caffeine start --deactivate",
+    "balanced": "powerprofilesctl set balanced", "saver": "powerprofilesctl set power-saver",
+    "performance": "powerprofilesctl set performance", "wallpaper": "omvoid-theme-bg-next",
+    "next_theme": "omvoid-theme-next", "private": "omvoid-launch-browser --private",
+}
+_PHRASES = {
+    "audio": ("open audio settings", "открой настройки звука", "öffne audioeinstellungen", "abre ajustes de sonido"),
+    "bluetooth": ("open bluetooth", "открой блютуз|открой bluetooth", "öffne bluetooth", "abre bluetooth"),
+    "wifi": ("open wi-fi settings|open network settings", "открой настройки сети", "öffne netzwerkeinstellungen", "abre ajustes de red"),
+    "monitor": ("open display settings", "открой настройки экрана", "öffne anzeigeeinstellungen", "abre ajustes de pantalla"),
+    "menu": ("open the menu|open omvoid menu", "открой меню", "öffne das menü", "abre el menú"),
+    "apps": ("open app launcher", "открой список приложений", "öffne app-starter", "abre aplicaciones"),
+    "clipboard": ("open clipboard history", "открой историю буфера обмена", "öffne zwischenablage", "abre el portapapeles"),
+    "emoji": ("open emoji picker", "открой эмодзи", "öffne emojis", "abre emojis"),
+    "power": ("open power menu", "открой меню питания", "öffne power-menü", "abre el menú de energía"),
+    "agents": ("choose an agent", "выбери агента", "agent auswählen", "elige un agente"),
+    "models": ("show local models", "покажи локальные модели", "zeige lokale modelle", "muestra modelos locales"),
+    "timers": ("show timers|list timers", "покажи таймеры", "zeige timer", "muestra los temporizadores"),
+    "play": ("toggle playback", "переключи воспроизведение", "wiedergabe umschalten", "alterna reproducción"),
+    "stop": ("stop playback|stop music", "останови воспроизведение|останови музыку", "stoppe die musik", "para la música"),
+    "track": ("what's playing|what is playing|what song is playing", "что играет|что сейчас играет", "was läuft gerade", "qué está sonando"),
+    "dnd": ("toggle do not disturb", "переключи режим не беспокоить", "nicht stören umschalten", "alterna no molestar"),
+    "clear": ("clear notifications", "очисти уведомления", "lösche benachrichtigungen", "borra las notificaciones"),
+    "bar": ("toggle the bar|toggle waybar", "переключи панель", "leiste umschalten", "alterna la barra"),
+    "lock": ("lock the screen|lock screen|lock my screen", "заблокируй экран", "sperre den bildschirm", "bloquea la pantalla"),
+    "screensaver": ("start screensaver", "включи заставку", "starte bildschirmschoner", "inicia el salvapantallas"),
+    "record": ("toggle screen recording", "переключи запись экрана", "bildschirmaufnahme umschalten", "alterna grabación de pantalla"),
+    "color": ("pick a color|pick a colour", "выбери цвет", "wähle eine farbe", "elige un color"),
+    "awake": ("keep awake for an hour", "не засыпай один час", "eine stunde wach bleiben", "no suspendas durante una hora"),
+    "idle": ("resume idle locking", "верни автоблокировку", "automatische sperre aktivieren", "restaura el bloqueo automático"),
+    "animations_on": ("enable animations", "включи анимации", "animationen einschalten", "activa las animaciones"),
+    "animations_off": ("disable animations", "выключи анимации", "animationen ausschalten", "desactiva las animaciones"),
+    "balanced": ("balanced power mode", "сбалансированный режим питания", "ausgewogener modus", "modo equilibrado"),
+    "saver": ("enable power saver", "включи энергосбережение", "energiesparmodus aktivieren", "activa el ahorro de energía"),
+    "performance": ("enable performance mode", "включи режим производительности", "leistungsmodus aktivieren", "activa el modo de rendimiento"),
+    "wallpaper": ("next wallpaper|next background|change background|change wallpaper", "следующие обои", "nächster hintergrund", "siguiente fondo"),
+    "next_theme": ("next theme", "следующая тема", "nächstes thema", "siguiente tema"),
+    "private": ("open private browser", "открой браузер инкогнито", "öffne privaten browser", "abre navegador privado"),
+    "weather": ("open weather", "открой погоду", "öffne wetter", "abre el tiempo"),
+    "speed": ("open speed test", "открой тест скорости", "öffne speedtest", "abre prueba de velocidad"),
+}
+_PREFIX = {
+    "theme": ("set theme to|switch theme to", "включи тему|установи тему", "wechsle zum thema", "cambia al tema"),
+    "google": ("search google for|search the web for", "найди в гугле|найди в интернете", "suche bei google nach", "busca en google"),
+    "github": ("search github for", "найди на гитхабе|найди на github", "suche auf github nach", "busca en github"),
+    "youtube": ("search youtube for", "найди на ютубе|найди на youtube", "suche auf youtube nach", "busca en youtube"),
+    "site": ("open website|open", "открой сайт|открой", "öffne die webseite|öffne", "abre el sitio|abre"),
+}
+_WEB = {"google": "https://www.google.com/search?q=", "github": "https://github.com/search?q=",
+        "youtube": "https://www.youtube.com/results?search_query=", "weather": "https://wttr.in/",
+        "speed": "https://speed.cloudflare.com/"}
+
+
+def parse(text, language):
+    if not text.isprintable() or len(text) > 400:
+        return
+    key = actions.request(text, language)
+    i = LANGUAGES.index(language)
+    for name, forms in _PHRASES.items():
+        if key in forms[i].split("|"):
+            return dict(action="control", value=name)
+    for name, prefixes in _PREFIX.items():
+        for prefix in prefixes[i].split("|"):
+            if not key.startswith(prefix + " "):
+                continue
+            query = key[len(prefix) + 1:]
+            if name == "site":
+                query = query.replace((" dot ", " точка ", " punkt ", " punto ")[i], ".").removeprefix("https://")
+                if not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,24}", query) or query.endswith(".desktop"):
+                    continue
+            if name != "theme" or re.fullmatch(r"[\w][\w -]{0,64}", query):
+                return dict(action="control", value=name, query=query)
+
+
+def run(cfg, decision, text):
+    import session
+    op, query = decision["value"], decision.get("query", "")
+    done = tr(cfg, "done", reply=True)
+
+    def approved(details):
+        return review.review(cfg, "OMVOID Voice", text, details, tr(cfg, "execute")) and not session.locked()
+
+    if op == "track":
+        song = subprocess.check_output(["playerctl", "metadata", "--format", "{{artist}} — {{title}}"],
+                                       text=True, timeout=3).strip()
+        return " ".join(song.split())[:180] or done
+    if op == "emoji":
+        copy = ("Copy", "Скопировать", "Kopieren", "Copiar")[LANGUAGES.index(cfg["language"])]
+        value = review.entry("Emoji", tr(cfg, "cancel"), copy)
+        if not value or session.locked():
+            return
+        subprocess.run(["wl-copy"], input=value.encode(), check=True, timeout=4)
+        return tr(cfg, "copied")
+    if op == "color":
+        point = subprocess.check_output(["slurp", "-p"], text=True, timeout=30).strip()
+        pixel = subprocess.check_output(["grim", "-s", "1", "-g", point, "-t", "ppm", "-"], timeout=4)
+        if not pixel.startswith(b"P6\n1 1\n255\n") or len(pixel) != 14:
+            raise RuntimeError("Could not sample a single pixel")
+        color = "#" + pixel[-3:].hex()
+        subprocess.run(["wl-copy"], input=color.encode(), check=True, timeout=4)
+        return color
+    if op in ("animations_on", "animations_off"):
+        import windows
+        for key in ("animations", "layer_animations"):
+            windows.dispatch(f"setoption,{key},{int(op == 'animations_on')}")
+        return done
+    if op == "models":
+        import menu
+        menu.dialog(menu.labels(cfg), "OMVOID Voice", menu.model_rows(cfg, menu.labels(cfg)))
+        return done
+    if op == "timers":
+        import timers
+        names = [f.stem.partition("-")[2] or "⏱" for f in timers._DIR.glob("*.fifo") if f.is_fifo()]
+        return f"⏱ {len(names)}  " + ", ".join(names[:12])
+    if op in _WEB or op == "site":
+        url = "https://" + query if op == "site" else _WEB[op] + quote_plus(query)
+        if not approved(url):
+            return
+        argv = ["omvoid-launch-browser", url]
+    elif op == "theme":
+        folder = Path.home() / ".config/omvoid/themes"
+        names = [p.name for p in folder.iterdir() if p.is_dir() and p.name == query.replace(" ", "-")]
+        if len(names) != 1:
+            raise RuntimeError("Unknown theme")
+        argv = ["omvoid-theme-set", names[0]]
+    else:
+        argv = _TOOLS[op].split()
+        if op in ("record", "clear", "awake", "agents", "lock", "screensaver") and not approved(text):
+            return
+        if op == "monitor" and not shutil.which("wdisplays"):
+            outputs = subprocess.check_output(["wlr-randr"], text=True, timeout=3)
+            review.review(cfg, "Mango · wlr-randr", text, outputs)
+            return done
+    if op in ("play", "stop", "bar", "dnd", "clear", "balanced", "saver", "performance"):
+        subprocess.run(argv, check=True, timeout=5)
+    else:
+        subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return done

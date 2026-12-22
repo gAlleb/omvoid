@@ -7,6 +7,8 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+import models
+
 
 # Match Mango's keybindings. Only these fixed argv vectors can be executed.
 _COMMANDS = {
@@ -99,6 +101,105 @@ def vocabulary(language: str):
 
 
 @lru_cache(maxsize=4)
+def _cardinals(language):
+    rules = vocabulary(language)
+    small = _normalize(rules["small"]).split()
+    words = {word: i for i, word in enumerate(small)}
+    words.update(rules["extra"])
+    for n, tens in enumerate(_normalize(rules["tens"]).split(), 2):
+        words[tens] = n * 10
+        for digit, unit in enumerate(small[1:10], 1):
+            name = tens + " " + unit
+            if language == "de":
+                name = ("ein" if digit == 1 else unit) + "und" + tens
+            elif language == "es":
+                name = "veinti" + unit if n == 2 else tens + " y " + unit
+            elif language == "ru" and digit in (1, 2):
+                words[tens + (" одну" if digit == 1 else " две")] = n * 10 + digit
+            words[name] = n * 10 + digit
+    return words
+
+
+def number(text, language):
+    if re.fullmatch(r"[0-9]{1,6}", text):
+        return int(text)
+    if language == "en":
+        text = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", text)
+    return _cardinals(language).get(text)
+
+
+def is_cancel_answer(text, language):
+    return request(text, language) in vocabulary(language)["cancel_answer"]
+
+
+def _argument(key, prefixes):
+    prefix = max((p for p in prefixes if key.startswith(p + " ")), key=len, default="")
+    return key[len(prefix) + 1:] if prefix else ""
+
+
+_VOICE_NAMES = {
+    "ирина": "irina", "ирину": "irina", "ирины": "irina", "дмитрий": "dmitri",
+    "дмитрия": "dmitri", "dmitry": "dmitri", "dmitriy": "dmitri", "райан": "ryan",
+    "райана": "ryan", "лессак": "lessac", "торстен": "thorsten", "керстин": "kerstin",
+    "dave": "davefx", "dave fx": "davefx", "carl": "carlfm", "carl fm": "carlfm",
+}
+
+
+def voice_choice(text, cfg):
+    """A relative voice change stays in the reply language, even with a different input language."""
+    lang = cfg["reply_language"]
+    key = request(text, cfg["language"])
+    choices = vocabulary(cfg["language"]).get("voice_choices", {})
+    for role, phrases in choices.items():
+        if key in phrases:
+            if role == "next":
+                voice = next(v for v in models.VOICES[lang] if v != models.voice(cfg))
+            else:
+                voice = {"en": ("en-lessac", "en-ryan"), "ru": ("ru-irina", "ru-dmitri"),
+                         "de": ("de-kerstin", "de-thorsten")}.get(lang, (None, "es-davefx"))[role == "male"]
+            if voice:
+                return {"action": "voice", "value": voice}
+
+
+def _setting(key, language):
+    rules = vocabulary(language)
+    if key in rules["cancel_answer"]:
+        return {"action": "cancel_answer"}
+    name = _argument(key, rules["voice"])
+    if name:
+        name = _VOICE_NAMES.get(name, name)
+        for voices in models.VOICES.values():
+            for voice in voices:
+                if name in (voice, voice.split("-", 1)[1]):
+                    return {"action": "voice", "value": voice}
+    for control in ("volume", "brightness"):
+        amount = _argument(key, rules[control])
+        if amount:
+            if amount.endswith("%"):
+                amount = amount[:-1].strip()
+            else:
+                for suffix in rules["percent"]:
+                    if amount.endswith(" " + suffix):
+                        amount = amount.removesuffix(" " + suffix)
+                        break
+            value = number(amount, language)
+            if value is not None and value <= 100 and amount not in ("a", "an"):
+                return {"action": control, "value": value}
+    if key in rules["cancel_all"]:
+        return dict(action="cancel_timer", value="all", language=language)
+    if key in rules["cancel_timer"]:
+        return dict(action="cancel_timer", value="last", language=language)
+    cancel = _argument(key, rules["cancel_timer"])
+    duration = _argument(key, rules["timer"])
+    if not duration and language == "en" and key.endswith(" timer"):
+        duration = _argument(key[:-6], ("set a", "set an", "start a", "start an"))
+        duration = re.sub(r"-(second|minute|hour)$", r" \1", duration)
+    if cancel or duration:
+        import timers
+        return timers.parse(cancel, duration, language, rules, number)
+
+
+@lru_cache(maxsize=4)
 def _rules(language):
     data = vocabulary(language)
     phrases = {}
@@ -140,6 +241,9 @@ def parse(text: str, language: str, *, fixed_only=False) -> dict | None:
             return {"action": "dictate", "value": payload}
         return None
     key = request(text, language)
+    setting = _setting(key, language)
+    if setting:
+        return setting
     # A pause inside a command can appear as a sentence break in the transcript.
     destination = _command_words(key.replace(". ", " "), language)
     command = phrases.get(destination)
@@ -179,12 +283,22 @@ def workspace_reply(text, language):
 
 
 def examples(language: str) -> list[str]:
-    return list(vocabulary(language)["examples"])
+    rules = vocabulary(language)
+    *examples, stop = rules["examples"]
+    return [*examples, *rules["more_examples"], stop]
 
 
 def prepare(action: dict) -> list[str]:
     """Return real argv for a preview, keeping dictated text off the command line."""
     name, value = action.get("action"), action.get("value")
+    if name in ("timer", "cancel_timer"):
+        import timers
+        return timers.prepare(action)
+    if type(value) is int and 0 <= value <= 100:
+        if name == "volume":
+            return ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{value}%"]
+        if name == "brightness":
+            return ["brightnessctl", "--class=backlight", "set", f"{value}%"]
     if name == "dictate" and isinstance(value, str) and value.strip():
         return ["wl-copy", "--type", "text/plain;charset=utf-8"]
     if isinstance(name, str) and type(value) in (str, int, type(None)):
@@ -210,6 +324,12 @@ def execute(action: dict) -> None:
         # GUI apps and interactive region selection must not block the listener.
         subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif action["action"] == "cancel_timer":
+        result = subprocess.run(argv, timeout=5)
+        if result.returncode == 3:
+            raise RuntimeError({"en": "No matching timer.", "ru": "Такого таймера нет.",
+                                "de": "Kein passender Timer.", "es": "No hay un temporizador así."}[action["language"]])
+        result.check_returncode()
     else:
         # A focused window is no guarantee that a text field is still active.
         payload = action["value"].encode("utf-8") if action["action"] == "dictate" else None

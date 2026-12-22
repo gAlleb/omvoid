@@ -45,6 +45,9 @@ def _label(language, key, step):
         label = rules["launch"][0].format(app=rules["apps"][value][0])
     elif name == "workspace" and isinstance(value, int):
         label = rules["workspace"][0].format(n=value)
+    elif name in ("volume", "brightness") and type(value) is int:
+        actions.prepare(step)
+        label = f"{rules[name][0]} {value}%"
     else:
         label = rules["phrases"][key][0]
     return label[:1].upper() + label[1:]
@@ -65,7 +68,7 @@ _JOIN = {
     "en": r"and then|and|then",
     "ru": r"а затем|а потом|и затем|и потом|и|затем|потом",
     "de": r"und dann|und|dann|danach",
-    "es": r"y luego|y después|y|luego|después",
+    "es": r"y luego|y después|y(?!\s+(?:uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b)|luego|después",
 }
 
 
@@ -140,9 +143,10 @@ def execute(cfg, steps, confirm):
     if not confirm(plan, apply=True):
         return False
     # Recheck the entire plan before the first effect. Indices may have changed.
-    if any(step["action"] in ("app", "window") for step in steps):
+    targets = [step for step in steps if step["action"] in ("app", "window")]
+    if targets:
         current = _choices().values()
-        if any(step not in current for step in steps):
+        if any(step not in current for step in targets):
             raise RuntimeError("A desktop target changed during review")
     for step in steps:
         actions.execute(step)

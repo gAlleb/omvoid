@@ -2,7 +2,25 @@
   "stop": ["stopp", "stop", "hör auf zuzuhören", "nicht mehr zuhören", "sprachsteuerung beenden"],
   "dictate": ["diktat", "diktiere", "in die zwischenablage", "kopiere in die zwischenablage"],
   "please": ["bitte"],
+  "voice_choices": {
+    "next": ["wechsle die stimme", "nächste stimme"],
+    "female": ["nutze eine weibliche stimme", "wechsle zur frauenstimme"],
+    "male": ["nutze eine männliche stimme", "wechsle zur männerstimme"]
+  },
   "requests": ["kannst du", "könntest du", "würdest du"],
+  "cancel_answer": ["abbrechen", "antwort abbrechen", "brich die antwort ab", "stoppe die antwort", "hör auf zu antworten", "generierung abbrechen", "aufgabe abbrechen", "aufgaben abbrechen"],
+  "voice": ["wechsle die stimme zu", "wechsle zur stimme", "ändere die stimme zu", "ändere die stimme auf", "stimme wechseln zu", "nutze die stimme", "stimme"],
+  "small": "null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn",
+  "tens": "zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig",
+  "extra": {"ein": 1, "eine": 1, "einen": 1, "einhundert": 100, "hundert": 100},
+  "percent": ["prozent"],
+  "volume": ["lautstärke", "lautstärke auf", "stelle die lautstärke auf", "stelle lautstärke auf", "stell die lautstärke auf", "setze die lautstärke auf", "setze lautstärke auf"],
+  "brightness": ["helligkeit", "helligkeit auf", "bildschirmhelligkeit auf", "stelle die helligkeit auf", "stelle helligkeit auf", "stell die helligkeit auf", "setze die helligkeit auf", "stelle die bildschirmhelligkeit auf"],
+  "timer": ["stelle einen timer auf", "stelle einen timer für", "stell einen timer auf", "stell einen timer für", "stelle timer auf", "starte einen timer für", "starte timer für", "timer für", "timer auf", "timer"],
+  "units": ["sekunde sekunden sek s", "minute minuten min m", "stunde stunden std h"],
+  "labels": ["mit dem namen", "namens", "für"],
+  "cancel_timer": ["stoppe den letzten timer", "stoppe den timer", "stoppe timer", "lösche den timer", "timer abbrechen", "timer stoppen"],
+  "cancel_all": ["stoppe alle timer", "lösche alle timer", "alle timer abbrechen"],
   "questions": [
     "wie", "wer", "was", "welcher", "welches", "welche", "wo", "woher", "wohin", "wieso", "wann",
     "warum", "wozu", "ist", "sind", "gibt es", "kann ich", "kann man", "soll ich", "erkläre", "erklären",
@@ -58,7 +76,15 @@
     "media.previous": ["vorheriger titel", "vorheriges lied"],
     "screenshot": ["screenshot machen", "mach einen screenshot", "bildschirmfoto aufnehmen", "bildschirmfoto machen"]
   },
+  "more_examples": [
+    "Welches Datum ist heute?", "Was ist zwei plus zwei?", "Was läuft gerade?",
+    "Zeige Timer", "Verschiebe das Fenster auf die dritte Arbeitsfläche", "Vollbild umschalten",
+    "Schließe dieses Fenster", "In diesem Fenster, zeige Elemente", "In diesem Fenster, klicke Speichern",
+    "Öffne Audioeinstellungen", "Suche auf GitHub nach Mango", "Suche auf Wikipedia nach Linux"
+  ],
   "examples": [
+    "Lautstärke auf fünfunddreißig Prozent", "Helligkeit 70 Prozent", "Timer für fünf Minuten",
+    "Timer abbrechen", "Antwort abbrechen", "Stimme Thorsten",
     "Wechsle zur dritten Arbeitsfläche", "Wechsle zum nächsten Desktop", "Öffne den Browser", "Starte das Terminal",
     "Öffne Dateien", "Fokus nach rechts", "Fensterübersicht", "Ton leiser", "Helligkeit erhöhen",
     "Nächster Titel", "Screenshot machen", "Diktat: Hallo, Welt!", "Hör auf zuzuhören"

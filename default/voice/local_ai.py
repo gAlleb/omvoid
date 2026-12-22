@@ -26,6 +26,12 @@ _MODEL = (
     396705472, "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
 )
 _GGUF = DATA / f"Qwen3-0.6B-Q4_K_M-{_MODEL[2][:12]}.gguf"
+_LARGE = (
+    "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/"
+    "22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf",
+    2497281312, "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
+)
+NAMES = {"builtin": "Qwen3 0.6B", "qwen4": "Qwen3 4B"}
 _BIN = DATA / f"llama-{_TAG}-{models.ARCH}"
 # Store only the one-shot completion runner and its dependencies, never the server.
 _FILES = {
@@ -45,16 +51,27 @@ def _ready(folder):
             and any(folder.glob("libggml-cpu-*.so")))
 
 
-def _has_model():
-    return _GGUF.is_file() and _GGUF.stat().st_size == _MODEL[1]
+def choice(cfg):
+    return "qwen4" if cfg["model"] == "4b" else "builtin"
 
 
-def available() -> bool:
-    return _ready(_BIN) and _has_model()
+def weights(large):
+    if large:
+        return DATA / f"Qwen3-4B-Q4_K_M-{_LARGE[2][:12]}.gguf", _LARGE
+    return _GGUF, _MODEL
 
 
-def download_mb() -> float:
-    size = 0 if _has_model() else _MODEL[1]
+def _has_model(large):
+    path, asset = weights(large)
+    return path.is_file() and path.stat().st_size == asset[1]
+
+
+def available(large=False) -> bool:
+    return _ready(_BIN) and _has_model(large)
+
+
+def download_mb(large=False) -> float:
+    size = 0 if _has_model(large) else weights(large)[1][1]
     if not _ready(_BIN) and models.ARCH in _BUILDS:
         size += _BUILDS[models.ARCH][1]
     return size / 1_000_000
@@ -90,7 +107,7 @@ def _unpack(archive, folder):
         raise RuntimeError("Incomplete llama.cpp runtime")
 
 
-def setup(progress=print):
+def setup(progress=print, *, large=False):
     if models.ARCH not in _BUILDS or platform.libc_ver()[0] != "glibc":
         raise RuntimeError("Local AI requires glibc on x86_64 or aarch64")
     arch, size, digest = _BUILDS[models.ARCH]
@@ -100,7 +117,7 @@ def setup(progress=print):
         with (DATA / "setup.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=DATA) as tmp:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             stage = Path(tmp)
-            need = download_mb() * 1_000_000 + (0 if _ready(_BIN) else 60_000_000)
+            need = download_mb(large) * 1_000_000 + (0 if _ready(_BIN) else 60_000_000)
             if shutil.disk_usage(DATA).free < need:
                 raise RuntimeError("Not enough space for local AI")
             if not _ready(_BIN):
@@ -113,10 +130,11 @@ def setup(progress=print):
                 if _BIN.exists():
                     _BIN.rename(stage / "incomplete")
                 (stage / "bin").rename(_BIN)
-            if not _has_model():
-                progress(f"Qwen3-0.6B Q4_K_M  ·  {_MODEL[1] / 1e6:.1f} MB")
-                _download(_MODEL, stage / "model.gguf")
-                (stage / "model.gguf").replace(_GGUF)
+            if not _has_model(large):
+                path, asset = weights(large)
+                progress(f"{path.name.split('-Q4')[0]} Q4_K_M  ·  {asset[1] / 1e6:.1f} MB")
+                _download(asset, stage / "model.gguf")
+                (stage / "model.gguf").replace(path)
     except BlockingIOError:
         raise RuntimeError("Local AI setup is already running") from None
     except (OSError, subprocess.SubprocessError, tarfile.TarError):
@@ -154,22 +172,22 @@ def _prompt(messages):
     return system + "".join(reversed(turns)) + "<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
 
-def ask(messages: list[dict], timeout: int) -> str:
+def ask(messages: list[dict], timeout: int, *, large=False, emit=None) -> str:
     """Run one bounded completion. Never start a server or persist a prompt."""
     from brains import _run
 
-    if not available():
+    if not available(large):
         raise RuntimeError("Install the local Qwen model first")
     if not 0 < timeout <= 300:
         raise RuntimeError("Invalid local AI timeout")
-    args = [str(_BIN / "llama-completion"), "--offline", "--model", str(_GGUF),
+    args = [str(_BIN / "llama-completion"), "--offline", "--model", str(weights(large)[0]),
             "--file", "/dev/stdin", "--no-conversation", "--no-escape", "--no-display-prompt",
             "--no-warmup", "--simple-io", "--no-perf", "--color", "off",
             "--ctx-size", "4096", "--n-predict", "128", "--threads", str(min(4, len(os.sched_getaffinity(0)))),
             "--temp", "0.2", "--seed", "42"]
     prompt = _prompt(messages)
     try:
-        answer = _run(args, prompt, _BIN, _ENV, timeout)
+        answer = _run(args, prompt, _BIN, _ENV, timeout, emit=emit)
     except subprocess.TimeoutExpired:
         raise RuntimeError("Local AI took too long to respond") from None
     except (OSError, RuntimeError, UnicodeError):

@@ -97,6 +97,17 @@ class OfflineChat(unittest.TestCase):
         self.assertTrue(ai._ready(ai._BIN))
         self.assertFalse(ai.available())
 
+    def test_larger_weights_share_the_runner_without_replacing_the_small_model(self):
+        ai.setup(lambda _: None)
+        self.fetch.reset_mock()
+        with patch.object(ai, "_LARGE", ai._MODEL):
+            self.assertFalse(ai.available(True))
+            ai.setup(lambda _: None, large=True)
+            self.assertEqual(self.fetch.call_count, 1)
+            self.assertTrue(ai.available() and ai.available(True))
+            ai.ask([{"role": "user", "content": "Hello"}], 10, large=True)
+            self.assertIn(str(ai.weights(True)[0]), self.complete.call_args.args[0])
+
     def test_private_one_shot(self):
         ai.setup(lambda _: None)
         self.fetch.reset_mock()

@@ -5,6 +5,8 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
+import select
 import signal
 import subprocess
 import sys
@@ -13,11 +15,17 @@ import time
 
 import actions
 import brains
+import computer
+import controls
 import interrupt
+import lookup
 import planner
+import settings
 import status_answers
+import windows
+from endpoint import unfinished_question
 from settings import RUNTIME, provider, source_name, tr
-from speech import Speech, transcript
+from speech import Speech, spoken_text, transcript
 
 HERE = Path(__file__).resolve().parent
 STATE = RUNTIME / "status.json"
@@ -32,8 +40,15 @@ def route(text, cfg, *, screen=False, dictate=False):
         return {"route": "stop"}
     if dictate:
         return {"route": "command", "action": "dictate", "value": text}
+    if not screen and actions.is_cancel_answer(text, language):
+        return {"route": "command", "action": "cancel_answer"}
+    if not screen and computer.request(text, language):
+        if cfg["mode"] == "cloud":
+            return {"route": "unknown"}
+        return {"route": "command", "action": "computer"}
     if not screen and cfg["mode"] != "cloud":
-        action = actions.parse(text, language)
+        action = (actions.voice_choice(text, cfg) or lookup.parse(text, language) or controls.parse(text, language)
+                  or windows.command(text, language) or actions.parse(text, language))
         if action:
             if action["action"] == "window" and action["value"] is None:
                 return {"route": "info", "text": tr(cfg, "ambiguous", reply=True)}
@@ -138,30 +153,32 @@ class Answer:
     def __init__(self, cfg, text, history, image):
         self.text = text
         self.proc = subprocess.Popen([sys.executable, "-IB", HERE / "main.py", "_answer"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         data = dict(settings={**cfg, "language": cfg["reply_language"]}, text=text,
                     history=history, image=base64.b64encode(image).decode() if image else None)
         try:
-            self.proc.stdin.write(json.dumps(data).encode())
+            payload = memoryview(json.dumps(data).encode())
+            while payload:
+                payload = payload[self.proc.stdin.write(payload):]
             self.proc.stdin.close()
         except BaseException:
             self.close()
             raise
 
     def ready(self):
-        return self.proc.poll() is not None
+        return bool(select.select([self.proc.stdout], [], [], 0)[0])
 
     def result(self):
-        raw = self.proc.stdout.read()
-        if self.proc.wait() or not raw:
+        raw = self.proc.stdout.readline(8192)
+        if not raw:
             raise RuntimeError("Voice provider stopped unexpectedly")
         data = json.loads(raw)
         if "error" in data:
             raise RuntimeError(data["error"])
-        return data["answer"]
+        return data if "part" in data else data["answer"]
 
     def close(self):
-        if not self.ready():
+        if self.proc.poll() is None:
             self.proc.terminate()
             try:
                 self.proc.wait(timeout=2)
@@ -173,17 +190,56 @@ class Answer:
 
 def worker():
     data = json.load(sys.stdin)
+    buffer = ""
+    sent = 0
+
+    def emit(piece):
+        # Only send complete sentences. The final record includes the whole reply for history.
+        nonlocal buffer, sent
+        buffer = (buffer + piece).lstrip()[:900]
+        for end in re.compile(r'[.!?…][»”"]?(?=\s)').finditer(buffer, sent):
+            sent = end.end()
+            print(json.dumps({"part": buffer[:sent]}, ensure_ascii=False), flush=True)
+
     try:
         if provider(data["settings"]) == "off":
             raise RuntimeError("Provider disabled")
         if data["image"]:
             data["image"] = base64.b64decode(data["image"], validate=True)
-        answer = brains.ask(**data)
+        # Bound the whole transfer even if a peer trickles bytes between socket timeouts.
+        def expired(*_):
+            raise TimeoutError
+        if provider(data["settings"]) not in ("builtin", "codex", "claude", "gemini"):
+            signal.signal(signal.SIGALRM, expired)
+            signal.alarm(data["settings"]["timeout"])
+        try:
+            answer = brains.ask(**data, emit=emit if data["settings"]["speak"] else None)
+        finally:
+            signal.alarm(0)
         # Bounded IPC even if a provider ignores the spoken brevity request.
         result = {"answer": answer[:900]}
     except RuntimeError as error:
         result = {"error": str(error)}
     print(json.dumps(result, ensure_ascii=False))
+
+
+def interactive(cfg, speech, decision, text):
+    action = decision["action"]
+    if action == "computer":
+        return computer.run(cfg, action, text, computer.target())
+    if action == "manage_window":
+        return windows.manage(decision, cfg)
+    if action == "lookup":
+        return lookup.run(cfg, decision)
+    if action == "control":
+        return controls.run(cfg, decision, text)
+    if action == "voice":
+        import menu
+        patch = menu.voice_patch(cfg, decision["value"])
+        if menu.ensure_voice(cfg, patch):
+            cfg.update(settings.load(patch))
+            speech.speaker = None
+            return menu.sample(cfg)
 
 
 def conversation(cfg, display, once, image, dictate=False, task=None):
@@ -192,6 +248,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
     speech = Speech(cfg)
     speech.load()
     history, job = [], None
+    spoken = ""
+    clause = ""
     workspace_until = 0
     interruption = None
     local = tr(cfg, "local")
@@ -215,23 +273,31 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 workspace_until = 0
                 try:
                     answer = job.result()
-                    if not image:
+                    partial = isinstance(answer, dict)
+                    if partial:
+                        answer = answer["part"]
+                    elif not image:
                         history.extend([dict(role="user", content=job.text), dict(role="assistant", content=answer)])
                         history = history[-8:]
                     source = source_name(cfg)
                     display.show("speaking", "done", answer, source=source)
                     if cfg["speak"]:
-                        interruption = speak(answer)
+                        plain = spoken_text(answer)
+                        rest = plain[len(spoken):].strip() if plain.startswith(spoken) else ""
+                        if rest:
+                            interruption = speak(rest)
+                        spoken = plain
                     elif once:
                         time.sleep(min(45, max(3, len(answer) / 16)))
                     pending = answer
+                    if partial:
+                        continue
                 except RuntimeError as error:
                     pending, source = str(error), source_name(cfg)
                     display.show("error", "error", pending, source=source)
                     time.sleep(3)
-                finally:
-                    job.close()
-                    job = None
+                job.close()
+                job = None
                 if once:
                     break
 
@@ -239,15 +305,25 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             if interrupted:
                 turn, interruption = interruption, None
             else:
-                turn = speech.listen(level, job.ready if job else None, on_ready=listening)
-            if turn is None:
+                if task in ("type", "computer"):
+                    target = computer.target()
+                ready = job.ready if job else None
+                if clause:
+                    ready = lambda: time.monotonic() >= deadline
+                turn = speech.listen(level, ready, on_ready=listening)
+            if turn is None and not clause:
                 if job and job.ready():
                     continue
                 break
             display.show("processing", "processing")
-            text, _ = turn.result()
+            text, incomplete = turn.result() if turn is not None else (clause, False)
             if interrupted and interrupt.is_echo(text, pending):
+                if job:
+                    continue
                 text = ""
+            if job and interrupted and text:
+                job.close()
+                job = None
             pending = source = ""
             followup = time.monotonic() < workspace_until
             workspace_until = 0
@@ -259,19 +335,37 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     break
                 continue
             if task:
-                if actions.is_stop(text, cfg["language"]) or locked():
+                if locked() or (task != "type" and actions.is_stop(text, cfg["language"])):
                     break
-                import tasks
-                result = tasks.run(cfg, display, task, text)
+                if task in ("type", "computer"):
+                    display.send(state="hidden")
+                    result = computer.run(cfg, task, text, target)
+                else:
+                    import tasks
+                    result = tasks.run(cfg, display, task, text)
                 display.show("speaking", "done" if result else "cancelled", result or "")
                 if result and cfg["speak"]:
-                    speech.say(result[:900])
+                    speech.say(spoken_text(result[:900]))
                 else:
                     time.sleep(1.5)
                 break
             decision = actions.workspace_reply(text, cfg["language"]) if followup else None
             if not decision:
                 decision = route(text, cfg, screen=image is not None, dictate=dictate)
+            # Wait once before submitting a cut-off question, so the provider
+            # gets one request. Independent commands always take priority.
+            if clause:
+                if (turn is not None and len(text.split()) <= 8
+                        and decision["route"] in ("unknown", "answer")
+                        and not actions.is_question(text, cfg["language"])):
+                    text = clause.rstrip(".…") + " " + text
+                    decision = route(text, cfg)
+                clause = ""
+            elif (not once and not job and decision["route"] == "answer"
+                  and unfinished_question(text, cfg["language"], incomplete)):
+                clause, deadline = text, time.monotonic() + 3
+                pending = text + " …"
+                continue
             if decision["route"] == "stop" or locked():
                 break
             if decision["route"] == "answer":
@@ -280,6 +374,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     pending = tr(cfg, "busy")
                     continue
                 display.show("processing", "thinking", text, source=source)
+                spoken = ""
                 job = Answer(cfg, text, history, image)
                 pending = tr(cfg, "thinking") + " · " + text
                 continue
@@ -302,13 +397,35 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     time.sleep(1.8)
             elif decision["route"] == "command":
                 try:
-                    actions.execute(decision)
-                    if decision["action"] == "workspace":
-                        workspace_until = time.monotonic() + 8
-                    result = "copied" if decision["action"] == "dictate" else "done"
-                    display.show("speaking", result, text, source=local)
+                    action = decision["action"]
+                    result = "copied" if action == "dictate" else "done"
                     pending = text
-                except (subprocess.SubprocessError, OSError, RuntimeError) as e:
+                    read_aloud = False
+                    if action == "cancel_answer":
+                        if job:
+                            job.close()
+                            job = None
+                        pending = tr(cfg, "cancelled")
+                    elif action in ("voice", "computer", "manage_window", "lookup", "control"):
+                        display.send(state="hidden")
+                        pending = interactive(cfg, speech, decision, text)
+                        if not pending:
+                            result = "cancelled"
+                            pending = tr(cfg, result)
+                        elif pending == tr(cfg, "done", reply=True):
+                            pending = text
+                        else:
+                            read_aloud = cfg["speak"]
+                            if action == "lookup":
+                                source = decision["value"].title()
+                    else:
+                        actions.execute(decision)
+                        if action == "workspace":
+                            workspace_until = time.monotonic() + 8
+                    display.show("speaking", result, pending, source=source)
+                    if read_aloud:
+                        interruption = speak(spoken_text(pending))
+                except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as e:
                     pending = str(e)
                     display.show("error", "error", pending, source=local)
             else:
@@ -338,7 +455,8 @@ def run(cfg, once=False, image=None, dictate=False, task=None):
         try:
             display.show("loading", "loading")
             threading.Thread(target=guard_lock, args=(done,), daemon=True).start()
-            conversation(cfg, display, once, image, dictate, task)
+            with interrupt.audio_session(cfg):
+                conversation(cfg, display, once, image, dictate, task)
         except KeyboardInterrupt:
             pass
         finally:

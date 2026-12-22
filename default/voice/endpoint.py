@@ -4,6 +4,20 @@ import actions
 
 MIN_SPEECH_MS = 180
 
+_DANGLING = {
+    "en": "a an the of for to about between and or when if because with from",
+    "ru": "и или о об для про в на из между если когда что потому как чтобы с",
+    "de": "und oder von zwischen wenn weil für über mit der die das",
+    "es": "y o de del con entre cuando si porque sobre para el la",
+}
+
+
+def unfinished_question(text, language, incomplete_turn):
+    if text.endswith(("?", "!")) or not actions.is_question(text, language):
+        return False
+    last = actions.request(text, language).split()[-1:]
+    return incomplete_turn or bool(last and last[0] in _DANGLING[language].split())
+
 
 def incomplete(text, language, detector=None, audio=None):
     rules = actions.vocabulary(language)

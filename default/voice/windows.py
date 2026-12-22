@@ -1,4 +1,4 @@
-"""Focus an existing Mango client. Never use window titles to identify apps."""
+"""Mango window commands. Titles are for review, never for finding a client."""
 
 import json
 import os
@@ -7,6 +7,7 @@ import subprocess
 
 from actions import _normalize
 from desktop import SPOKEN_NAMES
+from settings import LANGUAGES, tr
 
 
 _PREFIXES = {
@@ -61,6 +62,138 @@ def _mmsg(*args):
 def dispatch(*args):
     if _mmsg("dispatch", *args).get("success") is not True:
         raise OSError("Mango did not accept the command")
+
+
+def focused():
+    client = _mmsg("get", "focusing-client")
+    if client.get("is_focused") is not True:
+        raise RuntimeError("No focused Mango window")
+    identity(client)
+    return client
+
+
+def identity(client):
+    pid = client.get("pid")
+    token = client.get("foreign_toplevel_id")
+    if (not _valid(client.get("id"), client.get("appid")) or type(pid) is not int or pid < 1
+            or not isinstance(token, str) or not token):
+        raise RuntimeError("Cannot verify the Mango window")
+    return client["id"], pid, client["appid"], token
+
+
+_MANAGE = {
+    "fullscreen": ("toggle full ?screen", "переключи полноэкранный режим",
+                   "vollbild umschalten", "alterna pantalla completa"),
+    "floating": ("toggle floating(?: mode)?", "переключи плавающий режим",
+                 "schwebemodus umschalten", "alterna modo flotante"),
+    "layout": ("next (?:window )?layout", "следующая (?:раскладка окон|компоновка)",
+               "nächstes layout", "siguiente diseño"),
+    "center": ("cent(?:er|re) (?:this |the )?window", "окно по центру|центрируй окно",
+               "fenster zentrieren", "centra la ventana"),
+    "swap_left": ("swap (?:window )?left", "поменяй местами с окном слева",
+                  "fenster nach links tauschen", "intercambia a la izquierda"),
+    "swap_right": ("swap (?:window )?right", "поменяй местами с окном справа",
+                   "fenster nach rechts tauschen", "intercambia a la derecha"),
+    "move": ("move (?:this |the )?window to (?:the )?(.+)", "(?:перемести|перенеси) (?:это )?окно на (.+)",
+             "verschiebe (?:das )?fenster (?:auf|zu|zur|zum) (?:die |den )?(.+)", "mueve (?:la )?ventana al? (.+)"),
+    "close": ("close (?:this|the current) window", "закрой (?:это|текущее) окно",
+              "schliesse dieses fenster", "cierra esta ventana"),
+}
+_DISPATCH = {"fullscreen": "togglefullscreen", "floating": "togglefloating", "center": "centerwin",
+             "swap_left": "exchange_client,left", "swap_right": "exchange_client,right"}
+_CLOSE = (
+    ("close (?:the )?(.+?)(?: window)?", "close (both|all) (.+?) windows"),
+    ("закрой (?:окно )?(.+)", "закрой (оба|все) окна (.+)"),
+    ("schliesse (?:das )?(.+?)(?:[ -]fenster)?", "schliesse (beide|alle) (.+?)[ -]?fenster"),
+    ("cierra (?:la ventana de )?(.+)", "cierra (ambas|todas) (?:las )?ventanas de (.+)"),
+)
+# Never use approximate speech aliases or window titles for closing.
+_CLOSE_NAMES = {"terminal": "alacritty", "терминал": "alacritty", "терминала": "alacritty",
+                "брейв": "brave", "телеграм": "telegram", "телеграмм": "telegram", "обсидиан": "obsidian"}
+
+
+def command(text, language):
+    """Parse without inspecting the session, including in CLI previews."""
+    import actions
+    if not text.isprintable() or "?" in text or "¿" in text:
+        return None
+    i = LANGUAGES.index(language)
+    key = actions.request(text, language)
+    for op, patterns in _MANAGE.items():
+        if match := re.fullmatch(patterns[i], key):
+            decision = dict(action="manage_window", value=op)
+            if op == "move":
+                destination = actions.parse(match[1], language, fixed_only=True)
+                if not destination or destination["action"] != "workspace" or type(destination["value"]) is not int:
+                    return None
+                decision["workspace"] = destination["value"]
+            return decision
+    single, many = _CLOSE[i]
+    if match := re.fullmatch(many, key):
+        scope = "both" if match[1] in ("both", "оба", "beide", "ambas") else "all"
+        name = match[2]
+    elif match := re.fullmatch(single, key):
+        scope, name = "one", match[1]
+    else:
+        return None
+    if name in _RESERVED or name in ("both", "all", "все", "оба", "alle", "beide", "ambas", "todas"):
+        return None
+    if _APP_ID.fullmatch(name) and not name.isdecimal():
+        return dict(action="manage_window", value="close_named", scope=scope, name=_CLOSE_NAMES.get(name, name))
+
+
+def _targets(decision):
+    if decision["value"] == "close":
+        matches = [focused()]
+    else:
+        name, scope = decision.get("name"), decision.get("scope")
+        names = _PRODUCTS.get(name, (name,))
+        items = _mmsg("get", "all-clients").get("clients")
+        if not isinstance(items, list) or not all(isinstance(c, dict) and isinstance(c.get("appid"), str) for c in items):
+            raise RuntimeError("Cannot verify the Mango window list")
+        matches = [c for c in items if c["appid"].casefold() in names]
+        if (len(matches) not in {"one": (1,), "both": (2,), "all": range(1, 11)}.get(scope, ())
+                or len({c["appid"] for c in matches}) != 1):
+            raise RuntimeError("No exact match for the requested windows")
+    targets = [(identity(c), c.get("title") or "") for c in matches]
+    if len({key[0] for key, _ in targets}) != len(targets) or any(not isinstance(s, str) for _, s in targets):
+        raise RuntimeError("Cannot verify the Mango window list")
+    return sorted(targets)
+
+
+def manage(decision, cfg):
+    import review
+    import session
+    op = decision.get("value")
+    if session.locked():
+        raise RuntimeError("The session is locked")
+    if op in ("close", "close_named"):
+        targets = _targets(decision)
+        i = LANGUAGES.index(cfg["language"])
+        title = ("Windows to close", "Окна для закрытия", "Fenster schließen", "Ventanas para cerrar")[i]
+        accept = ("Close", "Закрыть", "Schließen", "Cerrar")[i]
+        rows = [f"#{key[0]}  {key[2]}  ·  {' '.join(name.split())}" for key, name in targets]
+        if not review.review(cfg, f"{title} · {len(rows)}", "", "\n".join(rows), accept):
+            return None
+        if session.locked() or _targets(decision) != targets:
+            raise RuntimeError("The selected windows changed")
+        for key, _ in targets:
+            dispatch("killclient", f"client,{key[0]}")
+        return tr(cfg, "done", reply=True)
+    if op == "layout":
+        dispatch("switch_layout")
+        return tr(cfg, "done", reply=True)
+    if op == "move":
+        number = decision.get("workspace")
+        if type(number) is not int or not 1 <= number <= 9:
+            raise ValueError("Invalid workspace")
+        cmd = f"tag,{number},0"
+    elif op in _DISPATCH:
+        cmd = _DISPATCH[op]
+    else:
+        raise ValueError("Invalid window action")
+    dispatch(cmd, f'client,{focused()["id"]}')
+    return tr(cfg, "done", reply=True)
 
 
 def clients() -> list[dict]:

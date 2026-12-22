@@ -78,11 +78,11 @@ class VoiceMenu(unittest.TestCase):
     def test_piper_chooses_reply_language_and_shows_only_the_missing_download(self):
         cfg = settings.resolve(dict(language="ru"))
         with patch("models.installed", side_effect={"ru-irina"}.__contains__), \
-                patch("menu.dialog", return_value="en-ryan") as dialog:
+                patch("menu.dialog", side_effect=["en-ryan", "use"]) as dialog:
             patch_ = menu.choose_model(cfg, menu.labels(cfg), "piper", "Piper")
         self.assertEqual(patch_, dict(voice="en-ryan", reply_language="en", speak=True))
-        self.assertIn("Выбрано", dialog.call_args.args[2]["ru-irina"])
-        self.assertIn("Скачать", dialog.call_args.args[2]["en-ryan"])
+        self.assertIn("Выбрано", dialog.call_args_list[0].args[2]["ru-irina"])
+        self.assertIn("Скачать", dialog.call_args_list[0].args[2]["en-ryan"])
 
     def select(self, language="en"):
         save, run = Mock(), Mock()

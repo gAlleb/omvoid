@@ -13,14 +13,61 @@ import actions
 
 class VoiceActions(unittest.TestCase):
     def test_examples_in_each_language(self):
+        import session
+        import settings
         for lang in ("en", "ru", "de", "es"):
+            cfg = settings.resolve(dict(language=lang, mode="hybrid", brain="codex"))
             *examples, stop = actions.examples(lang)
             self.assertTrue(actions.is_stop(stop, lang))
             self.assertIsNone(actions.parse(stop, lang))
             for text in examples:
                 with self.subTest(lang=lang, text=text):
                     self.assertFalse(actions.is_stop(text, lang))
-                    self.assertTrue(actions.prepare(actions.parse(text, lang)))
+                    if text in actions.vocabulary(lang)["more_examples"]:
+                        self.assertIn(session.route(text, cfg)["route"], ("info", "command"))
+                        continue
+                    action = actions.parse(text, lang)
+                    if action["action"] not in ("cancel_answer", "voice"):
+                        self.assertTrue(actions.prepare(action))
+
+    def test_exact_levels_spoken_and_numeric(self):
+        for lang, text, kind, n in (
+            ("ru", "Установи громкость на 35 процентов", "volume", 35),
+            ("ru", "Яркость семьдесят процентов", "brightness", 70),
+            ("ru", "Поставь громкость на ноль", "volume", 0),
+            ("en", "Set the volume to thirty-five percent", "volume", 35),
+            ("en", "Set screen brightness to one hundred per cent", "brightness", 100),
+            ("de", "Stell die Lautstärke auf einunddreißig Prozent", "volume", 31),
+            ("de", "Helligkeit 40 %", "brightness", 40),
+            ("es", "Pon el volumen al treinta y cinco por ciento", "volume", 35),
+            ("es", "Ajusta el brillo al veintitrés por ciento", "brightness", 23),
+        ):
+            with self.subTest(text=text):
+                action = actions.parse(text, lang)
+                self.assertEqual(action, dict(action=kind, value=n))
+                self.assertEqual(actions.prepare(action), (["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@"]
+                                 if kind == "volume" else ["brightnessctl", "--class=backlight", "set"]) + [f"{n}%"])
+        for text in ("Volume -1", "Brightness 101%", "Volume 10.5", "Set volume to 30 or 40",
+                     "Don't set volume to 50%", "How do I set brightness to eighty percent?", "Volume 3;reboot"):
+            self.assertIsNone(actions.parse(text, "en", fixed_only=True))
+        for n in (-1, 101, True, 4.0, "10%"):
+            with self.assertRaises(ValueError):
+                actions.prepare(dict(action="volume", value=n))
+
+    def test_session_controls_are_separate_from_stop_and_dictation(self):
+        for lang, phrase, change, voice in (
+            ("ru", "Хватит отвечать!", "Смени голос на Дмитрия", "ru-dmitri"),
+            ("en", "Stop generating", "Change your voice to Ryan", "en-ryan"),
+            ("de", "Brich die Antwort ab", "Wechsle zur Stimme Kerstin", "de-kerstin"),
+            ("es", "Cancela la respuesta", "Cambia la voz a Carl", "es-carlfm"),
+        ):
+            self.assertTrue(actions.is_cancel_answer(phrase, lang))
+            self.assertFalse(actions.is_stop(phrase, lang))
+            self.assertEqual(actions.parse(phrase, lang), dict(action="cancel_answer"))
+            self.assertEqual(actions.parse(change, lang), dict(action="voice", value=voice))
+        for text in ("Don't stop generating", "Dictate: cancel answer", "Cancel timer", "Stop listening"):
+            self.assertFalse(actions.is_cancel_answer(text, "en"))
+        self.assertIsNone(actions.parse("Change voice to Fred", "en", fixed_only=True))
 
     def test_all_desktops_are_one_based(self):
         for lang in ("en", "ru", "de", "es"):

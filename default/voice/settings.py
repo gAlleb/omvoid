@@ -17,7 +17,7 @@ EXTERNAL = {"codex", "claude", "gemini", "openai", "openrouter", "custom"}
 DEFAULT = dict(language="auto", reply_language="auto", profile="auto", profiles={}, speak=True, voice="auto",
                mode="local", brain="off", model="", endpoint="", key_env="",
                idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
-               smart_turn=False, interrupt=True)
+               smart_turn=False, interrupt=True, duck=False, speaker_interrupt=False)
 CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
                mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
                brain=INTERNAL | EXTERNAL | {"off"})
@@ -116,6 +116,8 @@ def tr(cfg, key, reply=False):
 
 
 STRINGS = {
+    "type": ("Dictate into the focused field", "Диктовать в активное поле", "Ins aktive Feld diktieren", "Dictar en el campo activo"),
+    "computer": ("Control the active window", "Управлять активным окном", "Aktives Fenster bedienen", "Controlar la ventana activa"),
     "local": ("Local", "Локально", "Lokal", "Local"),
     "listening": ("Listening", "Слушаю", "Höre zu", "Escuchando"),
     "dictating": ("Dictate to clipboard", "Диктуй в буфер обмена", "In die Zwischenablage diktieren",

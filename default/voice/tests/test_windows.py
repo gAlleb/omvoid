@@ -118,5 +118,103 @@ class WindowFocus(unittest.TestCase):
                 windows.focus(8, self.chat["appid"])
 
 
+class ManageWindow(unittest.TestCase):
+    def setUp(self):
+        self.cfg = {"language": "en", "reply_language": "en"}
+        self.ipc = self.enterContext(patch("windows._mmsg"))
+        self.lock = self.enterContext(patch("session.locked", return_value=False))
+        self.review = self.enterContext(patch("review.review", return_value=True))
+        self.target = dict(id=9, pid=25, appid="editor", is_focused=True, foreign_toplevel_id="window", title="Draft")
+
+    def test_preview_has_no_side_effects(self):
+        for lang, phrase in (("en", "Move this window to the eighth workspace"),
+                             ("ru", "Перемести окно на восьмой рабочий стол"),
+                             ("de", "Verschiebe das Fenster auf Desktop acht"),
+                             ("es", "Mueve la ventana al escritorio ocho")):
+            self.assertEqual(windows.command(phrase, lang), dict(action="manage_window", value="move", workspace=8))
+        for lang, phrase in (("en", "Close this window"), ("ru", "Закрой это окно"),
+                             ("de", "Schließe dieses Fenster"), ("es", "Cierra esta ventana")):
+            self.assertEqual(windows.command(phrase, lang)["value"], "close")
+        for text in ("Close all windows", "Close this window?", "Don't close this window", "Close this window and quit",
+                     "Move window to workspace 12", "Move window to the next workspace", "Toggle floating\n"):
+            self.assertIsNone(windows.command(text, "en"))
+        self.ipc.assert_not_called()
+        self.review.assert_not_called()
+
+    def test_operations_target_a_specific_mango_client(self):
+        for phrase, cmd in (("Toggle fullscreen", "togglefullscreen"), ("Toggle floating", "togglefloating"),
+                            ("Center window", "centerwin"), ("Swap window left", "exchange_client,left"),
+                            ("Swap right", "exchange_client,right"), ("Move window to desktop 5", "tag,5,0")):
+            self.ipc.side_effect = [self.target, {"success": True}]
+            windows.manage(windows.command(phrase, "en"), self.cfg)
+            self.ipc.assert_called_with("dispatch", cmd, "client,9")
+        self.ipc.side_effect = [{"success": True}]
+        windows.manage(windows.command("Next layout", "en"), self.cfg)
+        self.ipc.assert_called_with("dispatch", "switch_layout")
+        self.review.assert_not_called()
+
+    def test_close_is_confirmed_rechecked_and_addressed_by_id(self):
+        close = windows.command("Close this window", "en")
+        self.ipc.side_effect = [self.target, self.target, {"success": True}]
+        windows.manage(close, self.cfg)
+        self.assertIn("Draft", self.review.call_args.args[3])
+        self.ipc.assert_called_with("dispatch", "killclient", "client,9")
+        self.review.return_value = False
+        self.ipc.side_effect = [self.target]
+        self.assertIsNone(windows.manage(close, self.cfg))
+        self.review.return_value = True
+        self.ipc.reset_mock()
+        for patch_data in (dict(id=10), dict(title="Another"), dict(is_focused=False), dict(pid=37),
+                           dict(foreign_toplevel_id="reused"), dict(appid="browser")):
+            self.ipc.side_effect = [self.target, {**self.target, **patch_data}]
+            with self.assertRaises(RuntimeError):
+                windows.manage(close, self.cfg)
+        self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
+
+    def test_named_close_uses_exact_app_and_never_the_focused_window(self):
+        windows_to_close = [{"id": n, "pid": 12, "appid": "Alacritty", "title": f"Shell {n}",
+                             "foreign_toplevel_id": f"hash-{n}"} for n in (1, 2)]
+        other = dict(self.target, title="Alacritty")
+        all_clients = {"clients": [*windows_to_close, other]}
+        for language, phrase, count in (("ru", "Закрой все окна терминала", "all"),
+                                        ("en", "Close both terminal windows", "both"),
+                                        ("de", "Schließe beide Terminalfenster", "both"),
+                                        ("es", "Cierra todas las ventanas de terminal", "all")):
+            decision = windows.command(phrase, language)
+            self.assertEqual((decision["name"], decision["scope"]), ("alacritty", count))
+            self.ipc.side_effect = [all_clients, all_clients, {"success": True}, {"success": True}]
+            windows.manage(decision, self.cfg)
+            self.assertEqual(self.ipc.call_args_list[-2:], [call("dispatch", "killclient", "client,1"),
+                                                           call("dispatch", "killclient", "client,2")])
+            self.assertIn("Shell 1", self.review.call_args.args[3])
+            self.assertIn("Shell 2", self.review.call_args.args[3])
+            self.assertNotIn("#9", self.review.call_args.args[3])
+
+    def test_refuse_ambiguous_missing_excess_or_substituted_targets(self):
+        group = [dict(self.target, id=n, foreign_toplevel_id=str(n)) for n in range(1, 12)]
+        for command, count in (("Close editor", 2), ("Close editor", 0), ("Close both editor windows", 1),
+                               ("Close both editor windows", 3), ("Close all editor windows", 11)):
+            self.ipc.return_value = {"clients": group[:count]}
+            with self.assertRaises(RuntimeError):
+                windows.manage(windows.command(command, "en"), self.cfg)
+        self.review.assert_not_called()
+        for after in (group[:3], group[:1], [group[0], dict(group[1], pid=55)],
+                      [group[0], group[0]], [group[0], None], [group[0], dict(group[1], foreign_toplevel_id="")]):
+            self.ipc.side_effect = [{"clients": group[:2]}, {"clients": after}]
+            with self.assertRaises(RuntimeError):
+                windows.manage(windows.command("Close all editor windows", "en"), self.cfg)
+        self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
+
+    def test_refuse_invalid_or_locked_actions(self):
+        for n in (0, 10, -1, True, "1,killclient"):
+            with self.assertRaises(ValueError):
+                windows.manage(dict(value="move", workspace=n), self.cfg)
+        self.lock.return_value = True
+        with self.assertRaises(RuntimeError):
+            windows.manage(dict(value="close"), self.cfg)
+        self.ipc.assert_not_called()
+        self.review.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

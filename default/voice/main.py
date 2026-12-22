@@ -62,7 +62,7 @@ def menu_save(patch):
 def ai_size(cfg):
     if provider(cfg) == "builtin":
         import local_ai
-        return local_ai.download_mb()
+        return local_ai.download_mb(cfg["model"] == "4b")
     return 0
 
 
@@ -82,10 +82,12 @@ def setup(cfg, yes=False, gui=False, dictate=False):
             choice = {**choice, "mode": "local", "brain": "off", "speak": False}
         names = menu.profile_names(choice)
         profiles = list(names)
+        recommended, ai_choice = models.recommend(choice["language"])
         labels = []
         for p in profiles:
             amount = models.megabytes(models.missing({**choice, "profile": p}))
-            labels.append(f"{names[p]}  ·  {amount:.1f} MB")
+            mark = "★ " if models.profile({**choice, "profile": p}) == recommended else ""
+            labels.append(f"{mark}{names[p]}  ·  {amount:.1f} MB")
         idx = choose(choice, "OMVOID Voice", tr(choice, "setup") + "  ·  " + choice["language"].upper(),
                      [tr(choice, "cancel"), *labels], gui)
         if not idx:
@@ -93,13 +95,14 @@ def setup(cfg, yes=False, gui=False, dictate=False):
         patch["profile"] = profiles[idx - 1]
         if cfg["brain"] == "off" and not dictate:
             import local_ai
-            option = f"Qwen3 0.6B  ·  +{local_ai.download_mb():.1f} MB"
+            options = [f"{'★ ' if k == ai_choice else ''}{name}  ·  +{local_ai.download_mb(k == 'qwen4'):.1f} MB"
+                       for k, name in local_ai.NAMES.items()]
             ai = choose(choice, "OMVOID Voice", tr(choice, "offline_ai"),
-                        [tr(choice, "commands"), option], gui)
+                        [tr(choice, "commands"), *options], gui)
             if ai is None:
                 return
             if ai:
-                patch["brain"] = "builtin"
+                patch.update(brain="builtin", model="4b" if ai == 2 else "")
     elif pending and not yes:
         if set(pending) <= set(models.TURN_ASSETS):
             label = "Smart Turn 3.2"
@@ -111,7 +114,8 @@ def setup(cfg, yes=False, gui=False, dictate=False):
         if choose(cfg, "OMVOID Voice", label, [tr(cfg, "cancel"), option], gui) != 1:
             return
     if not yes and ai_size(cfg):
-        option = f"{tr(cfg, 'download')}  ·  Qwen3 0.6B  ·  {ai_size(cfg):.1f} MB"
+        import local_ai
+        option = f"{tr(cfg, 'download')}  ·  {local_ai.NAMES[local_ai.choice(cfg)]}  ·  {ai_size(cfg):.1f} MB"
         if choose(cfg, "OMVOID Voice", tr(cfg, "offline_ai"), [tr(cfg, "cancel"), option], gui) != 1:
             return
     if patch:
@@ -129,7 +133,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
                 models.install(cfg, progress)
             if ai_size(cfg):
                 import local_ai
-                local_ai.setup(progress)
+                local_ai.setup(progress, large=cfg["model"] == "4b")
         finally:
             display.close()
     models.runtime(cfg)
@@ -141,7 +145,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
 
 def doctor(cfg):
     tools = ["pw-record", "pw-play", "mmsg", "rofi", "wl-copy", "swayosd-client",
-             "playerctl", "grim", "slurp", "pgrep", "rg"]
+             "playerctl", "wpctl", "brightnessctl", "notify-send", "grim", "slurp", "pgrep", "rg"]
     try:
         import gi
         gi.require_version("GtkLayerShell", "0.1")
@@ -149,11 +153,26 @@ def doctor(cfg):
         overlay = True
     except (ImportError, ValueError):
         overlay = False
+    try:
+        import computer
+        computer._api()
+        accessibility = True
+    except RuntimeError:
+        accessibility = False
+    if cfg["interrupt"] or cfg["duck"]:
+        tools.append("pactl")
+    if cfg["speaker_interrupt"]:
+        tools.extend(("pw-cli", "pw-dump", "setpriv"))
+    if cfg["key_env"] == brains.KEYRING:
+        tools.append("secret-tool")
     pending = models.missing(cfg)
     if not pending:
         models.runtime(cfg)
     ai_mb = ai_size(cfg)
-    return dict(hardware=models.hardware(), language=cfg["language"], reply_language=cfg["reply_language"],
+    speech, ai = models.recommend(cfg["language"])
+    return dict(hardware=models.hardware(), recommended=dict(recognition=speech, answers=ai),
+                at_spi=accessibility, duck=cfg["duck"], speaker_interrupt=cfg["speaker_interrupt"],
+                language=cfg["language"], reply_language=cfg["reply_language"],
                 recognition_language="auto" if models.profile(cfg) == "parakeet" else cfg["language"],
                 profile=models.profile(cfg), voice=models.voice(cfg) if cfg["speak"] else None,
                 smart_turn=cfg["smart_turn"] and models.turn_installed(), interrupt=cfg["interrupt"],
@@ -203,16 +222,16 @@ def screen_region(cfg, gui=False):
 def start(cfg, command, gui=False):
     if session.active():
         raise RuntimeError("Already listening. Stop with Super+V first.")
-    task = command if command in ("plan", "project", "code") else None
+    task = command if command in ("plan", "project", "code", "type", "computer") else None
     if task in ("project", "code") and provider(cfg) == "off":
         raise RuntimeError(tr(cfg, "choose"))
     if task == "plan" and cfg["mode"] == "cloud":
         raise RuntimeError("Choose local or hybrid mode to control the desktop")
-    if command == "dictate":
+    if command in ("dictate", "type", "computer"):
         cfg = {**cfg, "mode": "local", "brain": "off", "speak": False}
     if models.missing(cfg) or ai_size(cfg):
         # Setting up a model never starts microphone capture implicitly.
-        return setup(cfg, gui=gui, dictate=command == "dictate")
+        return setup(cfg, gui=gui, dictate=command in ("dictate", "type", "computer"))
     service = Path.home() / ".config/service/omvoid-voice"
     if (command == "toggle" and not models.PREVIEW and ROOT == (Path.home() / ".local/share/omvoid").resolve()
             and (service / "down").exists() and (service / "supervise/ok").exists()):
@@ -223,7 +242,7 @@ def start(cfg, command, gui=False):
         image = screen_region(cfg, gui)
         if image is None:
             return
-    session.run(cfg, once=command in ("once", "screen", "dictate"), image=image,
+    session.run(cfg, once=command in ("once", "screen", "dictate", "type", "computer"), image=image,
                 dictate=command == "dictate", task=task)
 
 
@@ -233,7 +252,9 @@ def select_brain(args):
         name = options.pop(0)
     if name not in INTERNAL | EXTERNAL | {"off"} or len(options) > 1:
         raise ValueError("Choose off, builtin, ollama, local, codex, claude, gemini, openai, openrouter or custom")
-    if name in ("off", "builtin") and options:
+    if name == "builtin" and options not in ([], ["4b"]):
+        raise ValueError("Use brain builtin or brain builtin 4b")
+    if name == "off" and options:
         raise ValueError("This option takes no extra model name")
     if name in {"openai", "openrouter", "custom", "local", "ollama"} and not options:
         raise ValueError("Specify a model name")
@@ -254,6 +275,8 @@ def parser():
     commands = p.add_subparsers(dest="command")
     for name in ("toggle", "start", "stop", "once", "dictate", "menu", "status", "doctor", "examples", "screen", "waybar"):
         commands.add_parser(name)
+    commands.add_parser("type", help="insert reviewed dictation into the focused accessible field")
+    commands.add_parser("computer", help="inspect or operate the active accessible window locally")
     commands.add_parser("project", help="ask about files in a folder you select")
     commands.add_parser("code", help="review proposed edits before applying them")
     commands.add_parser("plan", help="review a plan of desktop actions before running it")
@@ -263,7 +286,7 @@ def parser():
     for key in ("mode", "language", "reply_language", "profile"):
         commands.add_parser(key.replace("_", "-")).add_argument("value", choices=settings.CHOICES[key])
     commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
-    for name in ("smart-turn", "interrupt"):
+    for name in ("smart-turn", "interrupt", "duck", "speaker-interrupt"):
         commands.add_parser(name).add_argument("value", choices=("on", "off"))
     q = commands.add_parser("brain", help="e.g. brain agent codex, brain ollama qwen3:4b")
     q.add_argument("selection", nargs="+")
@@ -298,7 +321,7 @@ def main(*argv, gui=False):
         return menu.menu(cfg, menu_save, lambda command: main(command, gui=True))
     if cmd == "setup":
         return setup(cfg, args.yes, gui)
-    if cmd in ("start", "once", "toggle", "screen", "dictate", "project", "code", "plan"):
+    if cmd in ("start", "once", "toggle", "screen", "dictate", "project", "code", "plan", "type", "computer"):
         return start(cfg, cmd, gui)
     if cmd in ("status", "doctor"):
         output = doctor(cfg) if cmd == "doctor" else session.active() or {"state": "idle"}
@@ -307,6 +330,7 @@ def main(*argv, gui=False):
         print(*actions.examples(cfg["language"]), sep="\n")
     elif cmd == "models":
         import menu
+        print(menu.recommendation(cfg, menu.labels(cfg)))
         for row in menu.model_rows(cfg, menu.labels(cfg)).values():
             print(row.replace("\t", "  ·  "))
     elif cmd == "transcribe":
@@ -315,7 +339,7 @@ def main(*argv, gui=False):
         text = " ".join(args.text)
         if cmd == "test":
             decision = session.route(text, cfg)
-            if decision["route"] == "command" and decision["action"] not in ("app", "window"):
+            if decision["route"] == "command" and decision["action"] not in ("app", "window", "voice", "cancel_answer", "manage_window", "computer", "control", "lookup"):
                 decision["argv"] = actions.prepare(decision)
             print(json.dumps(decision, ensure_ascii=False))
         elif cmd == "ask":
@@ -339,7 +363,7 @@ def main(*argv, gui=False):
             patch = {"speak": args.value != "off"}
             if args.value not in ("on", "off"):
                 patch["voice"] = args.value
-        elif cmd in ("smart-turn", "interrupt"):
+        elif cmd in ("smart-turn", "interrupt", "duck", "speaker-interrupt"):
             patch = {cmd.replace("-", "_"): args.value == "on"}
         elif cmd == "reply-language":
             patch = {"reply_language": args.value}

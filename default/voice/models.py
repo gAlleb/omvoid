@@ -32,6 +32,16 @@ def hardware():
     return {"arch": ARCH, "ram_gib": round(ram, 1), "cpus": cpus}
 
 
+def recommend(language):
+    hw = hardware()
+    compact = hw["ram_gib"] < 4 or hw["cpus"] < 3
+    profile = "tiny" if compact and language != "ru" else BY_LANGUAGE[language]
+    roomy = hw["ram_gib"] >= 8 and hw["cpus"] >= 4
+    if roomy and language in ("de", "es"):
+        profile = "parakeet"
+    return profile, "qwen4" if roomy else "builtin"
+
+
 def profile(cfg):
     return BY_LANGUAGE[cfg["language"]] if cfg["profile"] == "auto" else cfg["profile"]
 
@@ -58,6 +68,56 @@ def path(key):
 
 def installed(key):
     return key in CATALOG and (path(key) / ".complete").is_file()
+
+
+def storage(cfg):
+    """Only catalogue entries may be removed. Never sweep the data directory."""
+    import local_ai
+    active = set(assets(cfg)) | {voice(cfg)}
+    groups = {key: [path(key)] for key in (*RECOGNIZERS, *sum(VOICES.values(), [])) if installed(key)}
+    if turn_installed():
+        groups["smart-turn"] = list(map(path, TURN_ASSETS))
+    for key in local_ai.NAMES:
+        file, _ = local_ai.weights(key == "qwen4")
+        if file.is_file():
+            groups[key] = [file]
+    if cfg["brain"] == "builtin":
+        active.add(local_ai.choice(cfg))
+    shared = [path(k) for k in (f"{ARCH}-py3", ABI, "silero") if installed(k)]
+    if local_ai._BIN.is_dir():
+        shared.append(local_ai._BIN)
+    if shared:
+        groups["runtime"] = shared
+        active.add("runtime")
+    return groups, active
+
+
+def disk_mb(paths):
+    return sum(f.stat().st_blocks * 512 for path in paths if not path.is_symlink()
+               for f in (path.rglob("*") if path.is_dir() else (path,))
+               if f.is_file() and not f.is_symlink()) / 1e6
+
+
+def remove(key):
+    import settings
+    import session
+    import local_ai
+    folder = local_ai.DATA if key in local_ai.NAMES else DATA
+    settings.RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with session.LOCK.open("a+") as session_lock, (folder / "setup.lock").open("a") as lock:
+        for file in (session_lock, lock):
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        groups, active = storage(settings.load())
+        if key in active or key not in groups or folder.is_symlink():
+            raise RuntimeError("Cannot remove this model")
+        for item in groups[key]:
+            if item.parent != folder or item.is_symlink():
+                raise RuntimeError("Invalid model path")
+        for item in groups[key]:
+            if item.is_dir():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
 
 
 def turn_installed():
@@ -110,11 +170,11 @@ def unpack(key, archive, dest):
                     shutil.copyfileobj(src, out)
 
 
-def install(cfg, progress=print):
+def install(cfg, progress=print, *, keys=None):
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (DATA / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        pending = missing(cfg)
+        pending = missing(cfg) if keys is None else [k for k in keys if not installed(k)]
         if shutil.disk_usage(DATA).free < sum(CATALOG[k]["bytes"] for k in pending) * 3:
             raise RuntimeError("Not enough disk space for speech models")
         for i, key in enumerate(pending, 1):
@@ -129,8 +189,13 @@ def install(cfg, progress=print):
                 dest.rename(path(key))
 
 
-def runtime(cfg):
-    if missing(cfg):
+def synthesis_assets(cfg):
+    return (f"{ARCH}-py3", ABI, voice(cfg))
+
+
+def runtime(cfg, *, synthesis=False):
+    keys = synthesis_assets(cfg) if synthesis else assets(cfg)
+    if not all(map(installed, keys)):
         raise RuntimeError("Run omvoid-voice setup first")
     # Both wheels share a package directory. Supply their two subtrees together.
     core = path(f"{ARCH}-py3") / "sherpa_onnx/lib"

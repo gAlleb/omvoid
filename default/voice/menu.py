@@ -18,7 +18,7 @@ from settings import EXTERNAL, language_profile, provider, tr
 ROOT = Path(__file__).resolve().parents[2]
 THEME = Path(__file__).with_name("menu.rasi")
 LANGUAGES = {"en": "English", "ru": "Русский", "de": "Deutsch", "es": "Español"}
-PROVIDERS = {"off": "", "builtin": "Qwen3 0.6B · offline",
+PROVIDERS = {"off": "", "builtin": "Qwen3 0.6B · offline", "qwen4": "Qwen3 4B · offline",
              "ollama": "Ollama", "local": "OpenAI API · localhost:1234",
              "codex": "Codex CLI", "claude": "Claude CLI", "gemini": "Gemini CLI",
              "openai": "OpenAI", "openrouter": "OpenRouter", "custom": ""}
@@ -45,10 +45,14 @@ LABELS = {
     "hybrid_status": ("Local commands  ·  Questions → {}", "Команды локально  ·  Вопросы → {}",
                       "Lokale Befehle  ·  Fragen → {}", "Órdenes locales  ·  Preguntas → {}"),
     "cloud_status": ("All speech → {}", "Все фразы → {}", "Alle Sätze → {}", "Todas las frases → {}"),
-    "speech_hint": ("To interrupt a reply, use headphones or a headset.",
-                    "Чтобы перебить ответ голосом, подключи наушники или гарнитуру.",
-                    "Zum Unterbrechen Kopfhörer oder ein Headset verwenden.",
-                    "Para interrumpir una respuesta, usa auriculares."),
+    "speech_hint": ("Speaker interruption requires PipeWire WebRTC and voice interruption.",
+                    "Для динамиков нужны WebRTC в PipeWire и включённое прерывание голосом.",
+                    "Lautsprecher benötigen PipeWire WebRTC und Sprachunterbrechung.",
+                    "Los altavoces requieren PipeWire WebRTC e interrupción por voz."),
+    "speaker_interrupt": ("Interrupt on speakers", "Перебивать при работе через динамики",
+                          "Über Lautsprecher unterbrechen", "Interrumpir con altavoces"),
+    "duck": ("Lower media volume while listening", "Приглушать музыку и видео",
+             "Medien leiser stellen", "Bajar la música y los vídeos"),
     "smart_turn": ("Smart pauses", "Умные паузы", "Intelligente Pausen", "Pausas inteligentes"),
     "interrupt": ("Interrupt replies by voice", "Перебивать ответы голосом",
                   "Antworten unterbrechen", "Interrumpir con la voz"),
@@ -68,8 +72,6 @@ LABELS = {
               "Für aktuelle Einstellungen laden", "Descargar para la configuración actual"),
     "installed": ("Downloaded", "Скачано", "Installiert", "Descargado"),
     "selected": ("Selected", "Выбрано", "Ausgewählt", "Seleccionado"),
-    "all_ready": ("All required files are downloaded.", "Всё нужное скачано.",
-                  "Alle nötigen Dateien sind da.", "Ya tienes los archivos necesarios."),
     "details": ("Enter for details and options", "Enter — описание и выбор",
                 "Enter für Details und Auswahl", "Intro para ver detalles y elegir"),
     "use": ("Use this model", "Выбрать эту модель", "Dieses Modell verwenden", "Usar este modelo"),
@@ -103,6 +105,22 @@ LABELS = {
                         "Даёт договорить, если фраза кажется незаконченной. Иногда добавляет небольшую задержку.",
                         "Wartet bei unvollständigen Sätzen länger. Kann die Antwort etwas verzögern.",
                         "Espera si la frase parece incompleta. Puede añadir una pequeña demora."),
+    "recommended": ("Suggested for this CPU and RAM", "Рекомендуем для этого компьютера", "Für diese CPU und RAM", "Según CPU y memoria"),
+    "storage": ("Disk usage", "Место на диске", "Speicherplatz", "Espacio en disco"),
+    "runtime": ("Shared files", "Общие файлы", "Gemeinsame Dateien", "Archivos compartidos"),
+    "remove": ("Remove from disk", "Удалить с диска", "Vom Gerät löschen", "Eliminar del disco"),
+    "inactive": ("Only unused models can be removed while Voice is idle.",
+                 "Останови Voice для удаления. Выбранные модели и общие файлы защищены.",
+                 "Nur ungenutzte Modelle bei inaktivem Voice löschen.",
+                 "Solo se pueden borrar modelos sin usar con Voice inactivo."),
+    "use_voice": ("Choose this voice", "Выбрать этот голос", "Stimme auswählen", "Elegir esta voz"),
+    "preview": ("Listen to a sample", "Послушать пример", "Probe anhören", "Escuchar una muestra"),
+    "sample": ("This is how I sound. How can I help?", "Так звучит мой голос. Чем могу помочь?",
+               "So klingt meine Stimme. Wie kann ich helfen?", "Así suena mi voz. ¿En qué puedo ayudarte?"),
+    "qwen4_help": ("More capable than 0.6B, but slower on CPU. Text only. Switches to private mode.",
+                   "Лучше справляется со сложными вопросами, но отвечает медленнее. Только текст. Включит локальный режим.",
+                   "Stärker als 0.6B, aber langsamer. Nur Text. Aktiviert den privaten Modus.",
+                   "Más capaz y lento que 0.6B. Solo texto. Activa el modo privado."),
     "builtin_help": ("Answers simple text questions offline. Selecting it switches to private mode.",
                      "Отвечает на простые вопросы без сети. При выборе заменит текущего провайдера и включит локальный режим.",
                      "Beantwortet einfache Textfragen offline. Die Auswahl aktiviert den privaten Modus.",
@@ -140,7 +158,6 @@ LABELS = {
                 "Проверь адрес HTTPS. Ключи и параметры запроса указывать нельзя.",
                 "HTTPS-Adresse ohne Schlüssel und Abfrageparameter eingeben.",
                 "Usa una URL HTTPS sin claves ni parámetros de consulta."),
-    "key": ("Set the key in", "Переменная для ключа", "Schlüssel in", "Variable de la clave"),
     "first": ("Choose an AI provider first.", "Сначала выбери провайдера ИИ.",
               "Zuerst einen KI-Anbieter auswählen.", "Elige primero un proveedor de IA."),
     "external": ("Chat mode requires an external provider.", "Для разговора выбери внешнего провайдера.",
@@ -210,20 +227,59 @@ def consent(t, mode, names, settings):
     return dialog(t, t[mode], {False: t["cancel"], True: t["allow"]}, message)
 
 
-def provider_settings(t, names):
+_CREDENTIALS = {
+    "installed": ("CLI installed", "CLI установлен", "CLI installiert", "CLI instalada"),
+    "check": ("Check sign-in", "Проверить вход", "Anmeldung prüfen", "Comprobar sesión"),
+    "skip": ("Use without checking", "Выбрать без проверки", "Ohne Prüfung auswählen", "Usar sin comprobar"),
+    "signed_in": ("Signed in", "Вход выполнен", "Angemeldet", "Sesión iniciada"),
+    "failed": ("Couldn't confirm sign-in. Check the CLI in a terminal.",
+               "Не удалось подтвердить вход. Проверь авторизацию в терминале.",
+               "Anmeldung nicht bestätigt. Prüfe die CLI im Terminal.",
+               "No se pudo confirmar la sesión. Comprueba la CLI en la terminal."),
+    "key": ("API key", "Ключ API", "API-Schlüssel", "Clave de API"),
+    "env": ("Environment variable", "Переменная окружения", "Umgebungsvariable", "Variable de entorno"),
+    "saved": ("Use key from keyring", "Взять ключ из связки", "Schlüssel aus Schlüsselbund", "Usar clave del llavero"),
+    "store": ("Save or replace key in keyring", "Сохранить или заменить ключ в связке",
+              "Im Schlüsselbund speichern oder ersetzen", "Guardar o reemplazar la clave en el llavero"),
+    "error": ("Check the API key, secret-tool and the desktop keyring.",
+              "Проверь ключ API, secret-tool и системную связку ключей.",
+              "API-Schlüssel, secret-tool und Schlüsselbund prüfen.",
+              "Comprueba la clave, secret-tool y el llavero del escritorio."),
+}
+
+
+def _secret_input(title, t, save):
+    import review
+    return review.entry(title, t["cancel"], save, secret=True)
+
+
+def provider_settings(t, names, cfg):
+    i = list(LANGUAGES).index(cfg["language"])
+    c = {key: labels[i] for key, labels in _CREDENTIALS.items()}
     found = brains.available()
     choices = names.copy()
     for key in ("ollama", "codex", "claude", "gemini"):
-        choices[key] += "   ✓" if key in found else "   · " + t["missing"]
-    choices["gemini"] += "   · " + brains.KEYS["gemini"]
+        choices[key] += "\t" + (c["installed"] if key in found else t["missing"])
+    choices["gemini"] += " · " + c["key"]
     brain = dialog(t, t["brain"], choices)
     if not brain:
         return
+    if brain in ("codex", "claude", "gemini") and brain not in found:
+        subprocess.run(rofi() + ["-e", t["missing"]])
+        return
+    if brain in ("codex", "claude"):
+        pick = dialog(t, names[brain], {"check": c["check"], "skip": c["skip"]})
+        if not pick:
+            return
+        if pick == "check":
+            if not brains.signed_in(brain):
+                subprocess.run(rofi() + ["-e", c["failed"]])
+                return
+            names = {**names, brain: names[brain] + " · " + c["signed_in"]}
     # Never carry a previous provider's endpoint or key variable into a new one.
     patch = provider_defaults(brain)
     if brain in ("ollama", "local", "openai", "openrouter", "custom"):
-        hint = t["key"] + " · " + brains.KEYS[brain] if brain in brains.KEYS else names[brain]
-        model = dialog(t, t["model"], message=hint)
+        model = dialog(t, t["model"], message=names[brain])
         if not model:
             return
         patch["model"] = model
@@ -243,10 +299,35 @@ def provider_settings(t, names):
         if not consent(t, "hybrid", names, patch):
             return
         patch["mode"] = "hybrid"
+    if brain in brains.KEYS:
+        same = cfg["brain"] == brain and (brain != "custom" or cfg["endpoint"] == patch["endpoint"])
+        previous = cfg["key_env"] if same else ""
+        if previous and previous != brains.KEYRING:
+            patch["key_env"] = previous
+        destination = patch["endpoint"] or names[brain]
+        rows = {"env": f"{c['env']} · {patch['key_env']}", "saved": c["saved"], "store": c["store"]}
+        choice = dialog(t, c["key"], rows, escape(destination), selected="saved" if previous == brains.KEYRING else "env")
+        if not choice:
+            return
+        if choice != "env":
+            patch["key_env"] = brains.KEYRING
+            try:
+                if choice == "store":
+                    secret = _secret_input(c["key"] + " · " + destination, t, c["store"])
+                    if not secret:
+                        return
+                    brains.keyring(brain, patch, store=secret)
+                else:
+                    brains.keyring(brain, patch)
+            except (ImportError, OSError, RuntimeError, ValueError):
+                subprocess.run(rofi() + ["-e", c["error"]])
+                return
     return patch
 
 
 def provider_defaults(brain):
+    if brain == "qwen4":
+        return dict(brain="builtin", mode="local", model="4b", endpoint="", key_env="")
     return dict(brain=brain, mode="local", model="", endpoint="", key_env=brains.KEYS.get(brain, ""))
 
 
@@ -259,9 +340,9 @@ def profile_names(cfg):
 
 
 def model_status(cfg, t, key):
-    if key == "builtin":
-        amount = local_ai.download_mb()
-        selected = provider(cfg) == key
+    if key in local_ai.NAMES:
+        amount = local_ai.download_mb(key == "qwen4")
+        selected = provider(cfg) == "builtin" and local_ai.choice(cfg) == key
     else:
         keys = models.TURN_ASSETS if key == "smart-turn" else (key,)
         amount = models.megabytes(k for k in keys if not models.installed(k))
@@ -274,7 +355,7 @@ def model_status(cfg, t, key):
 def model_rows(cfg, t):
     pending = models.megabytes(models.missing(cfg))
     if provider(cfg) == "builtin":
-        pending += local_ai.download_mb()
+        pending += local_ai.download_mb(cfg["model"] == "4b")
     rows = {}
     if pending:
         action = t["setup"] if models.installed("silero") else t["welcome"]
@@ -289,7 +370,12 @@ def model_rows(cfg, t):
     count = sum(map(models.installed, voices))
     voice = models.voice(cfg).split("-", 1)[1].capitalize() if cfg["speak"] else t["off"]
     rows["piper"] = f"Piper\t{t['read_aloud']} · {voice}  ·  {t['installed']} {count}/{len(voices)}"
-    rows["builtin"] = f"Qwen3 0.6B\t{t['answers']}  ·  {model_status(cfg, t, 'builtin')}"
+    for key, name in local_ai.NAMES.items():
+        rows[key] = f"{name}\t{t['answers']}  ·  {model_status(cfg, t, key)}"
+    groups, _ = models.storage(cfg)
+    if groups:
+        amount = models.disk_mb(p for group in groups.values() for p in group)
+        rows["storage"] = f"{t['storage']}…\t{amount:.0f} {t['mb']}"
     return rows
 
 
@@ -310,24 +396,78 @@ def choose_model(cfg, t, key, title):
                 choices[voice] = f"{name} · {LANGUAGES[code]}\t{model_status(cfg, t, voice)}"
     elif key == "smart_turn":
         choices[key] = t[key] + " · " + t["off" if cfg[key] else "on"]
-    elif key == "builtin":
-        choices[key] = t["selected"] if provider(cfg) == key else t["use"]
+    elif key in local_ai.NAMES:
+        active = provider(cfg) == "builtin" and local_ai.choice(cfg) == key
+        choices[key] = t["selected"] if active else t["use"]
     choices["back"] = t["previous"]
     pick = dialog(t, title, choices, t[key + "_help"], selected=models.voice(cfg) if key == "piper" else language)
     if not pick or pick == "back":
         return
     if key == "piper":
-        code = pick.split("-", 1)[0]
-        patch = dict(voice=pick, speak=True)
-        if code != cfg["reply_language"]:
-            patch["reply_language"] = code
-        return patch
+        return choose_voice(cfg, t, pick)
     if key == "smart_turn":
         return {key: not cfg[key]}
-    if key == "builtin":
-        return provider_defaults(key) if provider(cfg) != key else None
+    if key in local_ai.NAMES:
+        return None if active else provider_defaults(key)
     profile = "auto" if key == models.BY_LANGUAGE[pick] else key
     return dict(profile=profile) if pick == language else dict(language=pick, profile=profile)
+
+
+def recommendation(cfg, t):
+    speech, ai = models.recommend(cfg["language"])
+    return f"{t['recommended']} · {models.RECOGNIZERS[speech]} + {local_ai.NAMES[ai]}"
+
+
+def storage_menu(cfg, t):
+    groups, active = models.storage(cfg)
+    labels = {**models.RECOGNIZERS, **local_ai.NAMES, "smart-turn": "Smart Turn", "runtime": t["runtime"]}
+    rows = {}
+    for key, paths in groups.items():
+        name = labels.get(key, "Piper · " + key)
+        mark = "✓ " if key in active else ""
+        rows[key] = f"{mark}{name}\t{models.disk_mb(paths):.1f} {t['mb']}"
+    key = dialog(t, t["storage"], {**rows, "back": t["previous"]}, t["inactive"])
+    if key in groups and key not in active and not session.active():
+        if dialog(t, t["remove"], {False: t["cancel"], True: t["remove"]}, rows[key].replace("\t", " · ")):
+            models.remove(key)
+
+
+def voice_patch(cfg, voice):
+    patch = dict(voice=voice, speak=True)
+    code = voice.split("-", 1)[0]
+    if code != cfg["reply_language"]:
+        patch["reply_language"] = code
+    return patch
+
+
+def ensure_voice(cfg, patch):
+    candidate = {**cfg, **patch}
+    keys = [k for k in models.synthesis_assets(candidate) if not models.installed(k)]
+    if keys:
+        t = labels(cfg)
+        option = f"{tr(cfg, 'download')} · {models.megabytes(keys):.1f} {t['mb']}"
+        if not dialog(t, "Piper · " + patch["voice"], {False: t["cancel"], True: option}):
+            return False
+        models.install(candidate, keys=keys)
+    return True
+
+
+def sample(cfg):
+    return LABELS["sample"][list(LANGUAGES).index(cfg["reply_language"])]
+
+
+def choose_voice(cfg, t, voice):
+    from speech import Speech
+    patch = voice_patch(cfg, voice)
+    rows = {"preview": t["preview"], "use": t["use_voice"], "back": t["previous"]}
+    while True:
+        pick = dialog(t, "Piper · " + voice, rows, t["piper_help"])
+        if pick == "use":
+            return patch
+        if pick != "preview" or session.active() or not ensure_voice(cfg, patch):
+            return
+        candidate = {**cfg, **patch}
+        Speech(candidate, synthesis=True).say(sample(candidate))
 
 
 def freefall_command():
@@ -347,7 +487,8 @@ def home(cfg, t, names, freefall):
         rows = {"setup": t["welcome"], "examples": t["examples"],
                 "settings": t["settings"] + "…", "freefall": ff}
     else:
-        hint = t["local_info"] if mode == "local" else t[mode + "_status"].format(names[provider(cfg)])
+        brain = local_ai.choice(cfg) if provider(cfg) == "builtin" else provider(cfg)
+        hint = t["local_info"] if mode == "local" else t[mode + "_status"].format(names[brain])
         hint = LANGUAGES[lang] + "  ·  " + hint
         if session.active():
             rows = {"stop": t["stop"]}
@@ -373,7 +514,8 @@ def menu(cfg, save, run):
             if not key:
                 return
         elif page == "tasks":
-            rows = {"screen": t["screen"], "project": tr(cfg, "project"), "code": tr(cfg, "code")}
+            rows = {"type": tr(cfg, "type"), "computer": tr(cfg, "computer"),
+                    "screen": t["screen"], "project": tr(cfg, "project"), "code": tr(cfg, "code")}
             if cfg["mode"] != "cloud":
                 rows["plan"] = tr(cfg, "plan")
             rows["back"] = t["previous"]
@@ -383,20 +525,19 @@ def menu(cfg, save, run):
                 rows = {"language": t["language"] + "\t" + LANGUAGES[language],
                         "speech": t["speech"] + "…",
                         "mode": t["mode"] + "\t" + t[cfg["mode"]],
-                        "brain": t["brain"] + "\t" + names[cfg["brain"]],
+                        "brain": t["brain"] + "\t" + names[local_ai.choice(cfg) if cfg["brain"] == "builtin" else cfg["brain"]],
                         "models": t["models"] + "…", "doctor": t["doctor"]}
                 hint = t[cfg["mode"] + "_info"]
             elif page == "models":
                 rows = model_rows(cfg, t)
                 if selected is None and "setup" not in rows:
                     selected = models.profile(cfg)
-                summary = "" if "setup" in rows else t["all_ready"] + "  "
-                hint = f"{LANGUAGES[language]}  ·  {summary}{t['details']}"
+                hint = recommendation(cfg, t) + "\n" + t["details"]
             else:
                 rows = {"reply_language": t["reply_language"] + "\t" + LANGUAGES[cfg["reply_language"]],
                         "voice": t["voice"] + "\t" + voices[cfg["voice"]],
                         "profile": t["profile"] + "\t" + profiles[cfg["profile"]]}
-                for option in ("speak", "interrupt", "smart_turn"):
+                for option in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn"):
                     rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
                 hint = t["speech_hint"]
             rows["back"] = t["previous"]
@@ -409,14 +550,16 @@ def menu(cfg, save, run):
             continue
         selected = key
         if page == "models":
-            if key == "setup":
+            if key == "storage":
+                storage_menu(cfg, t)
+            elif key == "setup":
                 cfg = run(key) or cfg
             else:
                 patch = choose_model(cfg, t, key, rows[key].split("\t")[0])
                 if patch and any(cfg[k] != v for k, v in patch.items()):
                     cfg = save(patch)
             continue
-        if key in ("toggle", "stop", "once", "dictate", "screen", "setup", "project", "code", "plan"):
+        if key in ("toggle", "stop", "once", "dictate", "screen", "setup", "project", "code", "plan", "type", "computer"):
             # A completed first download returns to the menu with the mic still off.
             configured = run(key)
             if not configured:
@@ -437,8 +580,8 @@ def menu(cfg, save, run):
             dialog(t, t[key], dict(enumerate(actions.examples(language))), t["examples_hint"])
             continue
         if key == "brain":
-            patch = provider_settings(t, names)
-        elif key in ("speak", "interrupt", "smart_turn"):
+            patch = provider_settings(t, names, cfg)
+        elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn"):
             patch = {key: not cfg[key]}
         else:
             inputs = {}
@@ -459,7 +602,7 @@ def menu(cfg, save, run):
             value = dialog(t, t[key], choices[key], selected=cfg[key])
             if not value:
                 continue
-            patch = {key: value}
+            patch = choose_voice(cfg, t, value) if key == "voice" and value != "auto" else {key: value}
             if key == "mode" and value != "local":
                 if cfg["brain"] == "off" or (value == "cloud" and cfg["brain"] not in EXTERNAL):
                     hint = t["external" if value == "cloud" else "first"]

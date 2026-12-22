@@ -81,6 +81,15 @@ class DesktopPlan(unittest.TestCase):
             self.plan()
         self.execute.assert_not_called()
 
+    def test_local_percentage_and_app_plan(self):
+        steps = planner.local_steps("Pon el volumen al treinta y cinco por ciento y brillo al 70%", "es")
+        self.assertEqual(steps, [dict(action="volume", value=35), dict(action="brightness", value=70)])
+        steps.append(dict(action="app", value="org.example.paint.desktop", name="Paint"))
+        self.assertTrue(planner.execute({"language": "es"}, steps, self.confirm))
+        self.assertIn("Volumen 35%\n2. Brillo 70%", self.confirm.call_args.args[0])
+        self.assertEqual(self.execute.call_args_list, [call(step) for step in steps])
+        self.assertEqual(planner.local_steps("open browser and set volume to 120%", "en"), [])
+
     def test_reordering_never_retargets_approved_steps(self):
         self.apps.side_effect = [self.apps.return_value, {"a.desktop": "Other", **self.apps.return_value}]
         self.request.return_value = '["app.1"]'

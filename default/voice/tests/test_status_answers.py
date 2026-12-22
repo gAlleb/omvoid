@@ -13,6 +13,35 @@ import status_answers as status
 
 class StatusAnswers(unittest.TestCase):
     @patch("status_answers.datetime")
+    def test_date_uses_the_reply_language_without_system_locales(self, clock):
+        clock.now.return_value = datetime(2026, 1, 3)
+        for lang, text, target, result in (
+            ("ru", "Какое сегодня число?", "en", "Today is Saturday, January 3, 2026."),
+            ("en", "What’s today’s date?", "ru", "Сегодня суббота, 3 января 2026 года."),
+            ("de", "Welcher Tag ist heute?", "es", "Hoy es sábado, 3 de enero de 2026."),
+            ("es", "¿Qué fecha es hoy?", "de", "Heute ist Samstag, der 3. Januar 2026."),
+        ):
+            self.assertEqual(status.reply(text, lang, target), result)
+
+    def test_two_operand_arithmetic_only(self):
+        for lang, text, target, result in (
+            ("ru", "Сколько будет два плюс два?", "auto", "4"),
+            ("ru", "Вычисли 3,5 умножить на 4", "en", "14"),
+            ("ru", "Сколько будет 10 разделить на ноль?", "auto", "На ноль делить нельзя."),
+            ("en", "What's twenty-five minus thirty?", "auto", "-5"),
+            ("en", "What is 12.5 times 3?", "ru", "37,5"),
+            ("de", "Was ist acht geteilt durch fünf?", "auto", "1,6"),
+            ("es", "¿Cuánto es treinta y cinco más cinco?", "auto", "40"),
+            ("es", "¿Cuánto es 3×7?", "auto", "21"),
+            ("en", "0.1+0.2", "auto", "0.3"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(status.reply(text, lang, target), result)
+        for text in ("What is the date of Christmas?", "2+2+2", "What is 4+5 and open browser?",
+                     "What is __import__('os')?", "3**3", "What is 3+", "twenty-five", "2e8/100"):
+            self.assertIsNone(status.reply(text, "en", "auto"))
+
+    @patch("status_answers.datetime")
     def test_local_clock_and_independent_reply_language(self, clock):
         clock.now.return_value = datetime(2026, 1, 3, 8, 7)
         for text, language, reply_language, expected in [
@@ -58,6 +87,11 @@ class StatusAnswers(unittest.TestCase):
                 (device / "type").write_text("Battery\n")
                 (device / "capacity").write_text(f"{charge}\n")
             self.assertIn("0%, 75%", status.reply("¿Cuánta batería queda?", "es", "ru"))
+            for key, value in (("status", "Charging"), ("current_now", "200"), ("charge_now", "700"), ("charge_full", "1000")):
+                (device / key).write_text(value)
+            self.assertIn("заряжается, ≈ 1:30", status.reply("Заряд батареи", "ru", "ru"))
+            (device / "current_now").write_text("0")
+            self.assertNotIn("≈", status.reply("Заряд батареи", "ru", "ru"))
 
     @patch("status_answers._battery")
     @patch("status_answers.shutil.disk_usage")

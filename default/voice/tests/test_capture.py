@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from speech import Speech, samples
+from speech import Speech, _amplify, samples
 
 
 class VoiceCapture(unittest.TestCase):
@@ -26,7 +26,7 @@ class VoiceCapture(unittest.TestCase):
         self.on_ready = Mock()
 
     def test_fragmented_first_frame_is_buffered_before_listening_indicator(self):
-        first = array("h", range(512)).tobytes()
+        first = array("h", (16 * i for i in range(512))).tobytes()
         self.read.side_effect = [first[:31], first[31:], bytes(1024)]
         self.vad.empty.side_effect = [True, False]
         self.vad.front.start = 300
@@ -43,6 +43,30 @@ class VoiceCapture(unittest.TestCase):
         self.assertEqual(audio[:512], samples(first))
         self.process.terminate.assert_called_once()
         self.recorder.__exit__.assert_called_once()
+
+    def test_quiet_voice_reaches_vad_but_buffer_stores_original_samples(self):
+        first = array("h", range(512)).tobytes()
+        self.read.side_effect = [first, bytes(1024)]
+        self.vad.empty.side_effect = [True, False]
+        self.vad.front.start = 300
+        self.vad.front.samples = range(400)
+        self.speech.listen(Mock())
+        self.assertEqual(self.vad.accept_waveform.call_args_list[0].args[0],
+                         [v * 6 for v in samples(first)])
+        self.assertEqual(self.speech.worker.submit.call_args.args[1][:512], samples(first))
+
+    def test_transcription_applies_one_bounded_gain_to_quiet_speech(self):
+        self.speech.cfg["language"] = "en"
+        self.speech.recognizer = Mock()
+        stream = self.speech.recognizer.create_stream.return_value
+        stream.result.text = "Open terminal"
+        for peak, gain in ((0.0005, 1), (0.015, 6), (0.09, 2), (0.25, 1)):
+            audio = [0, -peak, peak / 2]
+            self.speech.transcribe(audio)
+            stream.accept_waveform.assert_called_with(16000, [0, -peak * gain, peak * gain / 2])
+            self.assertEqual(audio, [0, -peak, peak / 2])
+            if gain == 1:
+                self.assertIs(_amplify(audio, peak), audio)
 
     def test_failed_or_interrupted_input_never_announces_listening(self):
         self.read.side_effect = [bytes(100), b""]

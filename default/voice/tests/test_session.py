@@ -69,7 +69,7 @@ class VoiceSession(unittest.TestCase):
         for name in settings.EXTERNAL:
             cfg = settings.resolve({"brain": name})
             self.assertEqual(settings.provider(cfg), "off")
-            self.assertEqual(session.route("Сколько будет два плюс два?", cfg)["route"], "unknown")
+            self.assertEqual(session.route("Почему небо голубое?", cfg)["route"], "unknown")
             with self.assertRaises(RuntimeError):
                 brains.ask("Private", cfg, [])
         main.main("brain", "agent", "codex")
