@@ -457,13 +457,13 @@ other file in the repo.
 
 ## Voice control
 
-Press **Super+V** to set up speech, then press it again to start or stop a
-conversation. **Super+Shift+V** opens settings. **Ctrl+Super+V** dictates one
-phrase to the clipboard. Speech runs locally. The first download is optional
-and leaves the microphone off.
+Open the Voice menu with **Super+Shift+V**. Setup downloads the selected
+models and leaves the microphone off. Press **Super+V** to start or stop
+a conversation. **Ctrl+Super+V** dictates one phrase to the clipboard.
+Desktop commands and dictation work locally without an AI account.
 
-See [OMVOID Voice](VOICE.md) for the supported languages, offline answers,
-privacy settings and how to choose a model.
+Read the OMVOID Voice guide for commands, model selection, privacy and
+troubleshooting. [English](VOICE.md) · [Русский](VOICE.ru.md)
 
 ## AI coding agents
 

@@ -1,501 +1,718 @@
 # OMVOID Voice
 
-Open **OMVOID → Controls → Voice** or run `omvoid-voice menu`. The first
-setup asks for the input language, shows the download sizes for your computer
-and offers two optional offline chat models. You can keep just the speech tools.
-Start listening separately after setup. The home menu shows the input
-language and where questions go. Choose **What can I say?** for examples.
-**Settings** contains the input language, mode, provider, local models and
-diagnostics. Open **Settings → Speech and voice** for the reply language,
-voice, recognition model, playback, interruptions, media volume and smart pauses.
+**English** · [Русский](VOICE.ru.md) · [OMVOID desktop manual](MANUAL.md#voice-control)
 
-| Control | Action |
+Use your voice to switch workspaces, type in a focused field, set a timer or ask a question. Start with the local commands. Add an answering model when you want explanations or help with a project.
+
+> **First time?** Press **Super+Shift+V**, choose **Set up voice control**, then follow [First run](#first-run). **Super+V** stops the microphone at any time during a conversation. Super is the Windows or logo key.
+
+## Contents
+
+| Section | Quick links |
 | --- | --- |
-| Super+V or left click on the Waybar microphone | Start or stop a conversation, including during playback |
-| Super+Shift+V or right click | Open the Voice menu |
-| Ctrl+Super+V | Dictate one phrase directly to the clipboard, even in chat mode |
-| Middle click | Listen for a single command or question |
-| Screen, projects and apps → Ask about the screen | Confirm the provider, select a region and speak one question |
-| Control the screen with Freefall | Open the separate Skydive control bar. Start a session from the bar when ready. |
+| **[Getting started](#choose-a-setup)** | [What works offline](#what-works-offline) · [First run](#first-run) · [Controls](#controls) · [How it works](#how-a-phrase-becomes-an-action) |
+| **[Voice commands](#voice-commands)** | [Workspaces](#workspaces-and-focus) · [Apps and windows](#opening-and-arranging-apps) · [Audio and brightness](#sound-brightness-and-playback) · [Timers](#timers-and-local-answers) · [OMVOID](#omvoid-settings-and-tools) · [Search](#websites-searches-and-research) · [Sequences](#combining-actions) |
+| **[Dictation and editing](#dictation-and-editing)** | [Brave and Alacritty](#brave-and-alacritty) · [Conversations](#conversations) |
+| **[Screen, apps and projects](#screen-apps-and-projects)** | [Screenshots](#ask-about-an-image) · [Buttons and fields](#work-with-the-focused-app) · [Code and files](#ask-about-a-project-or-edit-it) · [Freefall and Skydive](#freefall-and-skydive) |
+| **[Speech and audio](#speech-and-audio)** | [Languages](#input-language-and-reply-language) · [Recognition](#choose-a-recognizer) · [Downloads and voices](#downloads-voices-and-disk-space) · [Pauses and interruptions](#pauses-interruptions-and-media) · [Microphone](#microphone-and-timing) · [Appearance](#appearance) |
+| **[Modes and AI models](#modes-and-ai-models)** | [Routing](#what-happens-to-a-phrase) · [Qwen](#built-in-qwen) · [Intent model](#local-intent-model) · [Providers](#choose-a-provider) · [Keys and privacy](#keys-and-returning-to-local-use) |
+| **[Optional servers and voices](#optional-servers-and-voices)** | [Recognition or playback](#recognition-or-playback) · [Voice plug-ins](#voice-plug-ins) |
+| **[Command line and files](#command-line-and-files)** | [Offline test](#test-one-stage-at-a-time) · [Installation and storage](#installation-and-storage) · [Running a checkout](#running-a-checkout) |
+| **[Troubleshooting](#troubleshooting)** | [Checking ydotoold](#checking-ydotoold) |
 
-If Freefall is missing, the same row reads **Install Freefall…** and opens
-the interactive installer in a terminal. It asks whether to enable ydotoold
-for your user. Open the Voice menu again after installation to launch the bar.
-OMVOID uses its Mango tray helper when available. This shortcut is independent
-of the selected Voice provider and does not pass along the conversation.
+## Choose a setup
 
-**Settings → Appearance** shows the current effect. Keep **Panel** (the
-default), light up the bottom of the screen with **Edge glow**, or
-choose **Halo** or **Ribbons** in the lower right. In a conversation the
-change takes effect immediately. When idle, choosing an effect shows a
-two-second preview with the microphone off. From the terminal, use
-`omvoid-voice effect edge` or replace `edge` with `panel`, `halo` or `ribbons`.
+What do you want to say? Choose a row first. You can change your mind later without reinstalling Voice.
 
-The indicator uses the Pywal palette when available. While listening, its
-animation follows microphone volume. It lets clicks through and keeps a fixed
-size within each style. Long answers turn over two lines at a time.
-Say “Show last answer” or “Покажи последний ответ” to read the most recent
-completed reply in a scrollable window. With optimized Mango blur, keep the
-`no_blur` layer rule for `omvoid-voice` so translucent areas show the window
-underneath. Other layers keep their usual blur.
-
-Optional user effects live in `~/.config/omvoid/voice/effects/NAME.py`.
-Select one in Appearance or with `omvoid-voice effect user:NAME`. Only install
-trusted code. It runs with your user privileges. Use a regular file owned by
-you with no group or world write access. Define
-`draw(cr, width, height, state, level, t, colors)`. The transparent Cairo layer
-is 440 × 86, the level ranges from 0 to 1, time is in monotonic seconds and
-colors are RGB triples for background, foreground, accent, cool and warm.
-Voice draws captions at x=78…418. A broken effect falls back to Panel.
-
-Wait for **Listening** before speaking. Voice shows it after the first audio
-frame arrives from PipeWire. The heading shows who handled the last phrase,
-such as **Local** or **Codex**. Pause briefly after a
-phrase. Say “stop listening” or press Super+V to finish. The default idle
-timeout is 45 seconds. Up to three questions can be in progress. The indicator
-shows the count. You can switch desktops while the model works. The first
-available reply plays first. A streaming reply finishes before the next starts.
-“Cancel answer” or “Отмени ответ” stops the current stream or the newest pending
-question. “Cancel all answers” or “Отмени все ответы” stops them all.
-Voice allows one extra pause of up to three seconds in an
-unfinished question before submitting it. An intervening command takes priority.
-
-Built-in Qwen, Ollama, compatible streaming HTTP services, Claude and Gemini
-can start speaking complete sentences as they arrive. Codex CLI returns a
-finished answer. Code blocks and long web addresses stay on screen. When
-Piper splits a long passage it prepares the next chunk during playback.
-
-In a continuous conversation, **Interrupt replies by voice** lets you talk
-over a spoken answer if PipeWire confirms headphones or a headset and a
-physical microphone. Voice uses `pactl` to check the devices. One-shot tasks pause capture during playback. You can always stop with Super+V.
-
-Two optional audio switches start off. **Interrupt on speakers** is experimental.
-It needs voice interruption, a physical microphone, local PipeWire, `pactl`,
-`pw-cli`, `pw-dump`, `setpriv` and the WebRTC echo cancellation module.
-Voice checks the monitor and microphone links before using the filtered input.
-An unverified route pauses capture during playback. Loud echo can still obscure
-your words. **Lower media volume while listening** lowers active music, movie,
-video and game streams by about 12 dB. It preserves channel balance and leaves
-manual volume changes alone when restoring the original levels.
-
-Voice starts recognizing speech locally during a pause. If you keep talking,
-it discards the provisional result. Only a finished turn can run a command
-or reach a provider. An incomplete command such as “Go to workspace…” gets
-a little more time. **Smart pauses** adds a local model for less predictable
-speech. It can also add about 0.6 seconds when it expects another word.
-
-## Try it
-
-Input, menus, commands and voices support English, Russian, German and Spanish.
-The first setup suggests the desktop language, with English as the fallback.
-**Settings → Input language** selects the recognizer, menu and command vocabulary.
-**Reply language** can follow the input or stay fixed, with two voices per
-language. Changing input preserves an independently selected reply language.
-
-Open **Settings → Local models** to see what is selected, what is already
-on disk and how much is left to download. Press Enter on a model to see how
-it works and which languages it supports. Browsing leaves your settings
-unchanged. The download row appears only when the current setup needs files.
-The total includes shared dependencies. **Disk usage** lists allocated space
-for the current catalogue. Select an unused model and confirm removal while
-Voice is stopped. Shared runtime files and current selections are protected.
-The recommendation considers the CPU count, total RAM and input language.
-It does not change any settings. On systems with at least 8 GiB and four
-logical CPUs it suggests the larger Qwen and, for German or Spanish,
-Parakeet as an alternative to fixed-language Canary.
-
-Choose **Piper → voice → Listen to a sample** to try a voice without saving
-it. A missing voice needs a confirmed download. **Choose this voice** applies it.
-Selecting a voice in a different language changes the reply language. Choosing
-Qwen switches the answer provider to the built-in model and enables private mode.
-
-**Speech and voice → Speech recognition → By language** (CLI profile `auto`) uses
-[Canary 180M](https://huggingface.co/nvidia/canary-180m-flash) for English,
-German and Spanish, with the same input and output language, and
-[GigaAM v3](https://github.com/salute-developers/GigaAM) for Russian.
-The Canary download is shared across its three languages. **Whisper Tiny**
-also uses the chosen language. **Parakeet v3** detects speech language on
-each phrase, which can be unreliable on short commands. Voice remembers
-**By language** or **Whisper Tiny** separately for each input language.
-Explicitly selecting an input language leaves Parakeet and restores that
-language's last fixed choice. Downloaded models stay available. Check
-`omvoid-voice doctor` for the effective profile and `recognition_language`.
-
-If a transcript for English, German or Spanish includes Cyrillic, Voice
-rejects the entire phrase before displaying it, taking actions, copying
-text or contacting a provider. Repeat the phrase when prompted.
-
-| Try saying | Result |
-| --- | --- |
-| “Workspace three”, “Переключись на восьмой рабочий стол” | Switch Mango tags |
-| “Enter fullscreen”, “Exit fullscreen” | Set the requested state and verify the same window |
-| “Включи ночной свет”, “Turn off night light” | Start or stop the Voice instance of Gammastep at 4000 K on compatible displays |
-| “Switch to the next workspace”, “Go to the previous desktop” | Move one tag right or left |
-| “Wechsle zur dritten Arbeitsfläche”, “¿Puedes cambiar al escritorio número tres?” | Go to tag 3 |
-| “Open browser”, “Öffne Dateien”, “Abre la terminal” | Launch a known application |
-| “Open Brave”, “Открой VLC” | Open a visible installed application by name |
-| “Switch to Brave”, “Вернись в Telegram” | Focus one matching window, even on another tag |
-| “Обзор окон”, “Focus right” | Toggle the overview or move focus |
-| “Сделай тише”, “Next track”, “Aumenta el brillo” | Control volume, playback or brightness |
-| “How much disk space is free?”, “Какой заряд батареи?” | Read a local value without asking AI |
-| “Запиши в буфер, привет, мир” | Copy the recognized text for manual pasting |
-| “Set volume to thirty-five percent”, “Яркость 70 процентов” | Set an absolute level from 0 to 100 |
-| “What is the date?”, “Сколько будет два плюс два?” | Answer locally, including simple arithmetic |
-| “Set a timer for five minutes called coffee”, “Отмени таймер” | Start a countdown or cancel the latest timer |
-| “Show timers”, “Cancel timer coffee”, “Отмени все таймеры” | List, cancel by name or cancel all |
-| “Что сейчас играет?”, “Stop playback” | Read the current track or stop playback with playerctl |
-| “Смени голос на Дмитрия”, “Change voice to Ryan” | Switch Piper voice and reply language, keeping input unchanged |
-| “Move this window to workspace three”, “Переключи полноэкранный режим” | Move a Mango client or toggle fullscreen |
-| “Toggle floating”, “Center this window”, “Swap left”, “Next layout” | Use the current Mango layout and window controls |
-| “Close both terminal windows”, “Закрой это окно” | Review the exact Mango clients, then close the approved windows |
-| “Открой настройки звука”, “Open power menu”, “Open clipboard history” | Open the matching desktop control |
-| “Toggle the bar”, “Включи энергосбережение”, “Next wallpaper” | Toggle Waybar, select a power profile or change the background |
-| “Set theme to Rain World”, “Pick a color” | Apply an exact installed theme or copy a selected pixel as hex |
-| “Open example dot org”, “Search GitHub for Mango” | Review the HTTPS destination, then open it in the default browser |
-| “Найди в Википедии Linux”, “Read news about astronomy” | In hybrid mode, review the query, then hear an extract or headlines |
-
-Timers last from one second to 24 hours and accept a single-word label.
-They continue after Voice stops, using a private cancellation pipe and
-`notify-send`. A running notification daemon is needed to see the alarm.
-Power profiles, Dunst, Caffeine, wdisplays and other desktop controls depend
-on the corresponding local programs. “Keep awake for an hour” asks before
-starting Caffeine. “Start screensaver” locks the screen with a black background.
-Animation changes use Mango's runtime setoption and can reapply `exec=` entries.
-
-Browser searches support Google, GitHub and YouTube. Weather and network
-speed open a website after confirmation. Opening a website shares the
-request with that site even in private mode. Direct Wikipedia and Google
-News lookups are available only in hybrid mode and have a separate prompt.
-Their replies stay outside model history.
-
-**Search on a specific workspace.** Try “Open the browser on workspace eight
-and search for MangoWC documentation” or “Открой браузер на восьмом рабочем
-столе и найди документацию по Манго”. Review the destination, search site
-and query together. Voice switches to the requested tag and opens one new
-window with the results. This uses the default browser and Google for a
-plain search. No AI is involved. The browser must support `--new-window`.
-
-“Открой браузер на восьмом столе, терминал на девятом и верни меня обратно”
-also returns to the original workspace. Start with one tag selected. Voice
-checks that the expected new window appeared on the requested monitor and
-tag before continuing. If an app reuses another window or reports an
-unexpected app ID, Voice stops the plan. Completed steps stay in effect.
-
-**Search and explain.** In Hybrid mode with Codex, try “Find the official
-MangoWC docs and explain how blur works” or “Найди документацию MangoWC
-и расскажи, как настраивается размытие”. A separate confirmation shows the
-request. Only this phrase goes to Codex, with live web search enabled for
-that answer. No files, screenshot or earlier chat are included. The answer
-can be read with “Show last answer”. Ordinary Codex replies have web search
-disabled. Both web actions require manual approval even with voice confirmation on.
-
-Voice checks installed desktop entries for an exact, unambiguous match and
-opens the application with no arguments. Hidden entries, terminal launchers
-and elevated shortcuts are excluded. To focus an existing window, Voice uses
-Mango's client ID and verifies the result. Multiple matching windows leave
-focus unchanged.
-
-Numbers from one through nine work as digits, words and ordinals. After
-Mango accepts a workspace change, the next phrase within eight seconds
-can be just a number. Try “Workspace three” followed by “Now five”, or
-“Переключи меня на третий рабочий стол” followed by “А теперь на пятый”.
-Other phrases clear this shortcut. It never carries over between sessions.
-
-Repeating “Open terminal, open terminal” in one breath launches it once.
-Use “Open terminal and then open terminal” to review two launches.
-Try “Go to workspace three, open the browser and
-lower the volume” for a local three-step plan. Check the steps and choose
-**Run actions**. If any part is unrecognized, no partial plan runs.
-`omvoid-voice examples` lists phrases for the current input language.
-`omvoid-voice test "open browser"` previews routing and the argument list
-without executing anything. Recognition can make mistakes. Closing windows requires confirmation. Voice checks the same client IDs,
-processes, application IDs, titles and Wayland handles again before closing.
-A group must have a single application ID and at most ten windows. Voice
-never runs an arbitrary spoken shell command. Clipboard
-history such as cliphist can retain dictated text. Use the dedicated dictation
-shortcut for private text so a misheard prefix cannot turn it into a question.
-
-## Typing and dictation
-
-Click in an editable field with no selection. In a local or hybrid conversation
-say “Type hello world” or “Напечатай вот это вот”. You can also say “Type”
-or “Напечатай”, wait for the text prompt, then dictate one phrase. Voice
-inserts the text immediately in ordinary fields and Brave. Recognition may
-add punctuation or quotes.
-
-| English | Русский | Effect |
+| Goal | Start with | What you get |
 | --- | --- | --- |
-| “Begin dictation” | «Начни диктовку» | Collect several phrases locally. Wait for the dictation indicator. |
-| “New line” | «Перейди на новую строку» | Insert a line break in a multiline field or the current draft. |
-| “New paragraph” | «Новый абзац» | Separate paragraphs in the draft. |
-| “Delete the last word” | «Удали последнее слово» | Remove the word before the cursor or at the end of the draft. |
-| “Stop dictation” | «Закончи диктовку» | Finish the draft and insert it in the original field. |
-| “Cancel dictation” | «Отмени диктовку» | Discard the draft and resume normal listening. |
-| “Select all” | «Выдели всё» | Select all the text in the focused field. |
-| “Paste from clipboard” | «Вставь из буфера обмена» | After approval, read plain text with `wl-paste` and insert it. |
+| “Next workspace”, “Type hello”, “Set a timer for five minutes” | **Private**, AI **Off**, **Local intent model** off | The lightest start. Commands, dictation and built-in system answers work after the speech download. |
+| Short questions on a modest laptop, without a cloud account | **Private** + **Qwen3 0.6B** | Short offline answers. Try a short explanation before relying on it for harder work. |
+| Better offline answers or help with small snippets | **Private** + **Qwen3 4B** | More capacity at the cost of RAM, disk space and CPU time. Use a local service if you already have a suitable model running. |
+| Local desktop control plus detailed answers from an existing account | **Hybrid** + a signed-in CLI or configured API. Start with the intent model off. | Known commands run locally. Recognized open questions can go to the selected provider. |
+| Mostly offline, with selected coding and research questions sent out | **Hybrid** + external provider + **Local intent model** | Qwen classifies unfamiliar phrases locally. Check the [routing rules](#modes-and-ai-models) before using private material. |
+| A conversation in which “Open terminal” should be chat text | **Chat only** + an external provider | Normal spoken desktop commands are disabled in conversation. Dedicated tools such as clipboard dictation remain separate. |
 
-Say dictation controls as separate phrases. Other speech, including “Open
-the browser”, is literal text while dictating. Voice holds back pending
-answers until dictation ends. Silence up to the idle timeout is fine. After
-that, Voice inserts a nonempty draft. “Stop” or stopping Voice discards
-the draft. The limit is 4,096 characters per insertion. If Voice cannot
-start dictation in the selected field it stops listening, so the next phrase
-cannot become a chat request. An insertion error after recording lets the
-conversation continue.
+**Speech recognition, actions and spoken replies have separate settings.** Use the symptom to find which one to adjust.
 
-**Brave** uses Ctrl+V when direct editing is unavailable. This replaces the
-clipboard. **Alacritty** asks “Paste in terminal?” on the Voice panel. Say
-“Yes, confirm”, “Да, подтверждаю”, “Ja, bestätigen” or “Sí, confirmo” in the
-input language within ten seconds. Any other reply or silence cancels the
-paste. This local check is independent of the action plan setting. Alacritty
-uses Shift+Insert and the primary selection, keeping the regular clipboard intact.
+| What happens | Example | What to change |
+| --- | --- | --- |
+| Sound becomes words | You said “workspace eight” but the panel shows the wrong words. | **Input language**, microphone or [recognizer](#speech-and-audio). Start with Canary for English and GigaAM for Russian. |
+| Words become an action or answer | The words are right, but the app did not open or an answer went to the wrong provider. | Check the [command](#voice-commands), installed apps, mode, **AI for questions** and optional local intent model. |
+| An answer becomes sound | The answer is right but spoken in the wrong language or voice. | **Speech and voice → Reply language**, **Voice** and spoken replies. |
 
-Both shortcuts paste one line and never press Enter. Voice checks the Mango
-window again. Without an accessibility tree it cannot identify the field
-or detect a password prompt. Check the cursor before speaking. These shortcuts
-need `wl-copy`, `wl-paste` and access to `ydotoold` through
-`YDOTOOL_SOCKET` or the Void service socket `/run/ydotoold/socket`.
+A mode controls what Voice may do with a phrase. A provider supplies answers. The recognizer listens in all three modes. **Private** keeps external AI providers out of the conversation. A web search, a separately enabled speech server or Freefall can still use the network.
 
-## Screen, projects and apps
+### What works offline
 
-For **Dictate into the focused field** and **Control the active window**, focus
-the target first. Voice snapshots the active Mango client and AT-SPI focus before
-recording. These two tasks are local, including in chat mode. Try “List controls”,
-“Find Save”, “Click Save”, “Fill Name with Anna” or “Read text”. In an ordinary
-private or hybrid conversation use “In this window, click Save” or
-“В этом окне, заполни Имя текстом Анна”. Window control still asks you to
-review each action and checks focus again after confirmation. It rejects password
-fields, terminals, ambiguous matches and direct insertion over a selection.
-It requires AT-SPI controls, `at-spi2-core` and Python GObject introspection.
+**Private** is the default mode. For a fully offline setup keep speech recognition and the Piper voice on this computer, and use the built-in models or turn AI off.
 
-“Open Mousepad and type Hello” waits for a new window with the expected
-application ID and a focused, accessible text field. A reused window or
-unexpected focus change cancels the insertion. Each write is verified.
-“Use my computer to fill Name with Anna then click Save” or “Управляй
-компьютером, заполни Имя текстом Анна, затем нажми Сохранить” requests a
-sequence. A numbered control can distinguish two identical labels. Explicit
-steps work without AI. For other requests after this prefix, an available
-local model can choose from the current exposed controls. Voice refreshes the
-controls between actions and limits the sequence to six steps. Check each
-proposed operation. A confirmed click only proves that the press was sent.
-
-This submenu offers separate, one-shot tasks. For a project or desktop task,
-wait for the listening indicator, speak your request, then review the result.
-The microphone closes for dialogs except for explicitly enabled voice
-confirmation of a desktop plan. Escape cancels.
-Voice waits for Mango to dismiss the dialog before running a plan or
-listening again.
-
-| Command | What happens |
+| Task | What Voice needs |
 | --- | --- |
-| `omvoid-voice type` | Dictate literal text into the focused field. Alacritty requires voice confirmation. |
-| `omvoid-voice computer` | List or find accessible controls, read visible labels, press a named button or replace a named field after review. |
-| `omvoid-voice screen` | Share one region with a vision-capable provider for one question. |
-| `omvoid-voice project` | Ask a question, choose a project folder and inspect the files that would be shared. The response opens in a scrollable window. |
-| `omvoid-voice code` | Propose file edits in the selected folder. Review the colored diff and choose **Apply changes** to write them. |
-| `omvoid-voice plan` | Review up to five desktop actions. Known steps stay local. If needed, you can approve sharing your request and a list of available actions and app names with the selected model. Review the resulting plan separately before running it. |
+| Move between workspaces, start apps, arrange windows, set timers, dictate, combine up to five desktop actions | Local speech and the matching desktop tools. No chat model or account required. |
+| Find a field, press a labeled button or fill a form | The app must expose controls through the Linux accessibility interface (AT-SPI). Explicit instructions work offline. You approve changes. |
+| Explain a concept, interpret a less familiar command or discuss selected text files | A local text model such as Qwen. Enable **Local intent model** for interpreting unfamiliar commands. |
+| Explain an error in a selected screenshot | A model that accepts images, for example a compatible local vision server. Both built-in Qwen models are text-only. The result is an answer about that selection. |
+| Search a website, use external AI or start Skydive | These tasks can use the network. [Freefall](#freefall-and-skydive) opens a separate screen-control session with its own settings. |
 
-For a project, Voice uses ripgrep to list likely source files. It skips hidden
-files, ignored paths, links and common secret names, including API keys
-and service accounts. Always check the preview
-for sensitive data. If there are more than six files you can first share an
-index of names so the model can suggest a subset. The final request contains
-up to six reviewed text files totaling 96 KB. For large projects, choose a
-subfolder. Both built-in Qwen models have a 3,600-byte input budget including
-instructions. Voice checks the file index and contents before review.
-The 0.6B model can produce invalid suggestions even for very small inputs.
+Voice normally works with commands and the controls exposed by the app. If a button is drawn on a canvas and the app supplies no accessible control, Voice cannot click it by reading the pixels. A [screenshot question](#ask-about-an-image) shares only the area you select, with your approval.
 
-Edits must match the reviewed source exactly. Voice can also propose a new
-source file in an existing directory. It checks Python, JSON and Bash syntax
-where applicable, including extensionless scripts with a Bash shebang,
-and refuses stale edits. It does not run the generated
-program, execute a model-provided shell command or commit changes. Writes
-are atomic per file. A later failure can leave earlier steps completed.
+[↑ Contents](#contents)
 
-### Continuing a conversation
+## First run
 
-| Say in a conversation | What is shared |
+1. Open **OMVOID → Controls → Voice** or press **Super+Shift+V**. In a terminal, run `omvoid-voice menu`. See [Running a checkout](#running-a-checkout) if the command is missing.
+2. Select **Set up voice control**. Choose the language you will speak. Choose **By language** for a first test. The star marks a hardware recommendation. The number beside each choice is the remaining download.
+3. Choose **Commands and dictation only** to test the microphone and controls. You can add Qwen or another provider later. No account is needed for this test.
+4. Wait for the download to finish. Setup leaves the microphone off. Press **Super+V** or choose **Start a conversation**. Wait until the panel says **Listening**.
+5. Say “What is the date?” and wait for the answer. Say “Switch to the next workspace”, pause, then “Go to the previous desktop”. Say “Stop listening” or press **Super+V**.
+
+The automatic profile with the default voice downloads about **190 MB for English** or **207 MB for Russian** on a fresh x86_64 installation. Optional AI and smart pause models are extra. Download sizes vary with what is already on disk.
+
+### Controls
+
+| Shortcut or menu entry | When to use it |
 | --- | --- |
-| “Look at my screen, what is this error?” / “Посмотри на экран, что за ошибка?” | After confirmation, select a region for a provider that accepts images. |
-| “About that screenshot…” / “По снимку…” | Send the same selection with a new question. No new capture is taken. |
-| “Look at my project…” / “Посмотри проект…” | Choose a folder and review the files. The final answer runs in the background. |
-| “About the project…” / “По проекту…” | Ask about the previously approved file contents. |
-| “Review the project again…” / “Перечитай проект…” | Select files again in the same folder, with a new review. |
-| “Edit the project…” / “Измени проект…” | Request changes in that folder. Review the files and approve the diff by hand. Ask for a fresh selection after a write. |
-| “Forget context” / “Забудь контекст” | Cancel pending answers and clear the in-memory histories, files and screenshot. |
+| **Super+V** or left-click the Waybar microphone | Toggle a conversation. Press again to stop, including during playback. |
+| **Super+Shift+V** or right-click | Open the menu. Type to filter, press Enter to choose and Esc to go back. |
+| Middle-click or **One command or question** | Listen once and stop. |
+| **Ctrl+Super+V** or **Dictate to clipboard** | Capture a single phrase for manual pasting. |
+| **What can I say?** | View examples for the current input language. Selecting an example does not run it. |
+| **Screen, projects and apps** | Choose a one-shot task. Stop a running conversation to see this row. |
+| **Settings** | Select languages, mode, provider, models, sound and appearance. **Diagnostics** is here too. |
 
-Only an explicit follow-up reuses the selected files or image. Ordinary chat
-has separate history. The selection and conversation disappear when you stop
-Voice. A provider can retain the data it has already received.
+The first menu differs from the one you see after setup. During a conversation the home menu shows **Stop listening**. Most setting changes end the current conversation so old privacy settings cannot persist. Start listening again after saving. Appearance can change live.
 
-## Choose where questions go
+### How a phrase becomes an action
 
-| Mode | Behavior |
-| --- | --- |
-| Local (default) | Match commands and system questions on the device. Other phrases can use the optional built-in model or a selected loopback service. External providers stay disabled. |
-| Hybrid | Run commands and answer system questions locally. Send recognized questions and reasoning requests as text to the selected provider. Ask for a repeat when unsure. |
-| Chat only (`cloud`) | Send chat to the selected external provider. Stop and cancel remain local. Explicit window-control and project-editing commands are rejected. |
+PipeWire supplies audio only while capture is active. A local detector finds speech and pauses. The selected recognizer produces text. Voice checks known commands before asking a model in Private and Hybrid. For example, “Open the browser” starts an app. To try “How do I open the browser?”, enable an answering provider and leave the local intent model off. With commands only, this open question goes unanswered. If a phrase is unfamiliar, pause and try the exact wording from the tables.
 
-Hybrid checks how a phrase begins in the selected input language. For example,
-“Open Brave” stays on the device, while “How do I open Brave?” asks the model.
-An unknown app, an incomplete command or a question mark alone does not
-trigger a request. If recognition fails, read the transcript on the panel
-and repeat the command when **Listening** returns. For a free-form question,
-say “Question”, “Вопрос”, “Frage” or “Pregunta” followed by the request in
-one phrase. A mistaken transcription can still change the meaning. Choose
-**Private** to disable external answers or **Chat only** for open conversation.
-
-**Settings → Advanced → Local intent model** is optional. Known commands
-still run first. For unfamiliar phrases an installed Qwen can suggest a
-reviewable action or answer locally. In hybrid mode only a recognized question
-classified as coding or research may go to the selected external provider.
-The router can be wrong. Ambiguous results request a repeat. The CLI
-`test` command skips model inference. Run `omvoid-voice router on` followed by
-`omvoid-voice setup` to install missing files or upgrade an older runner.
-The session reuses Qwen on a private Unix socket and shuts it down on exit.
-Older installations can still use the one-shot runner.
-
-**Confirm action plans by voice** is off by default. When the microphone
-symbol appears on an eligible desktop plan, say “Yes, confirm”, “Да, подтверждаю”,
-“Ja, bestätigen” or “Sí, confirmo” in the input language. Other answers and
-a ten-second timeout cancel. This option requires local recognition and
-uses the built-in playback path. Window closure, file changes, data sharing
-and app controls still need their own manual confirmation.
-
-The default provider is off. The menu asks for consent before enabling an
-external provider. Selecting a provider on the command line resets the mode
-to local. Enable external answers in a separate step.
+Try the text alone with English selected. This preview neither runs the command nor contacts a model.
 
 ```bash
-# A small offline assistant with no server or account
-omvoid-voice language ru
+omvoid-voice test "Switch to the eighth desktop"
+```
+
+Look for `"route": "command"`, `"action": "workspace"` and `"value": 8`. If this works but speech fails, compare the words on the panel with the example. [Troubleshooting](#troubleshooting) separates recognition, command matching and desktop issues.
+
+[↑ Contents](#contents)
+
+## Voice commands
+
+Use **Private** or **Hybrid** with local speech recognition. Set the input language to English for these examples. Say one quoted phrase at a time. If a command needs a particular app, make sure it is installed first.
+
+The heading on the panel shows who handled a phrase, for example **Local** or **Codex**. A correct local command in Hybrid uses no external AI tokens. A browser search still sends your query to the search engine.
+
+### Workspaces and focus
+
+| Say | What happens |
+| --- | --- |
+| “Switch to the next workspace” or “Go to the previous desktop” | Move one Mango workspace right or left. |
+| “Workspace three” or “Switch to the eighth desktop” | Go to a workspace from 1 to 9. Digits, number words and ordinals work. |
+| “Next window” or “Previous window” | Cycle through windows. |
+| “Focus left”, “Focus right”, “Focus up”, “Focus down” | Focus a neighboring window in that direction. |
+| “Window overview” | Show the overview. Say it again to leave. |
+| “Switch to Brave” or “Return to Telegram” | Focus a single matching window, even on another workspace. |
+
+After a successful workspace switch, you have **eight seconds** to give a number as your very next phrase. Try “Workspace three”, wait for listening to resume, then say “Now five”. A different command or ending the conversation clears the shortcut.
+
+### Opening and arranging apps
+
+| Say | What happens |
+| --- | --- |
+| “Open the browser” or “Open private browser” | Start the default browser normally or in a private window. |
+| “Open terminal” or “Open files” | Launch Alacritty or Nautilus. |
+| “Open editor” or “Open calculator” | Start the configured editor or GNOME Calculator. |
+| “Open Telegram” or “Open Obsidian” | Launch the named app. |
+| “Open Brave” or “Open VLC” | Find a unique installed launcher by name and start it. |
+| “Move this window to workspace three” | Move the focused window to workspace 3. |
+| “Enter fullscreen”, “Exit fullscreen”, “Toggle fullscreen” | Set or toggle fullscreen for the focused window. |
+| “Make Brave fullscreen” | Enter fullscreen only if the focused window belongs to Brave. |
+| “Toggle floating” or “Center this window” | Change floating mode or center the window. |
+| “Swap left” or “Swap right” | Exchange positions with a neighboring window. |
+| “Next layout” | Cycle through Mango window layouts. |
+| “Close this window” or “Close Brave” | Review the current window or the only matching Brave window, then confirm closure. |
+| “Close both terminal windows” or “Close all terminal windows” | Check the list before closing. *Both* requires exactly two windows. *All* accepts one to ten with the same application ID. |
+
+Voice checks the target again before closing a window. It never executes arbitrary shell commands from speech.
+
+**Open** starts an app. **Switch to** looks for an existing window by application ID. If several match, use the overview to pick one. For apps beyond the built-in list, use the name in the application menu. Voice excludes hidden launchers, terminal-based desktop entries and shortcuts that require elevated privileges.
+
+### Sound, brightness and playback
+
+| Say | What happens |
+| --- | --- |
+| “Set volume to thirty-five percent” or “Brightness 70 percent” | Set an absolute level from 0 to 100. |
+| “Volume up” or “Lower the volume” | Raise or lower output volume by 5 points. |
+| “Mute sound” or “Unmute sound” | Mute or restore the audio output. |
+| “Increase brightness” or “Make the screen dimmer” | Change brightness by 10 points on a supported display. |
+| “Play music”, “Pause music”, “Toggle playback”, “Stop playback” | Control the current player through `playerctl`. |
+| “Next track” or “Previous track” | Skip forward or back. |
+| “What’s playing?” | Get the current artist and title if the player exposes them. |
+
+### Timers and local answers
+
+| Say | What happens |
+| --- | --- |
+| “Set a timer for five minutes” | Start a countdown. |
+| “Set a timer for one minute and thirty seconds called tea” | Start a named timer. Use a single word for the name. |
+| “Show timers” | See the number of timers and up to 12 names. |
+| “Cancel timer tea” or “Cancel the last timer” | Cancel the latest timer with that name or the most recent timer. |
+| “Cancel all timers” | Stop all Voice timers. |
+| “What time is it?” or “What is the date?” | Get the local time or date. |
+| “How much disk space is free?” or “How much RAM is free?” | Check the drive containing your home folder or available memory. |
+| “How much battery is left?” | Get battery charge and, when available, an estimated time. |
+| “What is two plus two?” or “Calculate twelve divided by three” | Calculate one operation on two numbers. Subtraction and multiplication work too. |
+
+These answers work with AI turned off. Timers run from one second to 24 hours, continue after listening stops and use desktop notifications. Make sure a notification daemon is running.
+
+### OMVOID settings and tools
+
+| Say | What happens |
+| --- | --- |
+| “Open the menu” or “Open app launcher” | Open the OMVOID menu or the app list. |
+| “Open audio settings” or “Open Bluetooth” | Open the sound mixer or Bluetooth manager. |
+| “Open network settings” or “Open display settings” | Open the network or display controls. If `wdisplays` is missing, Voice can show the output list from `wlr-randr`. |
+| “Open clipboard history” or “Open emoji picker” | Browse previous copies or choose an emoji to copy. |
+| “Pick a color” | Click a screen pixel to copy its hex color. |
+| “Take a screenshot” | Select a region and open it in the screenshot editor. |
+| “Toggle screen recording” | Confirm, then select a region to record. Repeat and confirm to stop the recording. |
+| “Toggle the bar” or “Toggle do not disturb” | Toggle Waybar visibility or pause and resume Dunst notifications. |
+| “Clear notifications” | Confirm dismissal of current notifications. |
+| “Next wallpaper” or “Next theme” | Cycle through backgrounds in the current theme or switch themes. |
+| “Set theme to Rain World” | Select an installed theme by exact name. Spaces map to hyphens in the folder name. |
+| “Enable animations” or “Disable animations” | Change Mango animations for the current session. Mango may run `exec=` entries again when applying options. |
+| “Enable night light” or “Disable night light” | Start or stop Voice’s Gammastep instance at 4000 K on compatible displays. |
+| “Open power menu” | Open the session and power controls. |
+| “Balanced power mode”, “Enable power saver”, “Enable performance mode” | Select a supported power profile through `powerprofilesctl`. |
+| “Keep awake for an hour” or “Resume idle locking” | Confirm a one-hour pause in idle locking with Caffeine, or end the pause. |
+| “Lock the screen” or “Start screensaver” | Confirm a screen lock. The screensaver locks with a black background. |
+| “Show local models” or “Choose an agent” | View Voice models or confirm opening the OMVOID agent selector. |
+| “Next voice”, “Use a male voice”, “Use a female voice” | Switch within the reply language when a matching voice is available. |
+| “Change voice to Ryan” or “Change voice to Irina” | Select a Piper voice and its reply language. Input language stays the same. |
+
+Choosing a Piper voice enables spoken replies and switches away from a voice plug-in or server voice. Voice asks before downloading missing files.
+
+### Websites, searches and research
+
+**Opening a website sends data to that site, including in Private mode.** Review the destination before approving. These browser requests work without an AI provider.
+
+| Say | What happens |
+| --- | --- |
+| “Open example dot org” or “Open example.org in a private window” | Open the HTTPS address in the default browser. |
+| “Search the web for MangoWC documentation” | Open Google results. |
+| “Search GitHub for Mango” or “Search YouTube for jazz” | Open results on that service. |
+| “Open weather” or “Open speed test” | Open wttr.in or Cloudflare’s speed test. |
+
+For an **answer in Voice**, use **Hybrid**. Each of these requests needs manual approval.
+
+| Say | Where the answer comes from |
+| --- | --- |
+| “Search Wikipedia for Linux” | An introductory extract from Wikipedia in the input language. |
+| “Read news about astronomy” | Up to three Google News headlines. |
+| “Find the official MangoWC docs and explain how blur works” | Requires Codex. Only this request goes to Codex with web search enabled for this answer. |
+
+Wikipedia and news queries go directly to those services and stay out of AI chat history. Ordinary Codex replies have web search disabled. The Codex research request excludes earlier chat, files and screenshots.
+
+### Combining actions
+
+Say the whole sequence in one turn. Check the numbered steps and choose **Run actions**. Try these in order of increasing complexity.
+
+1. “Go to workspace three, open the browser and lower the volume” performs three actions in sequence.
+2. “Open the browser on workspace eight and search for MangoWC documentation” requests one new browser window with Google results on workspace 8.
+3. “Open the browser on workspace eight, terminal on nine and take me back” opens both apps and returns to the original workspace.
+
+A local plan supports **up to five steps**. Switching workspaces and launching an app use one step each. You can combine workspace changes, focus, overview, app launches, volume, brightness and playback. A browser or workspace step can also lead into a search. If a clause is unrecognized, Voice rejects the local plan. If an app fails to open during execution, completed steps stay in effect.
+
+For launches on a specific workspace, start with one active workspace on the monitor. Voice checks for a new focused window there. An app that reuses a window elsewhere may stop the plan. The browser needs `--new-window` support.
+
+Saying “Open terminal, open terminal” in one breath counts as one launch. To request two, say “Open terminal and then open terminal”. The optional **Confirm action plans by voice** setting applies to eligible plans. Plans with web links or searches always need manual approval.
+
+[↑ Contents](#contents)
+
+## Dictation and editing
+
+**Pick the destination first.** Click an empty field or place the caret with no text selected. In **Private** or **Hybrid**, say one of the phrases below. Use a scratch document for your first test.
+
+| Goal | What to say or press | Result |
+| --- | --- | --- |
+| Type one phrase | “Type hello world” or “Insert text good morning” | Inserts the words after the command. |
+| Separate the command from the text | “Type”, wait for **Say the text**, then say “Good morning” | The next phrase is the text. |
+| Dictate a paragraph | “Begin dictation”, dictate several phrases, then “Finish dictation” | Voice collects a draft locally and inserts it once. |
+| Copy the words for later | “Copy to clipboard hello world” | Replaces the regular clipboard. Paste it yourself. |
+| Keep the next phrase out of chat | **Ctrl+Super+V** while idle, then dictate | Copies one phrase without sending its contents to the question router. Available even in Chat only. |
+| Dictate once without a command prefix | **Screen, projects and apps → Dictate into the focused field**, or `omvoid-voice type` | Captures one phrase literally, including words that sound like commands. |
+
+**A sample note.** In a multiline editor, say “Begin dictation”. Wait for the panel. Say “Call Anna tomorrow”, pause, say “New paragraph”, then “Bring the notes” and “Finish dictation”. The editor should receive two paragraphs in a single insertion. The recognizer can supply its own punctuation.
+
+| Say as a separate phrase | During long dictation | In an ordinary conversation |
+| --- | --- | --- |
+| “New line” | Add a line break. | Request a line break in an accessible multiline field. |
+| “New paragraph” | Add a blank line. | Use this inside a draft. |
+| “Delete the last word” | Remove the last word of the draft. | Review the word before the caret before deleting it. |
+| “Cancel dictation” | Discard the draft and resume listening. | Use this inside a draft. |
+| “Select all” or “Paste from clipboard” | Recorded literally. | Review the operation on the accessible field. |
+
+While drafting, “Open terminal” is text. “Stop listening” discards the draft and ends the session. The idle timeout finishes a nonempty draft. Each insertion is limited to 4,096 characters. If dictation cannot start, Voice turns off the microphone so the next phrase cannot become a chat request. An insertion error after capture lets a continuous session resume.
+
+### Brave and Alacritty
+
+- **Brave** pastes one line immediately in the address bar or a field on a page using Ctrl+V when direct editing is unavailable. This replaces the regular clipboard. It never presses Enter. To replace a URL, clear the field yourself first.
+- **Alacritty** shows the text on the Voice panel. After **Paste in terminal?** appears, say **“Yes, confirm”** within ten seconds. A different reply or silence cancels the paste. The shortcut uses Shift+Insert and the primary selection, so your regular clipboard stays intact. It inserts one line without Enter. Check the line yourself before running anything.
+- **Other accessible fields** use AT-SPI. Voice checks the field and caret and verifies the inserted text. Editing commands such as deleting a word still require review. If the app lacks the needed interface, dictate to the clipboard.
+
+Voice rechecks the Mango window before insertion. When an app exposes no accessibility tree, Voice cannot tell which field inside that window has focus or detect a password prompt. **Never dictate passwords, tokens or payment details.** A clipboard manager can keep copied text.
+
+Terminal confirmation uses local recognition and built-in speech support, independently of **Confirm action plans by voice**. External speech input, a server voice or a voice plug-in disables this confirmation. The spoken response must match the input language.
+
+## Conversations
+
+For open questions, [choose a provider](#modes-and-ai-models). To practice, ask “What is a workspace?” and then “Explain that in one sentence”. If a question is mistaken for a command, start with “Question” and continue in the same breath. A short pause in an unfinished question can add up to three seconds of waiting.
+
+| Say | Effect |
+| --- | --- |
+| “Show last answer” | Open the last completed answer in a scrollable window. Useful for code or long links. |
+| “Cancel answer” | Stop the current stream or cancel the newest pending question. |
+| “Cancel all answers” | Cancel all pending answers. |
+| “Forget context” | Cancel pending work and clear the session’s chat, selected files and screenshot. |
+| “Stop listening” | End the conversation. **Super+V** also works during playback. |
+
+You can have three questions in progress and still issue commands. The panel shows the pending count. The first available reply starts first. A streaming reply finishes before the next one starts. Built-in Qwen, Ollama, compatible streaming services, Claude CLI and Gemini CLI can return partial answers. Codex CLI returns a finished answer. Code blocks and long URLs stay on screen.
+
+Only the current session holds conversational context. Ordinary answers use a short history per provider, separate from screen and project questions. Forgetting context locally cannot delete data already sent to a service.
+
+[↑ Contents](#contents)
+
+## Screen, apps and projects
+
+Open **Screen, projects and apps** while idle for one-shot tasks. The microphone pauses for review dialogs unless you enable voice approval for eligible action plans. Esc cancels a dialog. For conversation examples in this section, keep local speech recognition enabled.
+
+### Ask about an image
+
+1. Choose a provider and model that accept images. Built-in Qwen and the Gemini CLI integration in Voice do not accept screenshots.
+2. Say “Look at my screen, what does this error mean?” Confirm the named recipient. Drag over only the error message. The selected region is the image that will be shared.
+3. Say “About that screenshot, which button should I use?” to reuse the same image. If the screen changed, request a fresh selection.
+
+With **Ask about the screen** or `omvoid-voice screen`, select the region first and then ask one question. A normal screenshot command invokes the desktop capture tool separately.
+
+### Work with the focused app
+
+In **Control the active window**, say “List controls”. In a conversation, prefix the request with “In this window”. Try the following with an application that exposes AT-SPI controls. Use the label shown by the app, including its language.
+
+| Example | What to expect |
+| --- | --- |
+| “In this window, list controls” | See numbered fields and buttons. |
+| “In this window, find Save” or “In this window, read text” | Find a control by label or display visible text. |
+| “In this window, click Save” | Confirm a button press. If labels repeat, use “In this window, click number 3”. |
+| “In this window, fill Name with Anna” | Review a replacement of the whole field. |
+| “Open Mousepad and type Hello” | Approve the launch, then insertion in a new matching window with an accessible field. Reused windows are rejected. |
+| “Use my computer to fill Name with Anna then click Save” | Review each operation in order. The limit is six steps. |
+
+Explicit control sequences work locally. For less structured goals a local model can choose among exposed controls one step at a time. A successful click means the press was sent. Check the result in the app. For **Plan desktop actions**, see [Combining actions](#combining-actions). A model-assisted plan asks separately before sharing the request and available actions, then again before running the proposed steps.
+
+### Ask about a project or edit it
+
+Start with a small project subfolder and a provider that can handle the files. The built-in models have a small input budget. For a first edit, use a project with a clean Git working tree so the resulting changes are easy to inspect.
+
+| Say in a conversation | What happens |
+| --- | --- |
+| “Look at my project, how does it start?” | Choose a folder, review the proposed data and ask the question. |
+| “About the project, where are the tests?” | Reuse the last approved file contents. |
+| “Review the project again, what changed?” | Re-select files from the same folder and review them again. |
+| “Edit the project, correct the heading in the README” | Review source files and the proposed diff. Only **Apply changes** writes files. Refresh the selection after a write. |
+
+In a conversation, first ask about a project before requesting an edit in the same session. With the one-shot **Ask about a project** and **Propose code changes** entries, speak the request first, then choose a folder and check the file selection.
+
+Voice uses ripgrep, honors ignore rules and skips hidden paths, links, build outputs and common secret filenames. **Inspect the preview yourself.** A normal source file may contain credentials.
+
+If more than six files qualify, you can first approve an index of names for the model to choose from. Pick a smaller folder if the index exceeds 1,000 names or 50,000 bytes. The final selection is at most six text files totaling 96,000 bytes. The provider may have a smaller limit.
+
+Edits must match the reviewed source. New files can be proposed in existing folders. Voice checks supported Python, JSON and Bash syntax and rejects stale edits. It does not run generated programs or commit changes. Writes are atomic per file. A later error can leave earlier edits applied.
+
+### Freefall and Skydive
+
+Choose **Control the screen with Freefall** to open its own control bar. If you see **Install Freefall…**, the menu opens a terminal installer for Linux x86_64. It verifies the release archive, installs it for the current user and offers access to `ydotoold`. Reopen the Voice menu after installation. The Mango tray helper is used when available.
+
+Freefall starts its own session from the bar. It uses its own account and settings. Changing the Voice provider or stopping the Voice microphone does not manage that session. End it in Freefall.
+
+[↑ Contents](#contents)
+
+## Speech and audio
+
+For desktop commands, start with **Settings → Input language** and choose the
+language you actually speak. Then open **Settings → Speech and voice → Speech
+recognition** and select **By language**. Test a short command before changing
+anything else. Saving speech settings from the menu or CLI stops the current
+conversation. Start a new one after any downloads finish.
+
+### Input language and reply language
+
+| To change | Open | What changes |
+| --- | --- | --- |
+| What you speak | **Settings → Input language** | The menu, command vocabulary and fixed-language recognition. Choose English, Russian, German or Spanish. |
+| What you hear | **Settings → Speech and voice → Reply language** | The language requested for answers and the set of voices. **Automatic** follows the input language. A fixed choice stays in place when you change input. |
+| Who reads replies | **Settings → Speech and voice → Voice** | A Piper voice for the reply language. Turn **Read replies aloud** off for text only. |
+
+For example, to speak English and hear Russian replies, set **Input language**
+to **English**, **Reply language** to **Русский** and **Voice** to **Irina**.
+Say “Switch to the next workspace” in English. To make replies follow your
+commands again, select **Automatic** under **Reply language**.
+
+### Choose a recognizer
+
+| Menu choice | CLI profile | Approx. download | When to use it |
+| --- | --- | ---: | --- |
+| By language · [Canary 180M](https://huggingface.co/nvidia/canary-180m-flash) | `auto` | 154 MB | English, German or Spanish. The same download covers all three. Each session uses the selected language. |
+| By language · [GigaAM v3](https://github.com/salute-developers/GigaAM) | `auto` | 170 MB | Russian commands and dictation with punctuation. |
+| Whisper Tiny | `tiny` | 116 MB | Smallest download. Try it on a modest computer and check how well it hears short commands. |
+| Parakeet v3 | `parakeet` | 488 MB | Detects the speech language phrase by phrase. Brief commands can be ambiguous. The command vocabulary still follows **Input language**. |
+
+Sizes cover each recognizer alone. The menu also counts missing shared files.
+**By language** and **Whisper Tiny** are remembered separately for each
+language. Selecting an input language leaves Parakeet and restores that
+language’s fixed choice. With English, German or Spanish selected, Voice
+discards an entire transcript containing Cyrillic. If Voice asks you to
+repeat English commands, check **Input language** and try **By language**.
+
+To save English recognition with Russian replies, run these commands in a terminal.
+
+```bash
+omvoid-voice language en
+omvoid-voice profile auto
+omvoid-voice reply-language ru
+omvoid-voice voice ru-irina
+omvoid-voice setup
+```
+
+To try a single turn with English input and output, use
+`omvoid-voice once --language en`. For a one-turn playback change with your
+usual input language, use `omvoid-voice once --voice en-ryan`. These flags
+leave saved preferences intact. If setup downloads a missing model, run the
+one-turn command again. `omvoid-voice reply-language auto` restores matching
+replies. `omvoid-voice language auto` follows the system locale, falling back
+to English.
+
+**Check the selected language.** Try “Workspace three” in English, «Рабочий стол три» in Russian, „Wechsle zur dritten Arbeitsfläche“ in German or «¿Puedes cambiar al escritorio número tres?» in Spanish. Each should switch to workspace 3. Select the corresponding input language before each test.
+
+### Downloads, voices and disk space
+
+Open **Settings → Local models** or run `omvoid-voice models`. Press **Enter**
+on a model in the menu to read its description and see available actions.
+**Selected** marks an active model. **Downloaded** means its files are
+available. A size next to **Download** shows what is missing. **Download for
+current settings** appears only when the current selection needs files.
+The hardware recommendation considers input language, RAM and CPU count.
+It leaves your current choices alone.
+
+- **Silero VAD** finds speech in the microphone signal. It is required even for commands alone.
+- **[Smart Turn 3.2](https://huggingface.co/pipecat-ai/smart-turn-v3)** estimates whether you have finished speaking. On x86_64 it adds about 43 MB with its dependencies.
+- **Piper** reads replies. While Voice is idle, open **Piper → a voice → Listen to a sample**. Confirm the download if needed. Sampling keeps your previous selection. **Choose this voice** enables local playback, replaces a server voice or plug-in and switches the reply language if necessary.
+- **Qwen** generates text answers. Choosing it here changes the AI provider and switches Voice to **Private** mode.
+
+| Reply language | Automatic Piper voice | Alternative |
+| --- | --- | --- |
+| English | `en-lessac` | `en-ryan` |
+| Russian | `ru-irina` | `ru-dmitri` |
+| German | `de-thorsten` | `de-kerstin` |
+| Spanish | `es-davefx` | `es-carlfm` |
+
+For a saved CLI choice, set the matching reply language before running
+`omvoid-voice voice en-ryan`. Use `omvoid-voice voice off` for silence,
+`omvoid-voice voice on` to resume playback and `omvoid-voice voice auto` to return to the default
+Piper voice. After changing models in the CLI, run `omvoid-voice setup` to
+fetch missing files.
+
+Switching models keeps existing downloads under `~/.local/share/omvoid-voice/`
+by default. To recover space, stop Voice, open **Settings → Local models →
+Disk usage**, pick an unused model and confirm **Remove from disk**. Active
+models and shared files are protected. Disk usage measures unpacked files
+and can differ from the download size.
+
+### Pauses, interruptions and media
+
+Open **Settings → Speech and voice**. Each CLI switch below accepts `on` or
+`off` after its name, for example `omvoid-voice duck on`.
+
+| Setting | CLI switch | When to enable it |
+| --- | --- | --- |
+| Read replies aloud | `voice` | On by default. Turn it off when others can hear your speakers. |
+| Smart pauses | `smart-turn` | Try this if Voice cuts you off mid-sentence. It can wait about 0.6 seconds longer for an unfinished phrase. Run `omvoid-voice setup` after enabling it in the CLI. |
+| Interrupt replies by voice | `interrupt` | On by default for continuous conversations. Start speaking during a reply if PipeWire recognizes a headset or headphones and a physical microphone. |
+| Interrupt on speakers | `speaker-interrupt` | Experimental, off by default. Enable voice interruption first. Use only when echo cancellation works reliably. |
+| Lower media volume while listening | `duck` | Off by default. Lowers active music, movie, video and game streams by about 12 dB during a session. Voice restores levels afterwards and respects manual volume changes. |
+
+Ordinary pauses work without Smart Turn. Voice can start transcribing locally
+during a pause and discard that draft if speech resumes. Only the finished
+phrase can trigger an action. Server recognition hides the local recognizer
+and smart pause controls and disables capture during playback.
+
+Interruption and media volume control use `pactl` with local PipeWire.
+Speaker interruption also needs `pw-cli`, `pw-dump`, `setpriv` and PipeWire’s
+WebRTC echo cancellation module. If Voice cannot verify the microphone and
+output route, it pauses capture during playback. Single-turn tasks do this
+as well. You can always stop with **Super+V**.
+
+### Microphone and timing
+
+Voice uses the default PipeWire input. To select a specific microphone,
+run `pactl list short sources` and copy its source name from the second
+column. Avoid entries ending in `.monitor`, which capture playback. Stop
+Voice and edit the relevant keys in `~/.config/omvoid/voice.json`. Preserve
+your other settings and use valid JSON. Restart Voice to apply the changes.
+
+| Key | Default | Adjustment |
+| --- | --- | --- |
+| `microphone` | `""` | Use a quoted source name or restore the empty string for the system default. |
+| `silence_ms` | `550` | Pause threshold in milliseconds, 250–2000. Try `800` if you often pause between words. |
+| `idle_timeout` | `45` | Seconds of inactivity before listening ends, 5–600. |
+| `speed` | `1.0` | Piper speech rate, 0.5–2.0. Try `0.9` for slower playback. |
+
+[↑ Contents](#contents)
+
+## Modes and AI models
+
+In **Settings**, choose **AI for questions** and then **Mode**. Under **Advanced**, leave **Local intent model** off for the first test. Start listening again after changing these settings.
+
+### What happens to a phrase?
+
+| Mode | How Voice handles ordinary speech |
+| --- | --- |
+| **Private** (`local`, default) | Known commands and system questions stay on the device. With a local AI selected, unmatched speech can become a local question. External AI answers are disabled even if the provider is still saved. |
+| **Hybrid** (`hybrid`) | Commands and system questions run locally first. With the router off, recognized questions go to the chosen provider. Unclear commands normally prompt a repeat. Requires a provider, which can also be local. |
+| **Chat only** (`cloud`) | Ordinary speech goes to the external provider as chat. Saying “Open the browser” can send those words to the provider. It will not open the browser. Stop and cancel still work. Explicit typing, window control and project edits are blocked in the conversation. |
+
+Try “Open the browser” and “How do I open the browser?” in Hybrid. The first is an action, the second a question. For an unusual question, say “Question, explain how a window manager works” in one breath. Voice uses the beginning of the phrase in your selected input language. A question mark alone is insufficient. Recognition errors can change where text goes.
+
+**Private controls AI answers.** Searching the web still contacts a website. A speech server or third-party voice plug-in can also transmit data independently. To keep speech and answers on the computer, use offline recognition, Piper and either **Off** or built-in Qwen. Check the behavior of any local server you run.
+
+### Built-in Qwen
+
+| Model | Download on x86_64 | When to choose it |
+| --- | --- | --- |
+| **[Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)** | About 421 MB including the CPU runtime | Start here for quick definitions and simple questions. Check its answers. It can produce invalid plans and code edits even for small tasks. |
+| **[Qwen3 4B](https://huggingface.co/unsloth/Qwen3-4B-GGUF)** | About 2.50 GB of weights plus the same runtime if missing | Try it for more demanding text questions. Expect more memory use and a longer wait on CPU. Setup recommends it from 8 GiB of total RAM and four available logical CPUs. |
+
+These are download sizes. Actual memory use also includes the speech models, the conversation and your other apps. If the desktop slows down, try 0.6B or disable AI answers and the router. Both models use CPU-only [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13368) with Q4_K_M weights, a 4,096-token context, a 3,600-byte input budget including instructions and up to 128 generated tokens per answer. For large files or long replies, choose a suitable server model. For screenshots, choose an image-capable model. Built-in Qwen and Gemini CLI accept text only.
+
+To try the small model without a microphone, run the following commands after initial speech setup.
+
+```bash
 omvoid-voice brain builtin
 omvoid-voice setup
-omvoid-voice ask "Сколько дней в неделе?"
-
-# Use the larger offline model with the same CPU runtime
-omvoid-voice brain builtin 4b
-omvoid-voice setup
-
-# A model already installed in Ollama, or a local OpenAI-compatible service
-omvoid-voice brain ollama qwen3:4b
-omvoid-voice brain local MODEL --endpoint http://127.0.0.1:1234/v1
-
-# An installed, signed-in CLI. A model name after the CLI is optional.
-omvoid-voice brain agent codex
-omvoid-voice mode hybrid
-omvoid-voice test "Объясни, что такое Wayland"
-
-# Disable external answers immediately
-omvoid-voice mode local
+omvoid-voice ask "Explain a virtual desktop in one sentence"
 ```
 
-The CLI choices are Codex, Claude and Gemini. Gemini uses `GEMINI_API_KEY`.
-The API choices are `brain openai MODEL` (`OPENAI_API_KEY`),
-`brain openrouter MODEL` (`OPENROUTER_API_KEY`) and
-`brain custom MODEL --endpoint https://example.org/v1 --key-env VOICE_API_KEY`.
-The menu can check sign-in for Codex and Claude separately from CLI detection.
-For API keys, choose an environment variable or the desktop keyring via
-`secret-tool`. Keyring mode stores only `@keyring` in preferences. A custom
-service uses a separate key for each HTTPS host, port and API path.
-Missing keys never cause a switch to a different source.
+Check for a concrete explanation. In Mango, a workspace groups windows so you can switch between groups on the same monitor. If the model talks about online collaboration instead, the model answered poorly even though speech recognition was never involved.
 
-For environment variables, a service inherits its
-environment from runsvdir. A key exported in a later terminal is available
-to `omvoid-voice start` in that terminal. External providers can charge for
-use, apply account limits and retain requests according to their own settings.
+To switch, run `omvoid-voice brain builtin 4b` followed by `omvoid-voice setup`. Both models can remain installed and share the runtime. Voice normally keeps one model loaded for the session over a private Unix socket. Older installations can run once per request until setup upgrades the runtime.
 
-Speech input and synthesis run locally by default. The provider gets the question
-and up to four recent question/answer pairs from this session. Ordinary chat
-replies cannot run actions. Screen input requires an explicit request and a
-region selection. The built-in Qwen model and Gemini CLI accept text only.
-For loopback services, check how the service itself handles data and which
-model it runs. Voice does not automatically switch providers after an error.
+### Local intent model
 
-### Optional speech backends
-
-**Advanced → Speech server** accepts a trusted HTTPS URL for a server
-compatible with Omarchy Local AI. Set `OMVOID_VOICE_SERVER_KEY` in the
-environment that starts Voice. Configuring an address alone sends nothing.
-Select **Send audio to server** to transmit completed speech segments.
-Desktop actions, dictation, external AI, speculative uploads and interruption
-are disabled. Voice displays transcripts and can answer questions with the
-selected local AI. If the server reports a supported language and reply
-language is automatic, Voice can answer in that language. Playback needs an
-installed voice. File transcription with `transcribe` stays local.
-
-With local recognition you can instead select **Server voice**. This sends
-reply text to the configured server for synthesis, including replies from a
-private AI. Use Piper to keep both speech directions on the device.
-
-For a trusted voice plug-in, put an executable named `NAME` in
-`~/.config/omvoid/voice/voices/` and list supported language codes separated
-by spaces in `NAME.languages` (default `en`). The executable receives UTF-8
-text on stdin and `OMVOID_VOICE_LANGUAGE`, `OMVOID_VOICE_NAME` and
-`OMVOID_VOICE_SPEED` in the environment. Write mono signed 16-bit WAV or
-raw 24 kHz signed 16-bit little-endian PCM to stdout. Select it in Advanced.
-Plug-ins run with your privileges and can send text elsewhere.
-
-## Installation and diagnostics
-
-New installations include the controls and a dormant user service. Setup
-downloads [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx), Silero VAD,
-a recognizer and the selected Piper voice. With the default voice on x86_64
-the first download is about 190 MB for English or 207 MB for Russian.
-Whisper Tiny is smaller and can struggle with short commands.
-
-Optional [Smart Turn 3.2](https://huggingface.co/pipecat-ai/smart-turn-v3)
-adds about 43 MB on x86_64, including NumPy and ONNX Runtime. Turning on
-**Smart pauses** in the menu offers the download. From the CLI, run
-`omvoid-voice smart-turn on` and then `omvoid-voice setup`. Ordinary pauses
-work without these files.
-
-Optional [Qwen3 0.6B](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF)
-with [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b13368)
-adds about 421 MB on x86_64. [Qwen3 4B](https://huggingface.co/unsloth/Qwen3-4B-GGUF)
-uses the same runtime and about 2.50 GB of weights. Both are CPU-only Q4_K_M
-models, limited to 128 generated tokens per reply.
-Setup verifies each download against pinned SHA-256 values. It requires
-glibc, x86_64 or aarch64 and CPython 3.11–3.14. The desktop uses PipeWire,
-Mango, Rofi and GTK layer shell. On older systems the overlay packages are
-`gtk-layer-shell python3-gobject python3-cairo`.
+Turn this on if you prefer to phrase commands more freely, or want to reduce external requests in Hybrid. Known commands still run first. For unfamiliar speech, a local Qwen can propose a single action for approval. It can also answer general questions. In Hybrid with an external provider, ordinary questions classified as coding or research can go to that provider. Explicit requests involving a project, the screen or live web research have their own checks. Classification can be wrong. If classification fails or the result is unclear, Voice asks you to repeat the phrase.
 
 ```bash
-omvoid-voice models                     # local models, selection and missing files
-omvoid-voice doctor                     # tools, languages and pending downloads
-omvoid-voice profile auto               # by language, or choose tiny or parakeet
-omvoid-voice reply-language en
-omvoid-voice voice off                  # use on to restore speech
-omvoid-voice once --voice ru-irina      # override playback for one invocation
-omvoid-voice say --language en "Hello"
-omvoid-voice voice-confirm on
-omvoid-voice speech-server off         # also turn off server input and playback
-omvoid-voice interrupt on               # enable voice interruption on a verified route
-omvoid-voice speaker-interrupt on       # opt in to WebRTC on speakers
-omvoid-voice duck on                    # lower media volume during the session
-omvoid-voice smart-turn off             # use ordinary pauses and command prefixes
-omvoid-voice setup --yes               # fetch only the configured assets
-omvoid-voice start                      # run in this terminal
-omvoid-voice stop
-omvoid-voice transcribe sample.wav      # mono 16 kHz 16-bit PCM, up to 30 s
-omvoid-voice voice on
+omvoid-voice router on
 omvoid-voice setup
-omvoid-voice say --output test.wav "Hello"
+omvoid-voice doctor
 ```
 
-Preferences live in `~/.config/omvoid/voice.json`. The optional `microphone`
-field selects a PipeWire target. Other adjustments include `idle_timeout`
-and provider `timeout` in seconds, `silence_ms` for pauses and `speed` for
-speech. Models live under `~/.local/share/omvoid-voice/`. The XDG configuration
-and data directories are respected. Voice keeps conversation history in
-memory for the current session. Waybar reads only operational status from
-the runtime directory.
+Check `router`, `local_model`, `mode` and `brain` in the output. The router uses the selected built-in Qwen when possible. With a different provider it prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. The router can still return local answers when **AI for questions** is **Off**. Disable it with `omvoid-voice router off` for predictable command matching or to send ordinary questions straight to your chosen provider in Hybrid.
 
-The service in `~/.config/service/omvoid-voice/` has a `down` marker.
-The installed toggle uses `sv once` when the user supervisor is available.
-A separate checkout runs in the foreground, so you can try its
-`bin/omvoid-voice menu` before deploying keybindings or starting a service.
-Set `OMVOID_VOICE_HOME` to an absolute, private directory to keep a preview's
-`voice.json` and `models/` separate from the installed desktop.
-To run the offline tests from the checkout, use
-`python3 -IB -m unittest discover -s default/voice/tests`.
+**Confirm action plans by voice** is a separate switch under **Advanced**, off by default. Use `omvoid-voice voice-confirm on` to enable it. When a plan shows a microphone, say “Yes, confirm” within ten seconds. Any other response or silence cancels the plan. Window closures, file edits, data sharing and app controls keep their manual checks. Alacritty always requires its own voice confirmation.
+
+### Choose a provider
+
+1. Open **Settings → AI for questions**. Choose a provider and, where prompted, a model identifier. For Codex CLI and Claude CLI, **Check sign-in** tests the account separately from finding the executable.
+2. Selecting a local option activates **Private**. Approving an external provider in the menu activates **Hybrid**. For free conversation choose **Settings → Mode → Chat only** or run `omvoid-voice mode cloud` with an external provider selected.
+3. Run `omvoid-voice doctor` to check the active configuration. Use `omvoid-voice test "How do I open the browser?"` to preview rule matching without calling AI or executing an action. It skips the intent model. `omvoid-voice ask "Explain Wayland briefly"` tests a real answer from the selected provider and may incur charges. Use a live session to test routing by Qwen.
+
+**With the CLI, every `brain` selection resets the mode to `local`.** Enable external answers separately, after selecting the provider. For example, with a signed-in Codex CLI and local speech recognition, run these commands.
+
+```bash
+omvoid-voice brain agent codex
+omvoid-voice router off
+omvoid-voice mode hybrid
+omvoid-voice test "Explain how a window manager works"
+```
+
+Choose one provider command below. Replace `MODEL` with the exact model identifier available to you and example URLs with your own addresses.
+
+| Provider command | Requirements and use |
+| --- | --- |
+| `omvoid-voice brain ollama qwen3:4b` | Ollama running on this computer with the named model already installed. The default port is 11434. Voice rejects model names ending in `:cloud` or `-cloud`. |
+| `omvoid-voice brain local MODEL --endpoint http://127.0.0.1:1234/v1` | A local server that supports Chat Completions. Both local server options require `localhost`, `127.0.0.1` or `::1`. |
+| `omvoid-voice brain agent codex` | Installed, signed-in Codex CLI. Explicit live web research with review requires this provider and Hybrid. |
+| `omvoid-voice brain agent claude` | Installed, signed-in Claude CLI. |
+| `omvoid-voice brain agent gemini` | Installed Gemini CLI with `GEMINI_API_KEY`. |
+| `omvoid-voice brain openai MODEL` | OpenAI API with `OPENAI_API_KEY`. |
+| `omvoid-voice brain openrouter MODEL` | OpenRouter API with `OPENROUTER_API_KEY`. |
+| `omvoid-voice brain custom MODEL --endpoint https://example.org/v1 --key-env VOICE_API_KEY` | A trusted HTTPS Chat Completions service. Omit credentials, query parameters and fragments from the URL. |
+
+A model name after a CLI provider is optional. Voice never silently retries with another provider. Ordinary chat answers cannot run desktop actions. A request can include up to four recent question and answer pairs from the same conversation history. Stopping Voice clears its in-memory history. Outside providers can retain requests, apply account limits and charge for usage.
+
+### Keys and returning to local use
+
+For key-based providers the menu offers **Environment variable**, **Save or replace key in keyring** and **Use key from keyring**. The latter two require `secret-tool` and a working desktop keyring. Preferences store the variable name or `@keyring`. Custom service keys are scoped to their HTTPS host, port and API path. Voice uses only the chosen credential source.
+
+Pass the **variable name** to `--key-env`. Keep secret values out of commands and `voice.json`. A variable exported in a terminal reaches `omvoid-voice start` launched from that terminal. The supervised service inherits its environment from runsvdir. If answers work only in your terminal, check the service environment or use the keyring.
+
+Run `omvoid-voice mode local` to block external AI answers while keeping the provider selection. For example, after using Codex in Hybrid, you can switch to Private for a meeting and later return with `omvoid-voice mode hybrid`. The local intent model can still respond while in Private.
+
+For commands and dictation without a language model, run both commands below. Previously downloaded models remain on disk.
+
+```bash
+omvoid-voice router off
+omvoid-voice brain off
+```
+
+[↑ Contents](#contents)
+
+## Appearance
+
+Open **Settings → Appearance**. The menu previews the chosen effect for two
+seconds when idle, with the microphone off. During a conversation the effect
+changes in place. You can also run `omvoid-voice effect edge`.
+
+| Style | CLI value | Location |
+| --- | --- | --- |
+| Panel | `panel` | Compact default panel at the bottom center |
+| Edge glow | `edge` | Soft light and waves across the bottom edge |
+| Halo | `halo` | Animated ring at the lower right |
+| Ribbons | `ribbons` | Flowing lines at the lower right |
+
+The indicator responds to microphone volume while listening, lets clicks
+through and pages long captions two lines at a time. The GTK/Cairo indicator
+reads `~/.cache/wal/colors.json`. The Rofi menu uses
+[`menu.rasi`](../default/voice/menu.rasi) and imports
+`~/.cache/wal/colors-rofi.rasi` when present. Both have built-in fallback
+colors. If a transparent effect appears to cut through windows to the wallpaper,
+check the `no_blur` rule for the `omvoid-voice` layer in
+[Mango’s layout configuration](../config/mango/conf/layout.conf).
+
+**Custom effects.** Put trusted Python code in
+`~/.config/omvoid/voice/effects/NAME.py` and select it in the menu or run
+`omvoid-voice effect user:NAME`. Use a regular file owned by you, with no
+group or world write permission. The code runs with your privileges. Define
+`draw(cr, width, height, state, level, t, colors)` for a transparent 440 × 86
+Cairo surface. The level is 0–1, time is monotonic seconds and the five RGB
+triples are background, foreground, accent, cool and warm. Leave horizontal
+space from x=78 to x=418 for captions. If the effect fails, Voice falls back
+to Panel.
+
+## Optional servers and voices
+
+Skip this section if offline recognition and Piper work for you. External speech services are separate from the AI provider. They require a trusted HTTPS server compatible with the Omarchy Local AI speech protocol and a bearer key in `OMVOID_VOICE_SERVER_KEY` in the environment that starts Voice.
+
+### Recognition or playback
+
+Open **Settings → Advanced → Speech server** or set an address with `omvoid-voice speech-server https://speech.example.org`. Replace the example address and leave credentials out of the URL. Saving the address alone sends no audio. Listing voices with `omvoid-voice server-voices` contacts the server.
+
+| Option under Advanced | CLI equivalent | What leaves the device |
+| --- | --- | --- |
+| **Send audio to server** | `omvoid-voice remote-stt on` | Completed microphone segments for transcription. Voice shows the transcript. Recognized questions can use a selected local AI. Desktop actions, dictation, external AI, speculative uploads and interruption are disabled. Playback stays local. |
+| **Server voice** | `omvoid-voice server-voice NAME` | Reply text for synthesis, including answers from a private model. Choose a name returned by `server-voices`. Recognition stays local. |
+
+Before enabling server recognition from the CLI, disable any server voice or plug-in with `omvoid-voice voice auto`. To switch back to local recognition, run `omvoid-voice remote-stt off` and `omvoid-voice setup`. With automatic reply language, Voice can follow a supported language reported by the server if its playback voice is installed. `omvoid-voice transcribe sample.wav` always uses local recognition. Voice confirmations require local recognition and built-in playback, so a server voice or plug-in prevents terminal pastes and voice approval of plans.
+
+### Voice plug-ins
+
+A trusted local executable can supply another voice. Place `NAME` in `~/.config/omvoid/voice/voices/` and list supported language codes separated by spaces in `NAME.languages`, for example `en ru`. Without that file the default is English. Use a regular executable owned by you or root, without group or world write permission or symlinks. Select **Advanced → Voice plug-in** or run `omvoid-voice tts-adapter NAME`.
+
+The executable receives UTF-8 text on standard input and `OMVOID_VOICE_LANGUAGE`, `OMVOID_VOICE_NAME` and `OMVOID_VOICE_SPEED` in its environment. Return mono 16-bit PCM WAV at 8–96 kHz or raw signed 16-bit little-endian mono PCM at 24 kHz on standard output. The limit is 15 seconds and 12 MiB per call. Plug-ins run with your privileges and can send text elsewhere.
+
+To restore local speech in both directions and keep your AI provider selection, run these commands.
+
+```bash
+omvoid-voice speech-server off
+omvoid-voice voice auto
+omvoid-voice setup
+```
+
+[↑ Contents](#contents)
+
+## Command line and files
+
+Run these commands in a terminal as your desktop user. If you use a separate checkout, follow [Running a checkout](#running-a-checkout) first. For all options, run `omvoid-voice --help` or, for example, `omvoid-voice once --help`.
+
+| Command | What it does |
+| --- | --- |
+| `omvoid-voice menu`, `omvoid-voice examples` | Open the menu or print examples in the input language. |
+| `omvoid-voice status`, `omvoid-voice doctor`, `omvoid-voice models` | Inspect the session, check the environment or list models. None starts listening. |
+| `omvoid-voice setup` | Fetch missing files. Use `omvoid-voice setup --yes` only after checking the selected models and download size. |
+| `omvoid-voice` or `omvoid-voice toggle` | Start or stop a conversation. If files are missing, run setup first and leave the microphone off. |
+| `omvoid-voice start`, `omvoid-voice stop` | Run in the foreground to see errors, or stop an active session from another terminal. |
+| `omvoid-voice once`, `omvoid-voice dictate`, `omvoid-voice type` | Listen for one request, dictate into the clipboard or type into the focused field. A terminal launching `type` can itself have focus. |
+| `omvoid-voice screen`, `omvoid-voice computer`, `omvoid-voice plan` | Ask about a region, work with a window or review desktop actions. |
+| `omvoid-voice project`, `omvoid-voice code` | Choose a folder to ask about or review proposed edits. |
+| `omvoid-voice waybar` | Stream status updates for the bar. Press Ctrl+C to stop the stream. |
+
+### Test one stage at a time
+
+With local speech, English input and the Lessac voice installed, try this in an empty folder. The optional test uses `ffmpeg` to convert the voice output to the format required by the recognizer.
+
+```bash
+omvoid-voice say --voice en-lessac --output voice.wav "Switch to the next workspace"
+ffmpeg -nostdin -loglevel error -i voice.wav -ac 1 -ar 16000 -c:a pcm_s16le voice-check.wav
+omvoid-voice transcribe voice-check.wav
+omvoid-voice test "Switch to the next workspace"
+```
+
+`say` creates a WAV file. After conversion, `transcribe` prints what the local recognizer heard. `test` checks the words against the rules without switching workspaces. To test the microphone, use **One command or question** and ask “What time is it?”. To test playback, try `omvoid-voice say --voice en-lessac "Hello"`. The local file decoder accepts mono 16 kHz, signed 16-bit PCM WAV up to 30 seconds. It never performs the spoken action. Use `ask` only when you want an actual answer from the configured provider.
+
+### Installation and storage
+
+OMVOID includes the controls. First setup downloads the Sherpa-ONNX CPU runtime, Silero, the recognizer and any selected voices or optional models. It checks SHA-256 hashes against the [speech catalog](../default/voice/catalog.json) and the [Qwen and llama.cpp download list](../default/voice/local_ai.py). Local speech needs glibc, x86_64 or aarch64, and CPython 3.11–3.14. The desktop uses Mango, PipeWire, Rofi, GTK and Cairo. On older installations check `gtk-layer-shell`, `python3-gobject`, `python3-cairo` and `at-spi2-core`. For programmatic paste shortcuts you also need `wl-clipboard` and `ydotool` with its daemon.
+
+| Default location | Contents |
+| --- | --- |
+| `~/.config/omvoid/voice.json` | Preferences. Stop Voice and back up the file before editing. In addition to the [microphone settings](#microphone-and-timing), `timeout` controls provider wait time in seconds, 60 by default, range 1–300. |
+| `~/.local/share/omvoid-voice/` | Downloaded models and runtimes. The settings and data directories follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. |
+| `$XDG_RUNTIME_DIR/omvoid/voice/status.json` | Operational status for the bar. The fallback directory is `~/.local/state/omvoid/voice/`. Conversation history stays in memory for the session. |
+| `~/.config/service/omvoid-voice/` | The `down` marker keeps the runit user service idle. The installed toggle uses `sv once` when supervised. You can leave the marker in place. |
+
+The [English](../default/voice/commands/en.json), [Russian](../default/voice/commands/ru.json), [German](../default/voice/commands/de.json) and [Spanish](../default/voice/commands/es.json) dictionaries contain command words and synonyms. Voice also uses rules for numbers, app names, questions and sequences. Use `test` to check a complete phrase.
+
+### Running a checkout
+
+From the root of an OMVOID checkout that contains `bin/omvoid-voice`, run the following in a Mango session. This gives the preview its own preferences and model downloads.
+
+```bash
+export OMVOID_VOICE_HOME="$HOME/.local/share/omvoid-voice-preview"
+mkdir -p -m 700 "$OMVOID_VOICE_HOME"
+./bin/omvoid-voice menu
+```
+
+Keep this terminal open. Replace `omvoid-voice` in the examples with `./bin/omvoid-voice` and keep the same environment. For example, use `./bin/omvoid-voice start` after setup. The preview runs in the foreground. Desktop shortcuts still point at the installed copy. Both use the same session lock, so stop one before starting the other. The offline test suite runs with `python3 -IB -m unittest discover -s default/voice/tests`.
+
+[↑ Contents](#contents)
+
+## Troubleshooting
+
+Start with **Settings → Diagnostics** or `omvoid-voice doctor`. Look at `config` and `data` first if two copies of Voice appear to disagree.
+
+| Symptom | What to check |
+| --- | --- |
+| Setup ended and nothing is listening | This is expected. Check `missing_assets` and `download_mb`. When ready, press **Super+V** again. If the panel says it is already listening, use `omvoid-voice status` and `omvoid-voice stop`. |
+| No speech detected, or the last words are cut off | Wait for **Listening**. Check the default input, then [microphone and timing](#microphone-and-timing). Compare live speech with the WAV test above. |
+| English commands produce Cyrillic or repeated prompts | Check `language`, `recognition_language` and `profile`. For English choose **English** as the input language and **By language** for recognition and check for `en` and `canary`. End the previous session. The keyboard layout and reply language do not select the recognizer. |
+| The words look right, but the workspace never changes | Use `test` with the exact words. Check for `command` and `workspace`. Use Private or Hybrid with `remote_stt` off, a running Mango session and `mmsg` available. |
+| A question goes to an unexpected model, or there is no answer | Inspect `mode`, `brain`, `router` and `local_model`. Check CLI sign-in or key access. Review [how questions are routed](#modes-and-ai-models). |
+| There is text but no audio | Check `voice`, run `omvoid-voice voice on` and `omvoid-voice setup`, then try `say`. For interruptions on speakers inspect `aec_active` during a conversation. |
+| Voice asks for a cursor, or pastes nothing | Keep the same window focused with an empty editable field. Check `at_spi`, `missing_tools` and [Brave and Alacritty](#brave-and-alacritty). If the field is unavailable, use **Ctrl+Super+V** and paste manually. |
+| A review window appears or the microphone is busy | Check the listed steps. Approve the intended plan or cancel it with Esc before the next phrase. Use [explicit dictation](#dictation-and-editing) for a simple insertion. |
+| The indicator is missing or shows the wallpaper | Check `hud`, the GTK packages and the Mango layer rule in [Appearance](#appearance). |
+
+### Checking ydotoold
+
+For Brave and Alacritty paste shortcuts on Void, check the daemon and your access from the same account that runs Voice.
+
+```bash
+sv status /var/service/ydotoold
+ls -l "${YDOTOOL_SOCKET:-/run/ydotoold/socket}"
+id -u
+id -g
+```
+
+If the package is installed and the service is disabled, `omvoid-service-enable ydotoold` enables it. On the OMVOID package, check `YDOTOOL_SOCKET_OWNER` in `/etc/sv/ydotoold/conf`. Use the numeric user ID and group ID printed above, separated by a colon, for example `YDOTOOL_SOCKET_OWNER=1000:1000` **only if both IDs are 1000**. After a change, restart the enabled service with `sudo sv restart /var/service/ydotoold`. Check ownership again. The socket permits simulated input, so keep access limited to the intended user. If the socket path is custom, make `YDOTOOL_SOCKET` available to the process that launches Voice.
+
+[↑ Contents](#contents)
