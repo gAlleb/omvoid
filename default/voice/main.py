@@ -307,7 +307,7 @@ def parser():
         if name in ("start", "once", "toggle"):
             q.add_argument("--voice", choices=[v for pack in models.VOICES.values() for v in pack])
             q.add_argument("--language", choices=LANGUAGES)
-    commands.add_parser("type", help="insert reviewed dictation into the focused accessible field")
+    commands.add_parser("type", help="dictate into the focused field or confirm a terminal paste by voice")
     commands.add_parser("computer", help="inspect or operate the active accessible window locally")
     commands.add_parser("project", help="ask about files in a folder you select")
     commands.add_parser("code", help="review proposed edits before applying them")

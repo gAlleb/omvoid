@@ -219,8 +219,9 @@ shortcut for private text so a misheard prefix cannot turn it into a question.
 
 Click in an editable field with no selection. In a local or hybrid conversation
 say “Type hello world” or “Напечатай вот это вот”. You can also say “Type”
-or “Напечатай”, wait for the text prompt, then dictate one phrase. Check the
-recognized text before accepting. Recognition may add punctuation or quotes.
+or “Напечатай”, wait for the text prompt, then dictate one phrase. Voice
+inserts the text immediately in ordinary fields and Brave. Recognition may
+add punctuation or quotes.
 
 | English | Русский | Effect |
 | --- | --- | --- |
@@ -228,7 +229,7 @@ recognized text before accepting. Recognition may add punctuation or quotes.
 | “New line” | «Перейди на новую строку» | Insert a line break in a multiline field or the current draft. |
 | “New paragraph” | «Новый абзац» | Separate paragraphs in the draft. |
 | “Delete the last word” | «Удали последнее слово» | Remove the word before the cursor or at the end of the draft. |
-| “Stop dictation” | «Закончи диктовку» | Review the entire draft once before insertion. |
+| “Stop dictation” | «Закончи диктовку» | Finish the draft and insert it in the original field. |
 | “Cancel dictation” | «Отмени диктовку» | Discard the draft and resume normal listening. |
 | “Select all” | «Выдели всё» | Select all the text in the focused field. |
 | “Paste from clipboard” | «Вставь из буфера обмена» | After approval, read plain text with `wl-paste` and insert it. |
@@ -236,20 +237,23 @@ recognized text before accepting. Recognition may add punctuation or quotes.
 Say dictation controls as separate phrases. Other speech, including “Open
 the browser”, is literal text while dictating. Voice holds back pending
 answers until dictation ends. Silence up to the idle timeout is fine. After
-that, a nonempty draft goes to review. “Stop” or stopping Voice discards
+that, Voice inserts a nonempty draft. “Stop” or stopping Voice discards
 the draft. The limit is 4,096 characters per insertion. If Voice cannot
 start dictation in the selected field it stops listening, so the next phrase
 cannot become a chat request. An insertion error after recording lets the
 conversation continue.
 
-In **Brave** and **Alacritty**, explicit dictation can paste one line when
-direct editing is unavailable. Check the destination and text in the dialog.
-Approval in Brave replaces the clipboard and sends Ctrl+V. Alacritty uses
-the primary selection and Shift+Insert, keeping the regular clipboard intact
-across keyboard layouts. Voice never sends Enter. It checks the Mango window again,
-but without an accessibility tree it cannot identify the field or detect a
-password prompt. Use this only where you would paste the text yourself.
-The shortcut needs `wl-copy`, `wl-paste` and access to `ydotoold` through
+**Brave** uses Ctrl+V when direct editing is unavailable. This replaces the
+clipboard. **Alacritty** asks “Paste in terminal?” on the Voice panel. Say
+“Yes, confirm”, “Да, подтверждаю”, “Ja, bestätigen” or “Sí, confirmo” in the
+input language within ten seconds. Any other reply or silence cancels the
+paste. This local check is independent of the action plan setting. Alacritty
+uses Shift+Insert and the primary selection, keeping the regular clipboard intact.
+
+Both shortcuts paste one line and never press Enter. Voice checks the Mango
+window again. Without an accessibility tree it cannot identify the field
+or detect a password prompt. Check the cursor before speaking. These shortcuts
+need `wl-copy`, `wl-paste` and access to `ydotoold` through
 `YDOTOOL_SOCKET` or the Void service socket `/run/ydotoold/socket`.
 
 ## Screen, projects and apps
@@ -259,8 +263,8 @@ the target first. Voice snapshots the active Mango client and AT-SPI focus befor
 recording. These two tasks are local, including in chat mode. Try “List controls”,
 “Find Save”, “Click Save”, “Fill Name with Anna” or “Read text”. In an ordinary
 private or hybrid conversation use “In this window, click Save” or
-“В этом окне, заполни Имя текстом Анна”. Voice shows text locally and checks
-focus and the target again after confirmation. Window control rejects password
+“В этом окне, заполни Имя текстом Анна”. Window control still asks you to
+review each action and checks focus again after confirmation. It rejects password
 fields, terminals, ambiguous matches and direct insertion over a selection.
 It requires AT-SPI controls, `at-spi2-core` and Python GObject introspection.
 
@@ -284,7 +288,7 @@ listening again.
 
 | Command | What happens |
 | --- | --- |
-| `omvoid-voice type` | Dictate literal text into the focused accessible field after reviewing the insertion. |
+| `omvoid-voice type` | Dictate literal text into the focused field. Alacritty requires voice confirmation. |
 | `omvoid-voice computer` | List or find accessible controls, read visible labels, press a named button or replace a named field after review. |
 | `omvoid-voice screen` | Share one region with a vision-capable provider for one question. |
 | `omvoid-voice project` | Ask a question, choose a project folder and inspect the files that would be shared. The response opens in a scrollable window. |

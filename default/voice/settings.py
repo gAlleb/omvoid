@@ -173,6 +173,7 @@ STRINGS = {
                   "Dictar al portapapeles"),
     "writing": ("Dictation", "Диктовка", "Diktat", "Dictado"),
     "say_text": ("Say the text", "Произнеси текст", "Text sprechen", "Di el texto"),
+    "terminal_paste": ("Paste in terminal?", "Вставить в терминал?", "Ins Terminal einfügen?", "¿Pegar en la terminal?"),
     "focus_changed": ("Window changed. Try again.", "Окно сменилось. Повтори команду.",
                       "Fenster gewechselt. Bitte wiederholen.", "Cambió la ventana. Repite la orden."),
     "draft_limit": ("Dictation exceeds 4096 characters", "Диктовка длиннее 4096 символов",

@@ -55,10 +55,6 @@ _LABELS = {
     "click": ("Press button", "Нажать кнопку", "Taste drücken", "Pulsar botón"),
     "fill": ("Replace field contents", "Заменить содержимое поля", "Feldinhalt ersetzen", "Reemplazar contenido"),
     "type": ("Insert at cursor", "Вставить у курсора", "Am Cursor einfügen", "Insertar en el cursor"),
-    "via_clipboard": ("Check the cursor. This replaces your clipboard.", "Проверь курсор. Текст заменит содержимое буфера обмена.",
-                      "Cursor prüfen. Der Text ersetzt die Zwischenablage.", "Comprueba el cursor. Se reemplazará el portapapeles."),
-    "via_selection": ("Replace the primary selection and paste without Enter.", "Заменить буфер выделения и вставить без Enter.",
-                      "Primärauswahl ersetzen und ohne Enter einfügen.", "Reemplazar la selección primaria y pegar sin Intro."),
     "one_line": ("Only one line can be pasted here", "Сюда можно вставить только одну строку",
                  "Hier nur eine Zeile einfügen", "Aquí solo se puede pegar una línea"),
     "keys": ("Check ydotoold and socket access", "Проверь службу ydotoold и доступ к сокету",
@@ -109,11 +105,11 @@ def edit_request(text, language):
         return dict(action="edit_text", value="type", text=match[1] or "")
 
 
-def edit(cfg, decision, target):
+def edit(cfg, decision, target, *, confirm_terminal=None):
     op = decision["value"]
     if op != "type" and op not in _EDITS:
         raise RuntimeError(tr(cfg, "unknown"))
-    return run(cfg, op, decision["text"], target)
+    return run(cfg, op, decision["text"], target, confirm_terminal=confirm_terminal)
 
 
 def _clipboard(i, *options):
@@ -260,12 +256,11 @@ def target(*, editable=False, language="en"):
             i = LANGUAGES.index(language)
             app = snapshot[0][2].casefold()
             paste = app == "alacritty" or app in windows._PRODUCTS["brave"]
-            # A missing tree permits window-level confirmation. Never bypass
-            # a known password field, selection or ambiguous focus.
+            # Without a tree only the Mango window can be checked.
             if paste and not (controls or labels or snapshot[3]):
                 return _Paste(snapshot[0], snapshot[1:], ())
             _, _, node, caret, count = _field(api, snapshot, controls, i, allow_paste=paste)
-            if paste and not node.get_editable_text_iface():
+            if app == "alacritty" or (paste and not node.get_editable_text_iface()):
                 return _Paste(snapshot[0], snapshot[1:], (caret, count))
             snapshot += (caret, count)
         return snapshot
@@ -273,18 +268,17 @@ def target(*, editable=False, language="en"):
         raise RuntimeError("Cannot inspect the active window") from None
 
 
-def _paste(cfg, text, dest, i):
+def _paste(cfg, text, dest, i, confirm_terminal):
     app = dest.window[2]
     if "\n" in text:
         raise RuntimeError(_LABELS["one_line"][i])
     # Ctrl+Shift+V sends a control byte in Alacritty on a Russian keyboard.
     if app.casefold() == "alacritty":
-        shortcut, keys, options, hint = "Shift+Insert", [42, 110], ["--primary"], "via_selection"
+        if confirm_terminal is None or confirm_terminal(text) is not True:
+            return None
+        shortcut, keys, options = "Shift+Insert", [42, 110], ["--primary"]
     else:
-        shortcut, keys, options, hint = "Ctrl+V", [29, 47], [], "via_clipboard"
-    if not review.review(cfg, _LABELS["type"][i], f"{app} · {shortcut}\n{_LABELS[hint][i]}",
-                         text, _LABELS["paste"][i]):
-        return None
+        shortcut, keys, options = "Ctrl+V", [29, 47], []
     if target(editable=True, language=cfg["language"]) != dest:
         raise RuntimeError(_LABELS["changed"][i])
     subprocess.run(["wl-copy", *options, "--sensitive", "--type", "text/plain;charset=utf-8"],
@@ -391,7 +385,7 @@ def _choose(cfg, goal, completed, controls, api):
         return steps[choice]
 
 
-def run(cfg, task, text, target):
+def run(cfg, task, text, target, *, confirm_terminal=None):
     api, error = _api()
     lang = cfg["language"]
     i = LANGUAGES.index(lang)
@@ -449,9 +443,11 @@ def run(cfg, task, text, target):
             values = ["\n"]
         if values and "\n" in values[0] and not node.get_state_set().contains(api.StateType.MULTI_LINE):
             raise RuntimeError(label("multiline"))
-        preview = "\n".join([f"#{n}  {' '.join(title.split()) or label('field')}", *values])
-        if not review.review(cfg, label(op), target[0][2], preview, label(op)):
-            return False
+        # Only explicit dictation skips review. A multi-step task may also contain "type".
+        if task != "type":
+            preview = "\n".join([f"#{n}  {' '.join(title.split()) or label('field')}", *values])
+            if not review.review(cfg, label(op), target[0][2], preview, label(op)):
+                return False
         if select(current()[0], op, name) != selected:
             raise RuntimeError(label("changed"))
         if op == "click":
@@ -493,7 +489,7 @@ def run(cfg, task, text, target):
         if isinstance(target, _Paste):
             if task != "type":
                 raise RuntimeError(label("focus"))
-            return _paste(cfg, text, target, i)
+            return _paste(cfg, text, target, i, confirm_terminal)
         agent = task == "computer" and re.match(_AGENT[i] + r"\b", text.strip(), re.I)
         goal = text.strip()[agent.end():].lstrip(" ,.:–—") if agent else text.strip()
         steps = [] if task == "computer" else [(task, "", text)]

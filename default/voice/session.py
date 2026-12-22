@@ -26,7 +26,7 @@ import tasks
 import windows
 from endpoint import unfinished_question
 from settings import RUNTIME, provider, source_name, tr
-from speech import Speech, spoken_text, transcript
+from speech import CONFIRM, Speech, spoken_text, transcript
 
 HERE = Path(__file__).resolve().parent
 STATE = RUNTIME / "status.json"
@@ -386,6 +386,11 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
     def level(value):
         display.send(level=value)
 
+    def confirm_terminal(text):
+        def ready():
+            display.show("confirming", "terminal_paste", text, source=f'«{CONFIRM[cfg["language"]]}»')
+        return speech.confirm(level, on_ready=ready)
+
     def speak(text):
         if once or not cfg["interrupt"]:
             return speech.say(text)
@@ -467,7 +472,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     break
                 if task in ("type", "computer"):
                     display.send(state="hidden")
-                    result = computer.run(cfg, task, text, target)
+                    result = computer.run(cfg, task, text, target, confirm_terminal=confirm_terminal)
                 else:
                     result = tasks.run(cfg, display, task, text)
                 display.show("speaking", "done" if result else "cancelled", result or "")
@@ -610,9 +615,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             if draft is None:
                                 break
                             display.send(state="hidden")
-                            done = draft and computer.run(cfg, "type", draft, target)
+                            done = draft and computer.run(cfg, "type", draft, target, confirm_terminal=confirm_terminal)
                         else:
-                            done = computer.edit(cfg, decision, target)
+                            done = computer.edit(cfg, decision, target, confirm_terminal=confirm_terminal)
                         result = "done" if done else "cancelled"
                         pending = ""
                     elif action == "edit_project":

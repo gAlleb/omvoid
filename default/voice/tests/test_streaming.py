@@ -127,7 +127,9 @@ class Conversation(unittest.TestCase):
                 patch("session.time.sleep"):
             self.engine.listen.side_effect = lambda *_a, **_k: turn("Stop") if target.called else None
             session.conversation(self.cfg, self.display, True, None, task="type")
-            run.assert_called_once_with(self.cfg, "type", "Stop", "original")
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args, (self.cfg, "type", "Stop", "original"))
+            self.assertTrue(callable(run.call_args.kwargs["confirm_terminal"]))
             self.answer.assert_not_called()
 
     def test_switch_installed_voice_without_stopping_conversation(self):

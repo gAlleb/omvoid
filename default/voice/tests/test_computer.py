@@ -92,12 +92,17 @@ class Controls(unittest.TestCase):
         for app, keys in (("Alacritty", "42:1 110:1 110:0 42:0"), ("brave-origin-nightly", "29:1 47:1 47:0 29:0")):
             self.window.update(appid=app)
             target = computer.target(editable=True)
-            computer.run(self.cfg, "type", "Привет", target)
+            confirm = Mock(return_value=True)
+            computer.run(self.cfg, "type", "Привет", target, confirm_terminal=confirm)
             copy, paste = run.call_args_list[-2:]
             self.assertEqual(copy.kwargs["input"], "Привет".encode())
             self.assertEqual("--primary" in copy.args[0], app == "Alacritty")
             self.assertEqual(paste.args[0], ["ydotool", "key", *keys.split()])
-            self.assertIn(app, self.review.call_args.args[2])
+            if app == "Alacritty":
+                confirm.assert_called_once_with("Привет")
+            else:
+                confirm.assert_not_called()
+        self.review.assert_not_called()
         self.window.update(appid="brave-fake")
         with self.assertRaises(RuntimeError):
             computer.target(editable=True)
@@ -111,15 +116,14 @@ class Controls(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 computer.run(self.cfg, op, text, target)
         self.review.assert_not_called()
-        self.review.return_value = False
         self.assertIsNone(computer.run(self.cfg, "type", "hello", target))
-        self.review.side_effect = lambda *a: self.window.update(id=33) or True
+        self.assertIsNone(computer.run(self.cfg, "type", "hello", target, confirm_terminal=lambda _: False))
         with self.assertRaises(RuntimeError):
-            computer.run(self.cfg, "type", "hello", target)
+            computer.run(self.cfg, "type", "hello", target, confirm_terminal=lambda _: self.window.update(id=33) or True)
         run.assert_not_called()
         with patch("computer._clipboard", return_value="changed"):
             with self.assertRaises(RuntimeError):
-                computer.run(self.cfg, "type", "hello", computer.target(editable=True))
+                computer.run(self.cfg, "type", "hello", computer.target(editable=True), confirm_terminal=lambda _: True)
         run.assert_called_once()
         self.assertEqual(run.call_args.args[0][0], "wl-copy")
 
@@ -128,7 +132,7 @@ class Controls(unittest.TestCase):
         self.entry.get_editable_text_iface.return_value = None
         self.items[-1] = node("document-web", states=("focused",))
         target = computer.target(editable=True)
-        self.review.side_effect = lambda *a: setattr(self.entry.get_caret_offset, "return_value", 1) or True
+        self.entry.get_caret_offset.return_value = 1
         with self.assertRaisesRegex(RuntimeError, "changed"):
             computer.run(self.cfg, "type", "hello", target)
         self.entry.get_n_selections.return_value = 1
@@ -229,15 +233,14 @@ class Controls(unittest.TestCase):
         text = "Привет $(false)"
         computer.run(self.cfg, "type", text, self.target)
         self.entry.insert_text.assert_called_once_with(2, text, len(text.encode()))
-        self.assertEqual(self.review.call_count, 3)
+        self.assertEqual(self.review.call_count, 2)
 
-    def test_cancel_or_focus_change_blocks_insertion(self):
-        self.review.return_value = False
-        self.assertIsNone(computer.run(self.cfg, "type", "text", self.target))
-        self.review.side_effect = lambda *a: self.window.update(foreign_toplevel_id="changed") or True
+    def test_direct_dictation_still_checks_the_original_window(self):
+        self.window.update(foreign_toplevel_id="changed")
         with self.assertRaises(RuntimeError):
             computer.run(self.cfg, "type", "text", self.target)
         self.entry.insert_text.assert_not_called()
+        self.review.assert_not_called()
 
     def test_duplicate_changed_or_hidden_controls_and_lock(self):
         self.items[-1] = node("button", "Save")

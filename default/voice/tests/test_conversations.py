@@ -137,7 +137,29 @@ class Conversations(unittest.TestCase):
         self.action.assert_called_once_with(dict(route="command", action="launch", value="terminal"))
         self.answer.assert_not_called()
 
-    def test_dictation_stops_before_review_and_never_dispatches_its_contents(self):
+    def test_terminal_confirmation_stays_on_the_hud_and_out_of_chat(self):
+        self.cfg.update(language="ru", voice_confirm=False)
+        window = dict(id=1, pid=11, appid="Alacritty", foreign_toplevel_id="test")
+        dest = session.computer._Paste(session.windows.identity(window), (), ())
+
+        def start():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Напечатай доброе утро", False)})
+
+        def decline(level, *, on_ready):
+            on_ready()
+            return False
+
+        self.speech.confirm.side_effect = decline
+        with patch("windows.focused", return_value=window), patch("computer.target", return_value=dest), \
+                patch("computer._api", return_value=(Mock(), ConnectionError)), patch("review.review") as review:
+            self.converse(start)
+        self.ui.show.assert_any_call("confirming", "terminal_paste", "доброе утро", source="«Да, подтверждаю»")
+        self.speech.confirm.assert_called_once()
+        self.answer.assert_not_called()
+        review.assert_not_called()
+
+    def test_dictation_stops_before_writing_and_never_dispatches_its_contents(self):
         self.cfg["router"] = True
         window = dict(id=1, pid=11, appid="notes", foreign_toplevel_id="test")
         target = (session.windows.identity(window),)
@@ -159,10 +181,11 @@ class Conversations(unittest.TestCase):
 
         self.speech.phrases.side_effect = phrases
         with patch("windows.focused", return_value=window), patch("computer.target", return_value=target), \
-                patch("computer.run", side_effect=lambda *args: self.assertTrue(closed) or "Done") as write, \
+                patch("computer.run", side_effect=lambda *args, **kw: self.assertTrue(closed) or "Done") as write, \
                 patch("routing.decide", side_effect=AssertionError("text reached model")):
             self.converse(start)
-        write.assert_called_once_with(self.cfg, "type", "Hello dear world!\nOpen terminal\n\nWhat is Linux?", target)
+        write.assert_called_once()
+        self.assertEqual(write.call_args.args, (self.cfg, "type", "Hello dear world!\nOpen terminal\n\nWhat is Linux?", target))
         self.action.assert_not_called()
         self.answer.assert_not_called()
 
