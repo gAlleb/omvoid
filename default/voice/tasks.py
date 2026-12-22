@@ -1,11 +1,61 @@
-"""Explicit one-shot tasks. Ordinary voice conversations cannot enter this path."""
+"""Explicit requests that require review before sharing data or performing actions."""
 import json
 
 import brains
 import planner
 import project
 import review
-from settings import provider, source_name, tr
+from settings import LANGUAGES, provider, source_name, tr
+
+# A follow-up must explicitly name its context. Ordinary questions never inherit
+# a screenshot or a file, even when the provider is the same.
+_TOPICS = {
+    "screen": ("look at my screen|look at the screen|what's on my screen|what is on my screen",
+               "посмотри на экран|что на экране", "schau auf den bildschirm", "mira la pantalla"),
+    "image": ("about that screenshot|in that screenshot", "по снимку|по скриншоту",
+              "zum screenshot", "sobre la captura"),
+    "project": ("look at my project|look at the project", "посмотри проект|открой проект для анализа",
+                "prüfe das projekt", "revisa el proyecto"),
+    "files": ("about the project|in that project", "по проекту|в этом проекте",
+              "zum projekt", "sobre el proyecto"),
+    "refresh": ("review the project again", "перечитай проект", "prüfe das projekt erneut", "revisa de nuevo el proyecto"),
+    "edit": ("edit the project", "измени проект", "bearbeite das projekt", "edita el proyecto"),
+}
+
+
+def topic(key, language):
+    for name, forms in reversed(_TOPICS.items()):
+        for start in forms[LANGUAGES.index(language)].split("|"):
+            if key == start or key.startswith((start + " ", start + ":")):
+                return name
+
+
+def context(cfg, display, name, text, saved):
+    from main import screen_region
+    recipient = (provider(cfg), cfg["model"], cfg["endpoint"])
+    if saved.get("recipient") != recipient:
+        saved.clear()
+        saved["recipient"] = recipient
+    key = "image" if name in ("screen", "image") else "files"
+    if name == "refresh" and "root" not in saved:
+        raise RuntimeError(tr(cfg, "no_context"))
+    if key != name:
+        display.send(state="hidden")
+        selected = (screen_region(cfg, gui=True) if key == "image"
+                    else run(cfg, display, "project", text, select_only=True,
+                             root=saved.get("root") if name == "refresh" else None))
+        if not selected:
+            return None
+        if key == "files":
+            saved["root"], saved[key] = selected
+        else:
+            saved[key] = selected
+    if key not in saved:
+        raise RuntimeError(tr(cfg, "no_context"))
+    if key == "image":
+        return text, saved[key]
+    return json.dumps({"request": text, "files": saved[key]}, ensure_ascii=False), None
+
 
 _SELECT = ("Select up to six paths relevant to the request. Output only a JSON array "
            "of exact strings from the supplied list. Return [] if none apply.")
@@ -28,7 +78,7 @@ def _array(raw, cfg):
     raise RuntimeError(tr(cfg, "invalid_plan"))
 
 
-def run(cfg, display, task, text, *, steps=None):
+def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None, root=None):
     import session
     target = provider(cfg)
     if target == "off" and task != "plan":
@@ -42,7 +92,10 @@ def run(cfg, display, task, text, *, steps=None):
         display.send(state="hidden")
         if session.locked():
             return False
-        accepted = review.review(cfg, tr(cfg, title), text, content, button, diff=diff)
+        # Only the final allowlisted desktop plan may be approved by voice.
+        voice = speech if (title == "planned" and cfg.get("voice_confirm")
+                           and not (cfg["tts_adapter"] or cfg["server_voice"] or cfg["remote_stt"])) else None
+        accepted = review.review(cfg, tr(cfg, title), text, content, button, diff=diff, speech=voice)
         return accepted and not session.locked()
 
     def request(instructions, payload):
@@ -51,6 +104,15 @@ def run(cfg, display, task, text, *, steps=None):
         display.show("processing", "thinking", text, source=source_name(cfg))
         return brains.ask(json.dumps(payload, ensure_ascii=False), {**cfg, "language": language},
                           [], task=instructions)
+
+    def check_size(instructions, payload):
+        if target == "builtin":
+            import local_ai
+            body = json.dumps(payload, ensure_ascii=False)
+            try:
+                local_ai._prompt(brains.messages_for(body, language, [], instructions))
+            except RuntimeError:
+                raise RuntimeError(tr(cfg, "small_context")) from None
 
     if task == "plan":
         def confirm(content, *, apply):
@@ -66,7 +128,7 @@ def run(cfg, display, task, text, *, steps=None):
         return None
 
     display.send(state="hidden")
-    root = review.choose_folder(cfg)
+    root = root or review.choose_folder(cfg)
     if root is None or session.locked():
         return None
     files = project.inventory(root)
@@ -78,9 +140,11 @@ def run(cfg, display, task, text, *, steps=None):
     if len(files) <= 6:
         chosen = files
     else:
+        index = {"request": text, "paths": files}
+        check_size(_SELECT, index)
         if not show("files", "\n".join(files), send):
             return None
-        chosen = _array(request(_SELECT, {"request": text, "paths": files}), cfg)
+        chosen = _array(request(_SELECT, index), cfg)
         if len(chosen) > 6 or not all(isinstance(f, str) and f in files for f in chosen):
             raise RuntimeError(tr(cfg, "invalid_plan"))
     if not chosen and task == "project":
@@ -88,19 +152,21 @@ def run(cfg, display, task, text, *, steps=None):
     originals = {name: project.read(root, name) for name in chosen}
     if sum(len(v.encode()) for v in originals.values()) > 96_000:
         raise RuntimeError("The selected files are too large for one request")
+    payload = {"request": text, "files": originals}
+    instructions = _ASK if task == "project" else _EDIT
+    if task == "code" and (target != "builtin" or not originals):
+        instructions += (" Apply up to twelve edits in order. Each old must match once. "
+                         "Use an empty old only to create a new file in an existing folder.")
+    check_size(instructions, payload)
     preview = "\n\n".join(f"── {name} ──\n{source}" for name, source in originals.items())
     if not show("review", preview or text, send):
         return None
-    payload = {"request": text, "files": originals}
-    if task == "project":
-        answer = request(_ASK, payload)
-        show("project", answer)
-        return answer[:900]
-    instructions = _EDIT
-    if target != "builtin" or not originals:
-        instructions += (" Apply up to twelve edits in order. Each old must match once. "
-                         "Use an empty old only to create a new file in an existing folder.")
+    if select_only and task == "project":
+        return root, originals
     raw = request(instructions, payload)
+    if task == "project":
+        show("project", raw)
+        return raw[:900]
     changes = project.edits(root, originals, _array(raw, cfg))
     patch = project.diff(originals, changes)
     if not patch or not show("proposed", f"{root}\n\n{patch}", tr(cfg, "apply"), diff=True):

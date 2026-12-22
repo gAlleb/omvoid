@@ -171,6 +171,27 @@ class ManageWindow(unittest.TestCase):
                 windows.manage(close, self.cfg)
         self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
 
+    def test_explicit_fullscreen_is_idempotent_and_verified(self):
+        for lang, phrase, enabled in (("en", "Make editor fullscreen", True), ("en", "Exit full screen", False),
+                                      ("ru", "Включи полноэкранный режим для editor", True),
+                                      ("de", "Vollbild verlassen", False), ("es", "Activa la pantalla completa", True)):
+            d = windows.command(phrase, lang)
+            after = dict(self.target, is_fullscreen=enabled)
+            self.ipc.side_effect = [dict(self.target, is_fullscreen=not enabled), {"success": True}, after, after]
+            windows.manage(d, self.cfg)
+            windows.manage(d, self.cfg)
+            self.assertEqual(self.ipc.call_args_list[-4:], [call("get", "focusing-client"),
+                call("dispatch", "togglefullscreen", "client,9"), call("get", "client", "9"),
+                call("get", "focusing-client")])
+        self.ipc.side_effect = [dict(self.target, is_fullscreen=False)]
+        with self.assertRaises(RuntimeError):
+            windows.manage(windows.command("Make Brave fullscreen", "en"), self.cfg)
+        for change in (dict(pid=26), dict(is_focused=False), dict(is_fullscreen=False)):
+            self.ipc.side_effect = [dict(self.target, is_fullscreen=False), {"success": True},
+                                    {**self.target, "is_fullscreen": True, **change}]
+            with self.assertRaises(RuntimeError):
+                windows.manage(windows.command("Enter fullscreen", "en"), self.cfg)
+
     def test_named_close_uses_exact_app_and_never_the_focused_window(self):
         windows_to_close = [{"id": n, "pid": 12, "appid": "Alacritty", "title": f"Shell {n}",
                              "foreign_toplevel_id": f"hash-{n}"} for n in (1, 2)]

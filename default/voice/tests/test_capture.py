@@ -1,12 +1,18 @@
 """Exercise the PipeWire capture loop without a microphone or a model."""
 from array import array
+import io
+import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
+import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from speech import Speech, _amplify, samples
+from speech import CONFIRM, Speech, _amplify, samples
+import speech_io
 
 
 class VoiceCapture(unittest.TestCase):
@@ -76,6 +82,49 @@ class VoiceCapture(unittest.TestCase):
         self.on_ready.assert_not_called()
         self.vad.accept_waveform.assert_not_called()
 
+    def test_remote_recognition_submits_only_one_final_clip(self):
+        self.speech.cfg.update(remote_stt=True, language="en")
+        self.read.side_effect = [bytes(1024)] * 3
+        self.vad.empty.side_effect = [True, True, False]
+        self.vad.front.start, self.vad.front.samples = 0, range(1500)
+        self.speech.listen(Mock())
+        self.speech.preview_vad.accept_waveform.assert_not_called()
+        self.speech.worker.submit.assert_called_once()
+        self.assertEqual(len(self.speech.worker.submit.call_args.args[1]), 1536)
+
+    def test_speaker_residual_is_filtered_without_losing_original_samples(self):
+        self.speech.speaker_vad = detector = Mock()
+        detector.empty.return_value = False
+        detector.front.start, detector.front.samples = 0, range(512)
+        first = array("h", [200] * 512).tobytes()
+        self.read.return_value = first
+        self.speech.listen(Mock(), pinned_mic="8", speaker=True)
+        detector.accept_waveform.assert_called_once_with([0.0] * 512)
+        self.assertEqual(self.speech.worker.submit.call_args.args[1], samples(first))
+        self.assertIs(self.speech.vad, self.vad)
+
+    def test_confirmation_is_exact_local_and_revocable(self):
+        listen = self.speech.listen = Mock()
+        for language, phrase in CONFIRM.items():
+            self.speech.cfg.update(language=language)
+            for reply in (phrase + "?", "no " + phrase, "", phrase + " later"):
+                listen.return_value.result.return_value = (reply, False)
+                self.assertFalse(self.speech.confirm(Mock()))
+            listen.return_value.result.return_value = (phrase.upper() + ".", False)
+            self.assertTrue(self.speech.confirm(Mock()))
+        self.assertFalse(self.speech.confirm(Mock(), cancel=Mock(side_effect=[False, False, True])))
+        listen.reset_mock()
+        self.speech.cfg.update(remote_stt=True)
+        self.assertFalse(self.speech.confirm(Mock()))
+        listen.assert_not_called()
+
+    def test_confirmation_cancellation_stops_capture_even_midword(self):
+        self.vad.is_speech_detected.return_value = True
+        self.vad.empty.return_value = True
+        self.read.return_value = bytes(1024)
+        self.assertFalse(self.speech.confirm(Mock(), cancel=lambda: bool(self.read.call_count)))
+        self.process.terminate.assert_called_once()
+
     def test_vad_shorter_pause_does_not_clip_the_end_of_a_word(self):
         # Silero may finish 100 ms after speech even with silence_ms set to 550.
         pcm = array("h", range(512 * 28)).tobytes()
@@ -98,6 +147,100 @@ class VoiceCapture(unittest.TestCase):
         self.assertEqual(len(audio), 6400 + 4800 + 2560)
         self.assertEqual(audio[0], ((frames * 512 - 20000) // 512) / 32768)
         self.assertEqual(audio[-1], ((frames * 512 - 6241) // 512) / 32768)
+
+
+class SpeechBackends(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.home),
+                                                 "OMVOID_VOICE_SERVER_KEY": "fixture"}, clear=True))
+        self.enterContext(patch("socket.socket", side_effect=AssertionError("network")))
+        self.https = self.enterContext(patch("speech_io.HTTPSConnection"))
+        self.conn = self.https.return_value
+        self.response = self.conn.getresponse.return_value
+        self.response.status = 200
+        self.cfg = dict(language="en", reply_language="ru", speed=1.1,
+                        speech_server="https://trusted.invalid/voice/v1")
+
+    def test_authenticated_speech_protocol_without_redirects(self):
+        self.response.read.return_value = b'{"voices":["alex","../ignore"]}'
+        self.assertEqual(speech_io.voices(self.cfg), ("alex",))
+        self.assertEqual(self.conn.request.call_args.args, ("GET", "/voice/props"))
+        self.assertEqual(self.conn.request.call_args.kwargs["headers"]["Authorization"], "Bearer fixture")
+        self.cfg.update(remote_stt=True)
+        self.response.read.return_value = b'{"text":"Recognized."}'
+        self.assertEqual(speech_io.transcribe(self.cfg, [0, .5]), ("Recognized.", None))
+        self.assertEqual(self.conn.request.call_args.args,
+                         ("POST", "/voice/v1/audio/transcriptions?sample_rate=16000&language=en"))
+        self.assertEqual(self.conn.request.call_args.kwargs["body"], b"\0\0\0@")
+        self.response.status = 307
+        with self.assertRaisesRegex(RuntimeError, "307"):
+            speech_io.transcribe(self.cfg, [0])
+        self.assertEqual(self.conn.request.call_count, 3)
+        self.assertEqual(self.conn.close.call_count, 3)
+
+    def test_server_language_is_optional_and_never_bypasses_input_validation(self):
+        voice = Speech.__new__(Speech)
+        voice.cfg = dict(self.cfg, remote_stt=True)
+        for text, lang, expected, detected in (
+            ("Hola", "es-MX", "Hola", "es"), ("Hallo", "DE", "Hallo", "de"),
+            ("Hello", "fr", "Hello", None), ("Hello", "en bad", "Hello", None),
+            ("Hello", None, "Hello", None), ("не open Brave", "ru", "", None),
+        ):
+            self.response.read.return_value = json.dumps(dict(text=text, language=lang)).encode()
+            self.assertEqual(voice.transcribe([0.1]), expected)
+            self.assertEqual(voice.last_language, detected)
+
+    def test_server_voice_requires_explicit_choice_and_valid_pcm(self):
+        self.cfg.update(server_voice="irina")
+        self.response.read.return_value = bytes(10)
+        self.response.getheader.return_value = "22050"
+        self.assertEqual(speech_io.synthesize(self.cfg, "Привет"), (22050, bytes(10)))
+        self.assertEqual(self.conn.request.call_args.args, ("POST", "/voice/v1/audio/speech"))
+        self.assertEqual(json.loads(self.conn.request.call_args.kwargs["body"]),
+                         dict(input="Привет", voice="irina", speed=1.1, language="ru", response_format="pcm"))
+        self.response.read.return_value = b"x"
+        with self.assertRaises(RuntimeError):
+            speech_io.synthesize(self.cfg, "text")
+
+    def test_untrusted_and_implicit_uploads_are_rejected_before_connecting(self):
+        for url in ("http://test", "https://user@host", "https://test?key=secret", "https://test#x", ""):
+            with self.assertRaises(ValueError):
+                speech_io.validate(dict(self.cfg, remote_stt=True, speech_server=url))
+        for patch_ in (dict(remote_stt=True, tts_adapter="demo"), dict(remote_stt=True, server_voice="demo"),
+                       dict(tts_adapter="../demo"), dict(tts_adapter="demo", server_voice="other")):
+            with self.assertRaises(ValueError):
+                speech_io.validate({**self.cfg, **patch_})
+        with self.assertRaises(ValueError):
+            speech_io.transcribe(self.cfg, [1])
+        del os.environ["OMVOID_VOICE_SERVER_KEY"]
+        with self.assertRaises(RuntimeError):
+            speech_io.voices(self.cfg)
+        self.https.assert_not_called()
+
+    def test_adapter_accepts_only_declared_language_and_does_not_inherit_secrets(self):
+        folder = self.home / "omvoid/voice/voices"
+        folder.mkdir(parents=True)
+        (folder / "demo").touch(mode=0o700)
+        self.assertEqual(speech_io.adapters("en"), ("demo",))
+        self.assertEqual(speech_io.adapters("ru"), ())
+        (folder / "demo.languages").write_text("ru de")
+        self.cfg.update(tts_adapter="demo")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wav:
+            wav.setparams((1, 2, 22050, 0, "NONE", ""))
+            wav.writeframes(bytes(8))
+
+        def render(cmd, **options):
+            self.assertEqual(cmd, [folder / "demo"])
+            self.assertEqual(options["input"], "Привет".encode())
+            self.assertEqual(options["env"]["OMVOID_VOICE_LANGUAGE"], "ru")
+            self.assertNotIn("OMVOID_VOICE_SERVER_KEY", options["env"])
+            options["stdout"].write(buf.getvalue())
+
+        with patch("speech_io.subprocess.run", side_effect=render):
+            self.assertEqual(speech_io.synthesize(self.cfg, "Привет"), (22050, bytes(8)))
+        self.https.assert_not_called()
 
 
 if __name__ == "__main__":

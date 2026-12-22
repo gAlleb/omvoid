@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import stat
 import sys
 import time
 
@@ -76,6 +77,32 @@ def smooth(value):
     return value * value * (3 - 2 * value)
 
 
+class UserEffect:
+    """Trusted user code. Render into a reusable layer without access to the caption surface."""
+
+    def __init__(self, key):
+        path = settings.user_effects()[key]
+        # Recheck the opened file. Never import a different cached .pyc.
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+                raise ValueError("Unsafe effect file")
+            module = {"__name__": "omvoid_voice_effect", "__file__": str(path)}
+            exec(compile(source.read(), str(path), "exec"), module)
+        self.draw = module["draw"]
+        self.surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, WIDTH, HEIGHT)
+
+    def paint(self, cr, state, level, colors):
+        # A Cairo error permanently invalidates its context, even across save/restore.
+        layer = cairo.Context(self.surface)
+        layer.set_operator(cairo.OPERATOR_CLEAR)
+        layer.paint()
+        layer.set_operator(cairo.OPERATOR_OVER)
+        self.draw(layer, WIDTH, HEIGHT, state, level, time.monotonic(), colors)
+        cr.set_source_surface(self.surface)
+        cr.paint()
+
+
 class Fade:
     """Swap glyphs only at zero opacity, even when several updates arrive together."""
 
@@ -115,7 +142,7 @@ class HUD(Gtk.Window):
         self.opacity = self.power = self.level = 0
         self.heading, self.body = Fade(), Fade()
         self.text = self.source = None
-        self.effect = None
+        self.requested = None
         self.appearance()
         try:
             self.config = Gio.File.new_for_path(str(settings.CONFIG)).monitor_file(Gio.FileMonitorFlags.NONE)
@@ -129,8 +156,15 @@ class HUD(Gtk.Window):
             effect = settings.load()["effect"]
         except (ValueError, OSError):
             effect = "panel"
-        if effect == self.effect:
+        if effect == self.requested:
             return
+        self.requested, self.custom = effect, None
+        if effect.startswith("user:"):
+            try:
+                self.custom = UserEffect(effect)
+            except (Exception, SystemExit):
+                pass
+            effect = "panel"
         self.effect = effect
         edge, panel = effect == "edge", effect == "panel"
         Layer.set_anchor(self, Layer.Edge.LEFT, edge)
@@ -259,7 +293,13 @@ class HUD(Gtk.Window):
         if self.opacity < 1:
             cr.push_group()
         if self.effect == "panel":
-            self.panel(cr)
+            if self.custom:
+                try:
+                    self.custom.paint(cr, self.state, self.power, (self.bg, self.fg, self.accent, *self.lights))
+                except (Exception, SystemExit):
+                    self.custom = None
+            if not self.custom:
+                self.panel(cr)
         else:
             self.ambient(cr)
         self.caption(cr)

@@ -40,6 +40,18 @@ class VoiceTasks(unittest.TestCase):
         self.assertIsNone(self.task("code"))
         self.answer.assert_not_called()
 
+    def test_builtin_rejects_oversized_files_and_indexes_before_review(self):
+        self.cfg.update(mode="local", brain="builtin")
+        self.file.write_text("я" * 2000)
+        for task in ("code", "project"):
+            with self.assertRaisesRegex(RuntimeError, "smaller folder"):
+                self.task(task)
+        with patch("project.inventory", return_value=[f"source_{n}.py" for n in range(250)]):
+            with self.assertRaisesRegex(RuntimeError, "smaller folder"):
+                self.task("project")
+        self.review.assert_not_called()
+        self.answer.assert_not_called()
+
     def test_project_names_and_content_are_approved_separately(self):
         for n in range(7):
             (self.root / f"{n}.py").write_text("# other")

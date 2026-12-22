@@ -65,6 +65,8 @@ class Turn:
 
     def recognize(self, audio):
         text = self.speech.transcribe(audio)
+        if self.speech.cfg.get("remote_stt"):
+            return text, False
         return text, incomplete(text, self.speech.cfg["language"], self.speech.turn_complete, audio)
 
     def prepare(self, vad, crop):
@@ -80,6 +82,13 @@ class Turn:
 
     def accept(self, frame, captured, crop):
         vad = self.speech.vad
+        # Never send speculative fragments to a speech server or let the
+        # ordinary preview detector bypass the stricter speaker gate.
+        if self.speech.cfg.get("remote_stt") or vad is getattr(self.speech, "speaker_vad", None):
+            if vad.empty():
+                return None
+            first = vad.front.start
+            return self.speech.worker.submit(self.recognize, crop(first, first + len(vad.front.samples)))
         self.early.accept_waveform(frame)
         if self.early.is_speech_detected() and self.job is not None:
             self.cancel()

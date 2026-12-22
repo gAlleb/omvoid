@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 import models
@@ -17,7 +18,8 @@ EXTERNAL = {"codex", "claude", "gemini", "openai", "openrouter", "custom"}
 DEFAULT = dict(language="auto", reply_language="auto", profile="auto", profiles={}, speak=True, voice="auto",
                mode="local", brain="off", model="", endpoint="", key_env="", effect="panel",
                idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
-               smart_turn=False, interrupt=True, duck=False, speaker_interrupt=False)
+               smart_turn=False, interrupt=True, duck=False, speaker_interrupt=False,
+               router=False, voice_confirm=False, speech_server="", remote_stt=False, server_voice="", tts_adapter="")
 CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
                mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
                effect=("panel", "edge", "halo", "ribbons"), brain=INTERNAL | EXTERNAL | {"off"})
@@ -29,6 +31,22 @@ def locale_language():
                    if os.environ.get(n)), "en")
     code = locale[:2].lower()
     return code if code in LANGUAGES else "en"
+
+
+def user_effects():
+    folder = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "omvoid/voice/effects"
+    entries = {}
+    if folder.is_dir() and not folder.is_symlink():
+        for path in sorted(folder.glob("*.py")):
+            if not re.fullmatch(r"[a-zA-Z0-9][\w-]{0,47}", path.stem) or path.is_symlink():
+                continue
+            try:
+                st = path.stat()
+                if path.is_file() and st.st_uid == os.getuid() and not st.st_mode & 0o022:
+                    entries["user:" + path.stem] = path
+            except OSError:
+                continue
+    return entries
 
 
 def language_profile(cfg, code):
@@ -49,7 +67,10 @@ def resolve(raw):
                 raise ValueError(f"Expected {key} in {lo}..{hi}")
         elif type(value) != type(DEFAULT[key]) or (isinstance(value, str) and not value.isprintable()):
             raise ValueError(f"Invalid {key}")
-        if key in CHOICES and value not in CHOICES[key]:
+        if key == "effect" and value.startswith("user:"):
+            if value not in user_effects():
+                cfg[key] = "panel"
+        elif key in CHOICES and value not in CHOICES[key]:
             raise ValueError(f"Invalid {key}")
     if any(lang not in LANGUAGES or value not in ("auto", "tiny") for lang, value in cfg["profiles"].items()):
         raise ValueError("Invalid language profile")
@@ -63,6 +84,9 @@ def resolve(raw):
         raise ValueError("Choose an external provider first")
     if cfg["mode"] == "hybrid" and cfg["brain"] == "off":
         raise ValueError("Choose a provider first")
+    if cfg["speech_server"] or cfg["remote_stt"] or cfg["server_voice"] or cfg["tts_adapter"]:
+        import speech_io
+        speech_io.validate(cfg)
     return cfg
 
 
@@ -74,6 +98,8 @@ def load(patch=None, *, persist=True):
     if "smart_turn" not in raw:
         raw["smart_turn"] = models.turn_installed()
     if patch:
+        if "effect" in patch and patch["effect"] not in CHOICES["effect"] and patch["effect"] not in user_effects():
+            raise ValueError("Invalid effect")
         if "language" in patch or "profile" in patch:
             current = resolve(raw)
             lang = patch.get("language", current["language"])
@@ -87,6 +113,10 @@ def load(patch=None, *, persist=True):
             reply = resolve({**raw, "voice": "auto"})["reply_language"]
             if raw.get("voice") not in models.VOICES[reply]:
                 raw["voice"] = "auto"
+            if raw.get("tts_adapter"):
+                import speech_io
+                if raw["tts_adapter"] not in speech_io.adapters(reply):
+                    raw["tts_adapter"] = ""
     cfg = resolve(raw)
     if patch and persist:
         CONFIG.parent.mkdir(exist_ok=True, parents=True)
@@ -94,11 +124,13 @@ def load(patch=None, *, persist=True):
             json.dump({**DEFAULT, **raw}, out, indent=2, ensure_ascii=False)
             out.write("\n")
         os.replace(out.name, CONFIG)
+    if cfg["remote_stt"] and raw.get("reply_language", "auto") == "auto":
+        cfg["_follow_speech"] = True
     return cfg
 
 
 def provider(cfg):
-    if cfg["mode"] == "local" and cfg["brain"] not in INTERNAL:
+    if (cfg["mode"] == "local" or cfg.get("remote_stt")) and cfg["brain"] not in INTERNAL:
         return "off"
     return cfg["brain"]
 
@@ -116,6 +148,17 @@ def tr(cfg, key, reply=False):
 
 
 STRINGS = {
+    "remote_input": ("Audio goes to a speech server", "Аудио уходит на сервер речи",
+                     "Audio geht an den Sprachserver", "El audio se envía al servidor de voz"),
+    "remote_output": ("Replies go to a speech server", "Текст ответов уходит на сервер озвучки",
+                      "Antworten gehen an den Sprachserver", "Las respuestas se envían al servidor de voz"),
+    "pending": ("Tasks", "Задач", "Aufgaben", "Tareas"),
+    "heard": ("Transcript", "Распознано", "Transkript", "Transcripción"),
+    "no_answer": ("No answer yet", "Пока нет ответа", "Noch keine Antwort", "Aún no hay respuestas"),
+    "screen": ("Screen", "Экран", "Bildschirm", "Pantalla"),
+    "forgot": ("Context cleared", "Контекст очищен", "Kontext gelöscht", "Contexto borrado"),
+    "no_context": ("No previous selection", "Сначала выбери область или проект",
+                   "Noch keine Auswahl", "No hay selección previa"),
     "type": ("Dictate into the focused field", "Диктовать в активное поле", "Ins aktive Feld diktieren", "Dictar en el campo activo"),
     "computer": ("Control the active window", "Управлять активным окном", "Aktives Fenster bedienen", "Controlar la ventana activa"),
     "local": ("Local", "Локально", "Lokal", "Local"),
@@ -125,8 +168,8 @@ STRINGS = {
     "loading": ("Loading models", "Загружаю модели", "Lade Modelle", "Cargando modelos"),
     "processing": ("Recognizing", "Распознаю", "Erkennung", "Reconociendo"),
     "thinking": ("Thinking", "Думаю", "Denke nach", "Pensando"),
-    "busy": ("Still answering. Please repeat after this reply.", "Ещё думаю. Повтори после ответа.",
-             "Ich überlege noch. Bitte danach wiederholen.", "Sigo pensando. Repítelo cuando responda."),
+    "busy": ("Three questions in progress. Try again after a reply.", "Уже три вопроса в работе. Дождись ответа.",
+             "Drei Fragen in Arbeit. Warte auf eine Antwort.", "Hay tres preguntas pendientes. Espera una respuesta."),
     "ambiguous": ("Several windows match. Choose one in the window overview.",
                   "Подходят несколько окон. Выбери нужное в обзоре окон.",
                   "Mehrere Fenster passen. Wähle eines in der Fensterübersicht.",
@@ -172,6 +215,10 @@ STRINGS = {
     "applied": ("Changes applied", "Изменения применены", "Änderungen übernommen", "Cambios aplicados"),
     "no_files": ("No matching source files", "Подходящих файлов не нашлось",
                  "Keine passenden Dateien", "No se encontraron archivos adecuados"),
+    "small_context": ("Too much text for Qwen. Choose a smaller folder or a different model.",
+                      "Слишком много текста для Qwen. Выбери папку поменьше или другую модель.",
+                      "Zu viel Text für Qwen. Wähle einen kleineren Ordner oder ein anderes Modell.",
+                      "Demasiado texto para Qwen. Elige una carpeta más pequeña u otro modelo."),
     "invalid_plan": ("Could not validate the proposal. Nothing was applied.",
                      "Не удалось проверить предложение. Изменения не применены.",
                      "Vorschlag ungültig. Keine Änderungen.", "Propuesta no válida. No se aplicaron cambios."),

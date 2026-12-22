@@ -51,8 +51,12 @@ def save(patch):
 
 
 def menu_save(patch):
+    # Turning off remote processing must never depend on downloading a model.
+    if patch.get("remote_stt") is False or (patch.get("server_voice") == "" and load()["server_voice"]):
+        return save(patch)
     # Keep the previous working language if the user cancels a model download.
-    if patch.keys() & {"language", "reply_language", "profile", "voice", "speak", "smart_turn", "brain"}:
+    if patch.keys() & {"language", "reply_language", "profile", "voice", "speak", "smart_turn", "brain",
+                       "router", "remote_stt", "server_voice", "tts_adapter"}:
         candidate = load(patch, persist=False)
         if models.installed("silero") and (models.missing(candidate) or ai_size(candidate)):
             if not setup(candidate, gui=True):
@@ -60,17 +64,19 @@ def menu_save(patch):
     return save(patch)
 
 
-def ai_size(cfg):
+def ai_size(cfg, *, upgrade=False):
+    import local_ai
     if provider(cfg) == "builtin":
-        import local_ai
-        return local_ai.download_mb(cfg["model"] == "4b")
+        return local_ai.download_mb(cfg["model"] == "4b", upgrade=upgrade)
+    if cfg.get("router") and cfg["mode"] != "cloud" and not cfg.get("remote_stt"):
+        return local_ai.download_mb(local_ai.installed_model(cfg) == "4b", upgrade=upgrade)
     return 0
 
 
 def setup(cfg, yes=False, gui=False, dictate=False):
     pending = models.missing(cfg)
     patch = {}
-    if pending and not yes and not models.installed("silero"):
+    if pending and not yes and not models.installed("silero") and not cfg["remote_stt"]:
         import menu
         choices = [cfg["language"]] + [lang for lang in LANGUAGES if lang != cfg["language"]]
         title = "OMVOID Voice · " + menu.LABELS["language"][LANGUAGES.index(cfg["language"])]
@@ -114,16 +120,18 @@ def setup(cfg, yes=False, gui=False, dictate=False):
         option = f"{tr(cfg, 'download')}  ·  {models.megabytes(pending):.1f} MB"
         if choose(cfg, "OMVOID Voice", label, [tr(cfg, "cancel"), option], gui) != 1:
             return
-    if not yes and ai_size(cfg):
+    if not yes and ai_size(cfg, upgrade=True):
         import local_ai
-        option = f"{tr(cfg, 'download')}  ·  {local_ai.NAMES[local_ai.choice(cfg)]}  ·  {ai_size(cfg):.1f} MB"
+        choice = local_ai.choice(cfg) if provider(cfg) == "builtin" else (
+            "qwen4" if local_ai.installed_model(cfg) == "4b" else "builtin")
+        option = f"{tr(cfg, 'download')}  ·  {local_ai.NAMES[choice]}  ·  {ai_size(cfg, upgrade=True):.1f} MB"
         if choose(cfg, "OMVOID Voice", tr(cfg, "offline_ai"), [tr(cfg, "cancel"), option], gui) != 1:
             return
     if patch:
         cfg = load(patch, persist=False)
         if dictate:
             cfg = {**cfg, "mode": "local", "brain": "off", "speak": False}
-    if models.missing(cfg) or ai_size(cfg):
+    if models.missing(cfg) or ai_size(cfg, upgrade=True):
         display = session.Display(cfg)
         def progress(line):
             display.send(state="loading", title=tr(cfg, "loading"), text=line)
@@ -132,9 +140,10 @@ def setup(cfg, yes=False, gui=False, dictate=False):
         try:
             if models.missing(cfg):
                 models.install(cfg, progress)
-            if ai_size(cfg):
+            if ai_size(cfg, upgrade=True):
                 import local_ai
-                local_ai.setup(progress, large=cfg["model"] == "4b")
+                large = cfg["model"] == "4b" if provider(cfg) == "builtin" else local_ai.installed_model(cfg) == "4b"
+                local_ai.setup(progress, large=large)
         finally:
             display.close()
     models.runtime(cfg)
@@ -171,17 +180,27 @@ def doctor(cfg):
         models.runtime(cfg)
     ai_mb = ai_size(cfg)
     speech, ai = models.recommend(cfg["language"])
+    import interrupt
+    import local_ai
+    state = session.active()
+    sound = interrupt.diagnostics(cfg)
+    sound["aec_active"] = state.get("aec_active", False)
+    model = local_ai.installed_model(cfg)
+    local_name = local_ai.NAMES["qwen4" if model == "4b" else "builtin"] if model is not None else None
     return dict(hardware=models.hardware(), recommended=dict(recognition=speech, answers=ai),
+                router=cfg["router"], local_model=local_name, remote_stt=cfg["remote_stt"],
+                voice_confirm=cfg["voice_confirm"], **sound,
                 at_spi=accessibility, duck=cfg["duck"], speaker_interrupt=cfg["speaker_interrupt"],
                 language=cfg["language"], reply_language=cfg["reply_language"],
                 recognition_language="auto" if models.profile(cfg) == "parakeet" else cfg["language"],
-                profile=models.profile(cfg), voice=models.voice(cfg) if cfg["speak"] else None,
+                profile="server" if cfg["remote_stt"] else models.profile(cfg),
+                voice=(cfg["server_voice"] or cfg["tts_adapter"] or models.voice(cfg)) if cfg["speak"] else None,
                 smart_turn=cfg["smart_turn"] and models.turn_installed(), interrupt=cfg["interrupt"],
                 mode=cfg["mode"], brain=provider(cfg), installed_cli=list(brains.available()),
                 missing_tools=[name for name in tools if not shutil.which(name)], hud=overlay, effect=cfg["effect"],
                 download_mb=round(models.megabytes(pending) + ai_mb, 1),
                 missing_assets=pending + (["builtin"] if ai_mb else []),
-                config=str(CONFIG), data=str(models.DATA), state=session.active() or "idle")
+                config=str(CONFIG), data=str(models.DATA), state=state or "idle")
 
 
 def waybar():
@@ -194,8 +213,14 @@ def waybar():
         except (ValueError, OSError):
             cfg = settings.resolve({})
         tooltip = (tr(cfg, "active" if state else "idle") + "  ·  Super+V\n" +
-                   tr(cfg, "settings") + "\n" + tr(cfg, "dictating") + "  ·  Ctrl+Super+V\n" +
+                   tr(cfg, "settings") + "\n" +
                    cfg["language"].upper() + "  ·  " + cfg["mode"] + "  ·  " + provider(cfg))
+        if state.get("pending"):
+            tooltip += f'\n{tr(cfg, "pending")} {state["pending"]}'
+        if cfg["remote_stt"] or cfg["server_voice"]:
+            tooltip += "\n" + tr(cfg, "remote_input" if cfg["remote_stt"] else "remote_output")
+        if not cfg["remote_stt"]:
+            tooltip += "\n" + tr(cfg, "dictating") + "  ·  Ctrl+Super+V"
         data = {"text": "󰍬" if state else "󰍭", "tooltip": tooltip, "class": state.get("state", "idle")}
         if data != previous:
             print(json.dumps(data, ensure_ascii=False), flush=True)
@@ -223,18 +248,21 @@ def screen_region(cfg, gui=False):
 def start(cfg, command, gui=False):
     if session.active():
         raise RuntimeError("Already listening. Stop with Super+V first.")
+    if cfg["remote_stt"] and command not in ("toggle", "start", "once"):
+        raise RuntimeError("Switch back to local recognition for desktop tasks")
     task = command if command in ("plan", "project", "code", "type", "computer") else None
     if task in ("project", "code") and provider(cfg) == "off":
         raise RuntimeError(tr(cfg, "choose"))
     if task == "plan" and cfg["mode"] == "cloud":
         raise RuntimeError("Choose local or hybrid mode to control the desktop")
     if command in ("dictate", "type", "computer"):
-        cfg = {**cfg, "mode": "local", "brain": "off", "speak": False}
+        brain = provider(cfg) if command == "computer" and provider(cfg) in INTERNAL else "off"
+        cfg = dict(cfg, mode="local", brain=brain, speak=False, router=False)
     if models.missing(cfg) or ai_size(cfg):
         # Setting up a model never starts microphone capture implicitly.
         return setup(cfg, gui=gui, dictate=command in ("dictate", "type", "computer"))
     service = Path.home() / ".config/service/omvoid-voice"
-    if (command == "toggle" and not models.PREVIEW and ROOT == (Path.home() / ".local/share/omvoid").resolve()
+    if (command == "toggle" and not cfg.get("_temporary") and not models.PREVIEW and ROOT == (Path.home() / ".local/share/omvoid").resolve()
             and (service / "down").exists() and (service / "supervise/ok").exists()):
         subprocess.run(["sv", "once", service], check=True)
         return
@@ -275,7 +303,10 @@ def parser():
     p = argparse.ArgumentParser(prog="omvoid-voice", description="On-demand speech for Mango. Default: toggle.")
     commands = p.add_subparsers(dest="command")
     for name in ("toggle", "start", "stop", "once", "dictate", "menu", "status", "doctor", "examples", "screen", "waybar"):
-        commands.add_parser(name)
+        q = commands.add_parser(name)
+        if name in ("start", "once", "toggle"):
+            q.add_argument("--voice", choices=[v for pack in models.VOICES.values() for v in pack])
+            q.add_argument("--language", choices=LANGUAGES)
     commands.add_parser("type", help="insert reviewed dictation into the focused accessible field")
     commands.add_parser("computer", help="inspect or operate the active accessible window locally")
     commands.add_parser("project", help="ask about files in a folder you select")
@@ -284,11 +315,15 @@ def parser():
     commands.add_parser("models", help="list local models and missing downloads without changing settings")
     q = commands.add_parser("setup", help="download local speech models and exit with the microphone off")
     q.add_argument("--yes", action="store_true", help="download the configured profile without prompts")
-    for key in ("mode", "language", "reply_language", "profile", "effect"):
+    commands.add_parser("effect").add_argument("value", choices=(*settings.CHOICES["effect"], *settings.user_effects()))
+    for key in ("mode", "language", "reply_language", "profile"):
         commands.add_parser(key.replace("_", "-")).add_argument("value", choices=settings.CHOICES[key])
     commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
-    for name in ("smart-turn", "interrupt", "duck", "speaker-interrupt"):
+    for name in ("smart-turn", "interrupt", "duck", "speaker-interrupt", "router", "voice-confirm", "remote-stt"):
         commands.add_parser(name).add_argument("value", choices=("on", "off"))
+    for name in ("speech-server", "server-voice", "tts-adapter"):
+        commands.add_parser(name).add_argument("value", help="explicit selection or off")
+    commands.add_parser("server-voices", help="list voices on the configured HTTPS server")
     q = commands.add_parser("brain", help="e.g. brain agent codex, brain ollama qwen3:4b")
     q.add_argument("selection", nargs="+")
     q.add_argument("--endpoint", default="")
@@ -300,6 +335,8 @@ def parser():
         q.add_argument("text", nargs="+")
         if key == "say":
             q.add_argument("--output", type=Path)
+            q.add_argument("--voice", choices=[v for pack in models.VOICES.values() for v in pack])
+            q.add_argument("--language", choices=LANGUAGES)
     commands.add_parser("transcribe", help="decode a local 16 kHz mono WAV without taking actions").add_argument("wav", type=Path)
     return p
 
@@ -317,6 +354,17 @@ def main(*argv, gui=False):
     if cmd == "toggle" and session.stop():
         return
     cfg = load()
+    if getattr(args, "language", None) or getattr(args, "voice", None):
+        code = args.language or args.voice.split("-", 1)[0]
+        choice = dict(reply_language=code, voice=args.voice or "auto", speak=True, tts_adapter="", server_voice="")
+        if args.language and cmd != "say":
+            choice["language"] = code
+        cfg = load(choice, persist=False)
+        cfg["_temporary"] = True
+    if cmd == "server-voices":
+        import speech_io
+        print(*speech_io.voices(cfg), sep="\n")
+        return
     if cmd == "menu":
         import menu
         return menu.menu(cfg, menu_save, lambda command: main(command, gui=True))
@@ -335,12 +383,14 @@ def main(*argv, gui=False):
         for row in menu.model_rows(cfg, menu.labels(cfg)).values():
             print(row.replace("\t", "  ·  "))
     elif cmd == "transcribe":
-        print(Speech(cfg).transcribe(read_wav(args.wav)))
+        print(Speech(dict(cfg, remote_stt=False, speak=False, smart_turn=False)).transcribe(read_wav(args.wav)))
     elif cmd in ("test", "ask", "say"):
         text = " ".join(args.text)
         if cmd == "test":
             decision = session.route(text, cfg)
-            if decision["route"] == "command" and decision["action"] not in ("app", "window", "voice", "cancel_answer", "manage_window", "computer", "control", "lookup"):
+            if decision["route"] == "command" and decision["action"] not in (
+                    "app", "window", "voice", "cancel_answer", "cancel_all", "forget", "show_answer", "edit_project",
+                    "manage_window", "computer", "control", "lookup"):
                 decision["argv"] = actions.prepare(decision)
             print(json.dumps(decision, ensure_ascii=False))
         elif cmd == "ask":
@@ -348,7 +398,7 @@ def main(*argv, gui=False):
             if decision["route"] == "info":
                 print(decision["text"])
                 return
-            if provider(cfg) == "off":
+            if provider(cfg) == "off" or decision["route"] == "transcript":
                 raise RuntimeError(tr(cfg, "choose"))
             print(brains.ask(text, {**cfg, "language": cfg["reply_language"]}, []))
         elif not cfg["speak"]:
@@ -363,9 +413,19 @@ def main(*argv, gui=False):
         elif cmd == "voice":
             patch = {"speak": args.value != "off"}
             if args.value not in ("on", "off"):
-                patch["voice"] = args.value
-        elif cmd in ("smart-turn", "interrupt", "duck", "speaker-interrupt"):
+                patch.update(voice=args.value, server_voice="", tts_adapter="")
+        elif cmd in ("smart-turn", "interrupt", "duck", "speaker-interrupt", "router", "voice-confirm", "remote-stt"):
             patch = {cmd.replace("-", "_"): args.value == "on"}
+        elif cmd in ("speech-server", "tts-adapter", "server-voice"):
+            import speech_io
+            value = "" if args.value == "off" else args.value
+            if cmd == "speech-server":
+                patch = dict(speech_server=value, remote_stt=False, server_voice="")
+            else:
+                if cmd == "tts-adapter" and value and value not in speech_io.adapters(cfg["reply_language"]):
+                    raise ValueError("No such voice adapter for the reply language")
+                patch = dict(tts_adapter="", server_voice="", speak=True)
+                patch[cmd.replace("-", "_")] = value
         elif cmd == "reply-language":
             patch = {"reply_language": args.value}
         else:

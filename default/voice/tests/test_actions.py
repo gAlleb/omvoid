@@ -24,7 +24,12 @@ class VoiceActions(unittest.TestCase):
                 with self.subTest(lang=lang, text=text):
                     self.assertFalse(actions.is_stop(text, lang))
                     if text in actions.vocabulary(lang)["more_examples"]:
-                        self.assertIn(session.route(text, cfg)["route"], ("info", "command"))
+                        decision = session.route(text, cfg)
+                        if decision.get("topic"):
+                            self.assertIn(decision["topic"], ("screen", "image", "project", "files"))
+                            self.assertEqual(decision["route"], "answer")
+                        else:
+                            self.assertIn(decision["route"], ("info", "command"))
                         continue
                     action = actions.parse(text, lang)
                     if action["action"] not in ("cancel_answer", "voice"):

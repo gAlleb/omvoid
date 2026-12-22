@@ -65,7 +65,7 @@ class Interrupt(unittest.TestCase):
             failed.set()
             raise BrokenPipeError
 
-        def capture(source, level, ready, on_ready, preamp):
+        def capture(source, level, ready, on_ready, preamp, abort):
             self.assertFalse(preamp)
             on_ready()
             self.assertTrue(failed.wait(1))
@@ -89,7 +89,7 @@ class Interrupt(unittest.TestCase):
             started.set()
             self.assertTrue(stopped.wait(1))
 
-        def capture(source, level, ready, on_ready, preamp):
+        def capture(source, level, ready, on_ready, preamp, abort):
             self.assertFalse(preamp)
             self.assertIs(source, recorder.stdout)
             on_ready()
@@ -119,6 +119,39 @@ class Interrupt(unittest.TestCase):
         self.assertTrue(interrupt.is_echo("Open browser", "Please open the browser."))
         self.assertFalse(interrupt.is_echo("Stop listening", "Try saying Switch to Brave."))
         self.assertFalse(interrupt.is_echo("Перейди на восьмой стол", "Текущий заряд 80 процентов."))
+
+    def test_delayed_echo_is_bounded_to_the_current_conversation(self):
+        with patch("interrupt.time.monotonic", return_value=1) as now, interrupt.audio_session({}):
+            interrupt.remember("Try saying Open the browser.")
+            interrupt.remember("You can also open the terminal.")
+            self.assertTrue(interrupt.recent_echo("Open browser"))
+            self.assertFalse(interrupt.recent_echo("Show timers"))
+            now.return_value = 5
+            self.assertFalse(interrupt.recent_echo("Open browser"))
+            interrupt.remember("Open the browser")
+        self.assertFalse(interrupt.recent_echo("Open browser"))
+
+    def test_dsp_playback_stays_selected_but_monitor_tracks_one_physical_output(self):
+        self.sink["properties"]["node.virtual"] = "true"
+        device = dict(name="hardware", mute=False, active_port="analog-output-speaker",
+                      properties={"object.serial": "27", "media.class": "Audio/Sink", "device.id": "3"})
+        self.devices["sinks"].append(device)
+        nodes = {1: {"client.id": 2, "node.name": "sink", "object.serial": 16},
+                 2: {"client.id": 2, "node.name": "sink_output"},
+                 3: {"object.serial": 27}}
+        links = [{"output-node-id": 2, "input-node-id": 3}]
+        with patch("interrupt._graph", return_value=([], nodes, links)):
+            self.assertEqual(interrupt._current(""), interrupt.Route("19", "16", True, "27"))
+            nodes[2]["client.id"] = 4
+            self.assertIsNone(interrupt._current(""))
+            nodes[2]["client.id"] = 2
+            links.append({"output-node-id": 2, "input-node-id": 7})
+            self.assertIsNone(interrupt._current(""))
+
+    def test_diagnostics_never_opens_audio(self):
+        with patch("interrupt.Path.is_file", side_effect=[True, False]):
+            self.assertEqual(interrupt.diagnostics({}), {"webrtc_aec": False, "aec_active": False})
+        self.spawn.assert_not_called()
 
     def test_verified_filter_uses_the_current_output_monitor_and_real_mic(self):
         proc = Mock(pid=44)
@@ -159,6 +192,7 @@ class Interrupt(unittest.TestCase):
                 self.assertIsNone(interrupt.speak(self.speech, "two", Mock()))
             start.assert_called_once()
             self.assertEqual(duplex.call_args.args[-2:], ("42", "16"))
+            self.assertTrue(duplex.call_args.kwargs["speaker"])
             self.assertIsNone(interrupt.speak(self.speech, "three", Mock()))
             self.speech.say.assert_called_once_with("three")
 
@@ -179,6 +213,14 @@ class Interrupt(unittest.TestCase):
             self.assertIsNone(interrupt.speak(self.speech, "test", Mock()))
         self.spawn.assert_not_called()
         self.speech.say.assert_called_once_with("test")
+
+    def test_remote_stt_does_not_record_while_speaking_on_any_route(self):
+        self.speech.cfg.update(remote_stt=True, speaker_interrupt=True, speak=True, interrupt=True)
+        with patch("interrupt._current", side_effect=AssertionError("probe")):
+            with interrupt.audio_session(self.speech.cfg):
+                interrupt.speak(self.speech, "test", Mock())
+        self.speech.say.assert_called_once_with("test")
+        self.spawn.assert_not_called()
 
 
 class Duck(unittest.TestCase):

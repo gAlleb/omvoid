@@ -34,15 +34,30 @@ two-second preview with the microphone off. From the terminal, use
 The indicator uses the Pywal palette when available. While listening, its
 animation follows microphone volume. It lets clicks through and keeps a fixed
 size within each style. Long answers turn over two lines at a time.
+Say “Show last answer” or “Покажи последний ответ” to read the most recent
+completed reply in a scrollable window. With optimized Mango blur, keep the
+`no_blur` layer rule for `omvoid-voice` so translucent areas show the window
+underneath. Other layers keep their usual blur.
+
+Optional user effects live in `~/.config/omvoid/voice/effects/NAME.py`.
+Select one in Appearance or with `omvoid-voice effect user:NAME`. Only install
+trusted code. It runs with your user privileges. Use a regular file owned by
+you with no group or world write access. Define
+`draw(cr, width, height, state, level, t, colors)`. The transparent Cairo layer
+is 440 × 86, the level ranges from 0 to 1, time is in monotonic seconds and
+colors are RGB triples for background, foreground, accent, cool and warm.
+Voice draws captions at x=78…418. A broken effect falls back to Panel.
+
 Wait for **Listening** before speaking. Voice shows it after the first audio
 frame arrives from PipeWire. The heading shows who handled the last phrase,
 such as **Local** or **Codex**. Pause briefly after a
 phrase. Say “stop listening” or press Super+V to finish. The default idle
-timeout is 45 seconds. A new question while the previous one is pending
-needs to be repeated after the reply.
-Desktop commands remain available while a provider is thinking.
-Say “Cancel answer” or “Отмени ответ” to drop the current reply and keep
-listening. Voice allows one extra pause of up to three seconds in an
+timeout is 45 seconds. Up to three questions can be in progress. The indicator
+shows the count. You can switch desktops while the model works. The first
+available reply plays first. A streaming reply finishes before the next starts.
+“Cancel answer” or “Отмени ответ” stops the current stream or the newest pending
+question. “Cancel all answers” or “Отмени все ответы” stops them all.
+Voice allows one extra pause of up to three seconds in an
 unfinished question before submitting it. An intervening command takes priority.
 
 Built-in Qwen, Ollama, compatible streaming HTTP services, Claude and Gemini
@@ -113,6 +128,8 @@ text or contacting a provider. Repeat the phrase when prompted.
 | Try saying | Result |
 | --- | --- |
 | “Workspace three”, “Переключись на восьмой рабочий стол” | Switch Mango tags |
+| “Enter fullscreen”, “Exit fullscreen” | Set the requested state and verify the same window |
+| “Включи ночной свет”, “Turn off night light” | Start or stop the Voice instance of Gammastep at 4000 K on compatible displays |
 | “Switch to the next workspace”, “Go to the previous desktop” | Move one tag right or left |
 | “Wechsle zur dritten Arbeitsfläche”, “¿Puedes cambiar al escritorio número tres?” | Go to tag 3 |
 | “Open browser”, “Öffne Dateien”, “Abre la terminal” | Launch a known application |
@@ -190,9 +207,21 @@ terminals, ambiguous matches and direct insertion over a selection. Apps that
 do not expose their controls through AT-SPI need clipboard dictation or
 Freefall. The system needs `at-spi2-core` and Python GObject introspection.
 
+“Open Mousepad and type Hello” waits for a new window with the expected
+application ID and a focused, accessible text field. A reused window or
+unexpected focus change cancels the insertion. Each write is verified.
+“Use my computer to fill Name with Anna then click Save” or “Управляй
+компьютером, заполни Имя текстом Анна, затем нажми Сохранить” requests a
+sequence. A numbered control can distinguish two identical labels. Explicit
+steps work without AI. For other requests after this prefix, an available
+local model can choose from the current exposed controls. Voice refreshes the
+controls between actions and limits the sequence to six steps. Check each
+proposed operation. A confirmed click only proves that the press was sent.
+
 This submenu offers separate, one-shot tasks. For a project or desktop task,
 wait for the listening indicator, speak your request, then review the result.
-The microphone closes while you work with the dialogs. Escape cancels.
+The microphone closes for dialogs except for explicitly enabled voice
+confirmation of a desktop plan. Escape cancels.
 Voice waits for Mango to dismiss the dialog before running a plan or
 listening again.
 
@@ -211,8 +240,9 @@ and service accounts. Always check the preview
 for sensitive data. If there are more than six files you can first share an
 index of names so the model can suggest a subset. The final request contains
 up to six reviewed text files totaling 96 KB. For large projects, choose a
-subfolder. The built-in 0.6B model handles only very small inputs and can
-produce invalid suggestions. A more capable model is useful for coding.
+subfolder. Both built-in Qwen models have a 3,600-byte input budget including
+instructions. Voice checks the file index and contents before review.
+The 0.6B model can produce invalid suggestions even for very small inputs.
 
 Edits must match the reviewed source exactly. Voice can also propose a new
 source file in an existing directory. It checks Python, JSON and Bash syntax
@@ -221,13 +251,29 @@ and refuses stale edits. It does not run the generated
 program, execute a model-provided shell command or commit changes. Writes
 are atomic per file. A later failure can leave earlier steps completed.
 
+### Continuing a conversation
+
+| Say in a conversation | What is shared |
+| --- | --- |
+| “Look at my screen, what is this error?” / “Посмотри на экран, что за ошибка?” | After confirmation, select a region for a provider that accepts images. |
+| “About that screenshot…” / “По снимку…” | Send the same selection with a new question. No new capture is taken. |
+| “Look at my project…” / “Посмотри проект…” | Choose a folder and review the files. The final answer runs in the background. |
+| “About the project…” / “По проекту…” | Ask about the previously approved file contents. |
+| “Review the project again…” / “Перечитай проект…” | Select files again in the same folder, with a new review. |
+| “Edit the project…” / “Измени проект…” | Request changes in that folder. Review the files and approve the diff by hand. Ask for a fresh selection after a write. |
+| “Forget context” / “Забудь контекст” | Cancel pending answers and clear the in-memory histories, files and screenshot. |
+
+Only an explicit follow-up reuses the selected files or image. Ordinary chat
+has separate history. The selection and conversation disappear when you stop
+Voice. A provider can retain the data it has already received.
+
 ## Choose where questions go
 
 | Mode | Behavior |
 | --- | --- |
 | Local (default) | Match commands and system questions on the device. Other phrases can use the optional built-in model or a selected loopback service. External providers stay disabled. |
 | Hybrid | Run commands and answer system questions locally. Send recognized questions and reasoning requests as text to the selected provider. Ask for a repeat when unsure. |
-| Chat only (`cloud`) | Send chat to the selected external provider. Stop and cancel remain local. Explicit window-control phrases are rejected. |
+| Chat only (`cloud`) | Send chat to the selected external provider. Stop and cancel remain local. Explicit window-control and project-editing commands are rejected. |
 
 Hybrid checks how a phrase begins in the selected input language. For example,
 “Open Brave” stays on the device, while “How do I open Brave?” asks the model.
@@ -237,6 +283,23 @@ and repeat the command when **Listening** returns. For a free-form question,
 say “Question”, “Вопрос”, “Frage” or “Pregunta” followed by the request in
 one phrase. A mistaken transcription can still change the meaning. Choose
 **Private** to disable external answers or **Chat only** for open conversation.
+
+**Settings → Advanced → Local intent model** is optional. Known commands
+still run first. For unfamiliar phrases an installed Qwen can suggest a
+reviewable action or answer locally. In hybrid mode only a recognized question
+classified as coding or research may go to the selected external provider.
+The router can be wrong. Ambiguous results request a repeat. The CLI
+`test` command skips model inference. Run `omvoid-voice router on` followed by
+`omvoid-voice setup` to install missing files or upgrade an older runner.
+The session reuses Qwen on a private Unix socket and shuts it down on exit.
+Older installations can still use the one-shot runner.
+
+**Confirm action plans by voice** is off by default. When the microphone
+symbol appears on an eligible desktop plan, say “Yes, confirm”, “Да, подтверждаю”,
+“Ja, bestätigen” or “Sí, confirmo” in the input language. Other answers and
+a ten-second timeout cancel. This option requires local recognition and
+uses the built-in playback path. Window closure, file changes, data sharing
+and app controls still need their own manual confirmation.
 
 The default provider is off. The menu asks for consent before enabling an
 external provider. Selecting a provider on the command line resets the mode
@@ -281,13 +344,36 @@ environment from runsvdir. A key exported in a later terminal is available
 to `omvoid-voice start` in that terminal. External providers can charge for
 use, apply account limits and retain requests according to their own settings.
 
-Speech input and synthesis run on the CPU. The provider gets the question
+Speech input and synthesis run locally by default. The provider gets the question
 and up to four recent question/answer pairs from this session. Ordinary chat
-replies cannot run actions. Screen input is a separate, explicit action for
-models that support images. It sends one PNG of the selected region and
-one question. The built-in Qwen model and Gemini CLI accept text only.
+replies cannot run actions. Screen input requires an explicit request and a
+region selection. The built-in Qwen model and Gemini CLI accept text only.
 For loopback services, check how the service itself handles data and which
 model it runs. Voice does not automatically switch providers after an error.
+
+### Optional speech backends
+
+**Advanced → Speech server** accepts a trusted HTTPS URL for a server
+compatible with Omarchy Local AI. Set `OMVOID_VOICE_SERVER_KEY` in the
+environment that starts Voice. Configuring an address alone sends nothing.
+Select **Send audio to server** to transmit completed speech segments.
+Desktop actions, dictation, external AI, speculative uploads and interruption
+are disabled. Voice displays transcripts and can answer questions with the
+selected local AI. If the server reports a supported language and reply
+language is automatic, Voice can answer in that language. Playback needs an
+installed voice. File transcription with `transcribe` stays local.
+
+With local recognition you can instead select **Server voice**. This sends
+reply text to the configured server for synthesis, including replies from a
+private AI. Use Piper to keep both speech directions on the device.
+
+For a trusted voice plug-in, put an executable named `NAME` in
+`~/.config/omvoid/voice/voices/` and list supported language codes separated
+by spaces in `NAME.languages` (default `en`). The executable receives UTF-8
+text on stdin and `OMVOID_VOICE_LANGUAGE`, `OMVOID_VOICE_NAME` and
+`OMVOID_VOICE_SPEED` in the environment. Write mono signed 16-bit WAV or
+raw 24 kHz signed 16-bit little-endian PCM to stdout. Select it in Advanced.
+Plug-ins run with your privileges and can send text elsewhere.
 
 ## Installation and diagnostics
 
@@ -319,6 +405,10 @@ omvoid-voice doctor                     # tools, languages and pending downloads
 omvoid-voice profile auto               # by language, or choose tiny or parakeet
 omvoid-voice reply-language en
 omvoid-voice voice off                  # use on to restore speech
+omvoid-voice once --voice ru-irina      # override playback for one invocation
+omvoid-voice say --language en "Hello"
+omvoid-voice voice-confirm on
+omvoid-voice speech-server off         # also turn off server input and playback
 omvoid-voice interrupt on               # enable voice interruption on a verified route
 omvoid-voice speaker-interrupt on       # opt in to WebRTC on speakers
 omvoid-voice duck on                    # lower media volume during the session

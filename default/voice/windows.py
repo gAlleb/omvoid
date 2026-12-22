@@ -84,6 +84,12 @@ def identity(client):
 _MANAGE = {
     "fullscreen": ("toggle full ?screen", "переключи полноэкранный режим",
                    "vollbild umschalten", "alterna pantalla completa"),
+    "fullscreen_on": (r"(?:enter|go|enable) full ?screen|make ([\w.+-]+) full ?screen",
+                      r"включи полноэкранный режим(?: для ([\w.+-]+))?", "vollbild einschalten|in den vollbildmodus wechseln",
+                      "activa (?:la )?pantalla completa"),
+    "fullscreen_off": (r"(?:exit|leave|disable) full ?screen|take ([\w.+-]+) out of full ?screen",
+                       r"(?:выключи полноэкранный режим|выйди из полноэкранного режима)(?: для ([\w.+-]+))?",
+                       "vollbild ausschalten|vollbild verlassen", "sal de (?:la )?pantalla completa"),
     "floating": ("toggle floating(?: mode)?", "переключи плавающий режим",
                  "schwebemodus umschalten", "alterna modo flotante"),
     "layout": ("next (?:window )?layout", "следующая (?:раскладка окон|компоновка)",
@@ -122,6 +128,8 @@ def command(text, language):
     for op, patterns in _MANAGE.items():
         if match := re.fullmatch(patterns[i], key):
             decision = dict(action="manage_window", value=op)
+            if op in ("fullscreen_on", "fullscreen_off") and match.lastindex:
+                decision["name"] = _CLOSE_NAMES.get(match[1], match[1])
             if op == "move":
                 destination = actions.parse(match[1], language, fixed_only=True)
                 if not destination or destination["action"] != "workspace" or type(destination["value"]) is not int:
@@ -182,6 +190,19 @@ def manage(decision, cfg):
         return tr(cfg, "done", reply=True)
     if op == "layout":
         dispatch("switch_layout")
+        return tr(cfg, "done", reply=True)
+    if op in ("fullscreen_on", "fullscreen_off"):
+        target = focused()
+        name, enable = decision.get("name"), op == "fullscreen_on"
+        if (type(target.get("is_fullscreen")) is not bool
+                or name and target["appid"].casefold() not in _PRODUCTS.get(name, (name,))):
+            raise RuntimeError("Cannot verify the requested fullscreen window")
+        if target["is_fullscreen"] != enable:
+            dispatch("togglefullscreen", f'client,{target["id"]}')
+            current = _mmsg("get", "client", str(target["id"]))
+            if (identity(current) != identity(target) or current.get("is_focused") is not True
+                    or current.get("is_fullscreen") is not enable):
+                raise RuntimeError("Could not verify fullscreen mode")
         return tr(cfg, "done", reply=True)
     if op == "move":
         number = decision.get("workspace")

@@ -77,6 +77,10 @@
     "screenshot": ["screenshot machen", "mach einen screenshot", "bildschirmfoto aufnehmen", "bildschirmfoto machen"]
   },
   "more_examples": [
+    "Schau auf den Bildschirm, was bedeutet dieser Fehler?", "Zum Screenshot, welche Taste ist ausgewählt?",
+    "Prüfe das Projekt, wie startet es?", "Zum Projekt, wo sind die Tests?",
+    "Steuere meinen Computer, klicke Speichern", "Zeige die letzte Antwort",
+    "Alle Antworten abbrechen", "Vergiss den Kontext",
     "Welches Datum ist heute?", "Was ist zwei plus zwei?", "Was läuft gerade?",
     "Zeige Timer", "Verschiebe das Fenster auf die dritte Arbeitsfläche", "Vollbild umschalten",
     "Schließe dieses Fenster", "In diesem Fenster, zeige Elemente", "In diesem Fenster, klicke Speichern",

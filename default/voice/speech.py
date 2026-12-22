@@ -15,7 +15,11 @@ import unicodedata
 import wave
 
 import models
+import speech_io
 from endpoint import MIN_SPEECH_MS, Turn
+
+
+CONFIRM = {"en": "Yes, confirm", "ru": "Да, подтверждаю", "de": "Ja, bestätigen", "es": "Sí, confirmo"}
 
 
 def samples(pcm):
@@ -92,10 +96,13 @@ def pipewire(binary, rate, target="", *, pinned=False):
 class Speech:
     def __init__(self, cfg, *, synthesis=False):
         self.cfg = cfg
-        self.lib = models.runtime(cfg, synthesis=synthesis)
+        speech_io.validate(cfg)
+        external = cfg.get("server_voice") or cfg.get("tts_adapter")
+        self.lib = None if synthesis and external else models.runtime(cfg, synthesis=synthesis)
         self.threads = min(4, max(1, models.hardware()["cpus"] // 2))
         self.speaker = None
         self.recognizer = None
+        self.last_language = None
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-local")
 
     def _load_recognizer(self):
@@ -129,7 +136,8 @@ class Speech:
             raise ValueError(f"Unknown speech recognizer: {kind}")
 
     def load(self):
-        self._load_recognizer()
+        if not self.cfg.get("remote_stt"):
+            self._load_recognizer()
         cfg = self.lib.VadModelConfig()
         cfg.sample_rate = 16000
         cfg.silero_vad.model = str(models.path("silero") / "silero_vad.onnx")
@@ -137,6 +145,10 @@ class Speech:
         cfg.silero_vad.min_speech_duration = MIN_SPEECH_MS / 1000
         cfg.silero_vad.max_speech_duration = 24
         self.vad = self.lib.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
+        if self.cfg.get("speaker_interrupt"):
+            cfg.silero_vad.threshold = 0.78
+            self.speaker_vad = self.lib.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
+            cfg.silero_vad.threshold = 0.5
         # Advancing by whole 32 ms frames keeps the predicted sample boundary
         # identical to the final one when the speaker does not continue.
         pause = self.cfg["silence_ms"]
@@ -144,22 +156,33 @@ class Speech:
         self.preview_vad = self.lib.VoiceActivityDetector(cfg, buffer_size_in_seconds=30)
         from endpoint_model import load_detector
         try:
-            self.turn_complete = load_detector(self.cfg)
+            self.turn_complete = None if self.cfg.get("remote_stt") else load_detector(self.cfg)
         except Exception as error:
             # ONNX Runtime's native loader errors inherit directly from Exception.
             print(f"Smart Turn unavailable: {error}", file=sys.stderr)
             self.turn_complete = None
 
     def transcribe(self, audio):
+        # A single gain per utterance keeps the original speech dynamics.
+        audio = _amplify(audio, max(map(abs, audio), default=0))
+        if self.cfg.get("remote_stt"):
+            self.last_language = None
+            text, detected = speech_io.transcribe(self.cfg, audio)
+            # A server-supplied language may narrow, never weaken, input validation.
+            text = transcript(transcript(text, self.cfg["language"]), detected)
+            if text:
+                self.last_language = detected
+            return text
         if self.recognizer is None:
             self._load_recognizer()
         stream = self.recognizer.create_stream()
-        # A single gain per utterance keeps the original speech dynamics.
-        stream.accept_waveform(16000, _amplify(audio, max(map(abs, audio), default=0)))
+        stream.accept_waveform(16000, audio)
         self.recognizer.decode_stream(stream)
         return transcript(stream.result.text, self.cfg["language"])
 
     def synthesize(self, text):
+        if self.cfg.get("tts_adapter") or self.cfg.get("server_voice"):
+            return speech_io.synthesize(self.cfg, text)
         if self.speaker is None:
             directory = models.path(models.voice(self.cfg))
             vits = self.lib.OfflineTtsVitsModelConfig(
@@ -187,29 +210,64 @@ class Speech:
             yield audio
 
     def say(self, text):
+        from interrupt import remember
         for rate, pcm in self.chunks(text):
             with pipewire("pw-play", rate) as player:
                 player.communicate(pcm, timeout=90)
                 if player.returncode:
                     raise RuntimeError("Playback failed")
+        remember(text)
+        if self.cfg.get("remote_stt"):
+            # Do not send a reflected tail of the local answer to an STT server.
+            time.sleep(0.6)
 
-    def listen(self, level, ready=None, *, on_ready=None, pinned_mic=None):
-        self.vad.reset()
+    def listen(self, level, ready=None, *, on_ready=None, pinned_mic=None, speaker=False, abort=None):
         target = pinned_mic or self.cfg["microphone"]
-        with pipewire("pw-record", 16000, target, pinned=bool(pinned_mic)) as recorder:
-            if pinned_mic and not select.select([recorder.stdout], [], [], 1)[0]:
-                raise RuntimeError("No audio from the selected source")
-            return self.segment(recorder.stdout, level, ready, on_ready=on_ready, preamp=not pinned_mic)
+        original = self.vad
+        if speaker:
+            self.vad = self.speaker_vad
+        try:
+            self.vad.reset()
+            with pipewire("pw-record", 16000, target, pinned=bool(pinned_mic)) as recorder:
+                if pinned_mic and not select.select([recorder.stdout], [], [], 1)[0]:
+                    raise RuntimeError("No audio from the selected source")
+                return self.segment(recorder.stdout, level, ready, on_ready=on_ready,
+                                    preamp=not pinned_mic, abort=abort)
+        finally:
+            self.vad = original
 
-    def segment(self, source, level, ready=None, *, on_ready=None, preamp=True):
+    def confirm(self, level, *, on_ready=None, cancel=None):
+        """Listen once for the exact local approval phrase. Never read the proposed action aloud."""
+        if self.cfg.get("remote_stt") or self.cfg.get("server_voice") or self.cfg.get("tts_adapter"):
+            return False
+        deadline = time.monotonic() + 10
+
+        def abort():
+            return time.monotonic() >= deadline or (cancel is not None and cancel())
+
+        if abort():
+            return False
+        turn = self.listen(level, on_ready=on_ready, abort=abort)
+        if turn is None or abort():
+            return False
+        while not turn.done():
+            if abort():
+                return False
+            time.sleep(0.05)
+        text = turn.result()[0]
+        expected = CONFIRM[self.cfg["language"]]
+        return (not abort() and "?" not in text and "¿" not in text
+                and re.findall(r"\w+", text.casefold()) == re.findall(r"\w+", expected.casefold()))
+
+    def segment(self, source, level, ready=None, *, on_ready=None, preamp=True, abort=None):
         """Return the final recognition job so the microphone can close before we wait."""
         turn = Turn(self)
         try:
-            return self._capture(turn, source, level, ready, on_ready, preamp)
+            return self._capture(turn, source, level, ready, on_ready, preamp, abort)
         finally:
             turn.cancel()
 
-    def _capture(self, turn, source, level, ready, on_ready, preamp):
+    def _capture(self, turn, source, level, ready, on_ready, preamp, abort):
         window = 512 * 2
         buf = bytearray()
         # Keep the onset of short commands even if VAD fires after the first word.
@@ -219,6 +277,7 @@ class Speech:
         idle = self.cfg["idle_timeout"]
         last_meter = 0
         peak = 0
+        speaker = self.vad is getattr(self, "speaker_vad", None)
 
         def crop(first, last):
             offset = captured - len(recent) * (window // 2)
@@ -229,11 +288,13 @@ class Speech:
             return samples(b"".join(recent)[2 * max(0, first - offset - 6400) : 2 * (last - offset + 2560)])
 
         while time.monotonic() - start < idle or self.vad.is_speech_detected() or ready or turn.start is not None:
+            if abort and abort():
+                return None
             if ready and ready() and not self.vad.is_speech_detected() and turn.start is None:
                 return None
             if time.monotonic() - start > (self.cfg["timeout"] if ready else idle) + 26:
                 return None
-            if not select.select([source], [], [], 1)[0]:
+            if not select.select([source], [], [], 0.1 if abort else 1)[0]:
                 continue
             chunk = os.read(source.fileno(), window - len(buf))
             if not chunk:
@@ -250,6 +311,9 @@ class Speech:
             if preamp:
                 peak = max(peak * 0.96, max(map(abs, frame)))
             detected = _amplify(frame, peak)
+            # Reject a quiet residual speaker tail without clipping the pre-roll.
+            if speaker and sum(x*x for x in frame) < len(frame) * 0.015**2:
+                detected = [0.0] * len(frame)
             self.vad.accept_waveform(detected)
             # PipeWire can still be connecting after pw-record starts. Announce
             # listening only once the first full frame is safely in the buffer.

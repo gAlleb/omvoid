@@ -1,14 +1,19 @@
 """Optional offline Qwen chat. Only setup() may download files."""
 
+from contextlib import contextmanager
 import fcntl
 import hashlib
+import http.client
+import json
 import os
 from pathlib import Path
 import platform
 import shutil
+import socket
 import subprocess
 import tarfile
 import tempfile
+import time
 
 import models
 
@@ -33,7 +38,7 @@ _LARGE = (
 )
 NAMES = {"builtin": "Qwen3 0.6B", "qwen4": "Qwen3 4B"}
 _BIN = DATA / f"llama-{_TAG}-{models.ARCH}"
-# Store only the one-shot completion runner and its dependencies, never the server.
+# Keep the original completion runner usable on machines installed before chat reuse.
 _FILES = {
     "llama-completion": "llama-completion",
     "libllama-completion-impl.so": "libllama-completion-impl.so",
@@ -41,6 +46,11 @@ _FILES = {
     "libllama.so.1.2.0": "libllama.so.1",
     "libggml.so.1.3.0": "libggml.so.1",
     "libggml-base.so.1.3.0": "libggml-base.so.1",
+}
+_SERVER = {
+    "llama-server": "llama-server",
+    "libllama-server-impl.so": "libllama-server-impl.so",
+    "libmtmd.so.1.2.0": "libmtmd.so.1",
 }
 _ENV = {"LANG": "C.UTF-8", "HOME": "/nonexistent", "PATH": "/usr/bin:/bin"}
 
@@ -70,9 +80,20 @@ def available(large=False) -> bool:
     return _ready(_BIN) and _has_model(large)
 
 
-def download_mb(large=False) -> float:
+def installed_model(cfg):
+    preferred = cfg.get("brain") == "builtin" and cfg.get("model") == "4b"
+    for large in (preferred, not preferred):
+        if available(large):
+            return "4b" if large else ""
+
+
+def _server_ready(folder):
+    return all((folder / name).is_file() for name in _SERVER.values()) and os.access(folder / "llama-server", os.X_OK)
+
+
+def download_mb(large=False, *, upgrade=False) -> float:
     size = 0 if _has_model(large) else weights(large)[1][1]
-    if not _ready(_BIN) and models.ARCH in _BUILDS:
+    if (not _ready(_BIN) or (upgrade and not _server_ready(_BIN))) and models.ARCH in _BUILDS:
         size += _BUILDS[models.ARCH][1]
     return size / 1_000_000
 
@@ -95,15 +116,16 @@ def _unpack(archive, folder):
             source = Path(member.name)
             if not member.isfile() or source.parent != Path("llama-" + _TAG):
                 continue
-            name = _FILES.get(source.name)
+            name = _FILES.get(source.name) or _SERVER.get(source.name)
             if source.match("libggml-cpu-*.so"):
                 name = source.name
             if name:
                 with tar.extractfile(member) as src, (folder / name).open("xb") as out:
                     shutil.copyfileobj(src, out)
-    if (folder / "llama-completion").is_file():
-        (folder / "llama-completion").chmod(0o700)
-    if not _ready(folder):
+    for binary in ("llama-completion", "llama-server"):
+        if (folder / binary).is_file():
+            (folder / binary).chmod(0o700)
+    if not _ready(folder) or not _server_ready(folder):
         raise RuntimeError("Incomplete llama.cpp runtime")
 
 
@@ -117,19 +139,26 @@ def setup(progress=print, *, large=False):
         with (DATA / "setup.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=DATA) as tmp:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             stage = Path(tmp)
-            need = download_mb(large) * 1_000_000 + (0 if _ready(_BIN) else 60_000_000)
+            refresh = not _ready(_BIN) or not _server_ready(_BIN)
+            need = download_mb(large, upgrade=True) * 1_000_000 + (80_000_000 if refresh else 0)
             if shutil.disk_usage(DATA).free < need:
                 raise RuntimeError("Not enough space for local AI")
-            if not _ready(_BIN):
+            if refresh:
                 progress(f"llama.cpp CPU  ·  {size / 1e6:.1f} MB")
                 _download((url, size, digest), stage / "runtime.tar.gz")
                 _unpack(stage / "runtime.tar.gz", stage / "bin")
                 subprocess.run([stage / "bin/llama-completion", "--version"], check=True,
                                env=_ENV, cwd=stage, stdin=subprocess.DEVNULL, timeout=10,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                backup = stage / "previous"
                 if _BIN.exists():
-                    _BIN.rename(stage / "incomplete")
-                (stage / "bin").rename(_BIN)
+                    _BIN.rename(backup)
+                try:
+                    (stage / "bin").rename(_BIN)
+                except BaseException:
+                    if backup.exists():
+                        backup.rename(_BIN)
+                    raise
             if not _has_model(large):
                 path, asset = weights(large)
                 progress(f"{path.name.split('-Q4')[0]} Q4_K_M  ·  {asset[1] / 1e6:.1f} MB")
@@ -139,6 +168,101 @@ def setup(progress=print, *, large=False):
         raise RuntimeError("Local AI setup is already running") from None
     except (OSError, subprocess.SubprocessError, tarfile.TarError):
         raise RuntimeError("Could not install local AI. Check network, disk space and CPU runtime") from None
+
+
+@contextmanager
+def _request(path, timeout, payload=None):
+    # The HTTP parser operates over this one private socket. Never fall back to TCP.
+    conn = http.client.HTTPConnection("localhost", timeout=timeout)
+    conn.auto_open = False
+    try:
+        conn.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        conn.sock.settimeout(timeout)
+        conn.sock.connect(path)
+        if payload is None:
+            conn.request("GET", "/health")
+        else:
+            conn.request("POST", "/completion", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        with conn.getresponse() as response:
+            yield response
+    finally:
+        conn.close()
+
+
+@contextmanager
+def runtime(cfg):
+    """One model for this conversation and its answer workers. No downloads."""
+    if (cfg.get("_local_ai") or cfg.get("mode") == "cloud"
+            or not (cfg.get("brain") == "builtin" or cfg.get("router"))):
+        yield
+        return
+    model = installed_model(cfg)
+    if model is None or not _server_ready(_BIN):
+        yield
+        return
+    # A fixed parent directory prevents a comma in TMPDIR becoming a second
+    # listen address. The random subdirectory is accessible only to this user.
+    with tempfile.TemporaryDirectory(prefix="omvoid-chat-", dir="/tmp") as temp:
+        path = temp + "/model.sock"
+        args = ["setpriv", "--pdeathsig", "KILL", str(_BIN / "llama-server"), "--offline",
+                "--host", path, "--no-webui", "--no-slots", "--no-mmproj", "--no-warmup",
+                "--parallel", "1", "--threads-http", "2", "--cache-ram", "0", "--ctx-size", "4096",
+                "--threads", str(min(4, len(os.sched_getaffinity(0)))), "--model", str(weights(model == "4b")[0])]
+        try:
+            proc = subprocess.Popen(args, cwd=_BIN, env=_ENV, start_new_session=True,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            yield
+            return
+        try:
+            until = time.monotonic() + min(cfg.get("timeout", 60), 12)
+            while proc.poll() is None and time.monotonic() < until:
+                try:
+                    with _request(path, 0.5) as response:
+                        if response.status == 200:
+                            cfg["_local_ai"] = (model, path)
+                            break
+                except (OSError, http.client.HTTPException):
+                    pass
+                time.sleep(0.05)
+            if "_local_ai" not in cfg and proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            yield
+        finally:
+            cfg.pop("_local_ai", None)
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
+def _completion(path, prompt, timeout, emit, grammar):
+    payload = dict(prompt=prompt, stream=bool(emit), cache_prompt=True, seed=42,
+                   temperature=0 if grammar else 0.2, n_predict=12 if grammar else 128)
+    if grammar:
+        payload["grammar"] = grammar
+    deadline = time.monotonic() + timeout
+    with _request(path, timeout, payload) as response:
+        if response.status != 200:
+            raise RuntimeError("Local model rejected the request")
+        if not emit:
+            return json.loads(response.read(128 * 1024))["content"]
+        parts = []
+        while line := response.readline(65536):
+            if time.monotonic() > deadline:
+                raise TimeoutError
+            if line.startswith(b"data:"):
+                event = json.loads(line[5:])
+                if piece := event.get("content"):
+                    parts.append(piece)
+                    emit(piece)
+                if event.get("stop"):
+                    return "".join(parts)
+        raise RuntimeError("Interrupted local reply")
 
 
 def _prompt(messages):
@@ -172,8 +296,8 @@ def _prompt(messages):
     return system + "".join(reversed(turns)) + "<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
 
-def ask(messages: list[dict], timeout: int, *, large=False, emit=None) -> str:
-    """Run one bounded completion. Never start a server or persist a prompt."""
+def ask(messages: list[dict], timeout: int, *, large=False, emit=None, runtime=None, grammar=None) -> str:
+    """Use the existing conversation when available, otherwise one bounded offline run."""
     from brains import _run
 
     if not available(large):
@@ -186,11 +310,16 @@ def ask(messages: list[dict], timeout: int, *, large=False, emit=None) -> str:
             "--ctx-size", "4096", "--n-predict", "128", "--threads", str(min(4, len(os.sched_getaffinity(0)))),
             "--temp", "0.2", "--seed", "42"]
     prompt = _prompt(messages)
+    if grammar:
+        args += ["--grammar", grammar, "--temp", "0", "--n-predict", "12"]
     try:
-        answer = _run(args, prompt, _BIN, _ENV, timeout, emit=emit)
-    except subprocess.TimeoutExpired:
+        if runtime and runtime[0] == ("4b" if large else ""):
+            answer = _completion(runtime[1], prompt, timeout, emit, grammar)
+        else:
+            answer = _run(args, prompt, _BIN, _ENV, timeout, emit=emit)
+    except (subprocess.TimeoutExpired, TimeoutError):
         raise RuntimeError("Local AI took too long to respond") from None
-    except (OSError, RuntimeError, UnicodeError):
+    except (OSError, RuntimeError, ValueError, KeyError, http.client.HTTPException):
         raise RuntimeError("Could not run the local Qwen model") from None
     answer = answer.strip().removesuffix("[end of text]").strip()
     if not answer:

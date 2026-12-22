@@ -2,6 +2,8 @@
 
 import hashlib
 import io
+import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -12,12 +14,13 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import local_ai as ai
+import brains
 
 
 def archive_bytes():
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for name in [*ai._FILES, "libggml-cpu-x64.so", "llama-server", "libggml-rpc.so",
+        for name in [*ai._FILES, *ai._SERVER, "libggml-cpu-x64.so", "libggml-rpc.so",
                      "../libggml-cpu-untrusted.so"]:
             item = tarfile.TarInfo(f"llama-{ai._TAG}/{name}")
             item.size = 1
@@ -68,7 +71,7 @@ class OfflineChat(unittest.TestCase):
         self.assertFalse((ai._BIN / "libggml-cpu-link.so").is_symlink())
         self.assertFalse((ai._BIN / "libggml-cpu-untrusted.so").exists())
         self.assertFalse((ai.DATA / "libggml-cpu-untrusted.so").exists())
-        self.assertFalse((ai._BIN / "llama-server").exists())
+        self.assertTrue(ai._server_ready(ai._BIN))
         self.assertFalse((ai._BIN / "libggml-rpc.so").exists())
         self.fetch.reset_mock()
         ai.setup(progress.append)
@@ -88,6 +91,86 @@ class OfflineChat(unittest.TestCase):
         self.assertFalse(ai._GGUF.exists())
         self.assertEqual(self.fetch.call_count, 1)
         self.complete.assert_not_called()
+
+    def test_old_completion_runs_without_an_upgrade_and_failed_setup_is_safe(self):
+        ai.setup(lambda _: None)
+        (ai._BIN / "llama-server").unlink()
+        self.fetch.reset_mock()
+        cfg = dict(brain="builtin", mode="local")
+        self.assertEqual(ai.download_mb(), 0)
+        self.assertEqual(ai.download_mb(upgrade=True), len(self.runtime) / 1_000_000)
+        with patch("local_ai.subprocess.Popen") as spawn, ai.runtime(cfg):
+            self.assertEqual(brains.ask("two plus two", cfg, []), "Four.")
+        spawn.assert_not_called()
+        self.fetch.assert_not_called()
+        self.assertNotIn("_local_ai", cfg)
+        self.runtime = b"broken"
+        with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+            ai.setup(lambda _: None)
+        self.assertTrue(ai.available())
+        self.runtime = archive_bytes()
+        # Gzip metadata may differ between fixture builds.
+        with patch.object(ai, "_BUILDS", {"x86_64": ("x64", len(self.runtime), hashlib.sha256(self.runtime).hexdigest())}):
+            ai.setup(lambda _: None)
+        self.assertEqual(ai.download_mb(upgrade=True), 0)
+        self.assertEqual(ai._GGUF.read_bytes(), self.model)
+
+    def test_one_private_process_for_session_and_worker_copy(self):
+        ai.setup(lambda _: None)
+        self.fetch.reset_mock()
+        cfg = dict(brain="builtin", mode="local")
+        with patch("local_ai.subprocess.Popen") as spawn, patch("local_ai._request") as request:
+            proc = spawn.return_value
+            proc.poll.return_value = None
+            response = request.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"content":"Four."}'
+            response.readline.side_effect = [b'data: {"content":"Two","stop":false}\n',
+                                             b'data: {"content":".","stop":true}\n']
+            with self.assertRaisesRegex(RuntimeError, "end"), ai.runtime(cfg):
+                model, path = cfg["_local_ai"]
+                self.assertEqual(model, "")
+                self.assertEqual(Path(path).parent.stat().st_mode & 0o777, 0o700)
+                args = spawn.call_args.args[0]
+                self.assertEqual(args[args.index("--host") + 1], path)
+                self.assertNotIn(",", path)
+                self.assertTrue(path.endswith(".sock"))
+                self.assertIn("--offline", args)
+                self.assertIn("--no-webui", args)
+                self.assertIn("--pdeathsig", args)
+                with ai.runtime(cfg):
+                    self.assertEqual(brains.ask("two plus two", cfg, []), "Four.")
+                    parts = []
+                    worker = json.loads(json.dumps(cfg))
+                    self.assertEqual(brains.ask("one plus one", worker, [], emit=parts.append), "Two.")
+                    self.assertEqual(parts, ["Two", "."])
+                self.assertEqual(spawn.call_count, 1)
+                self.assertEqual(request.call_count, 3)
+                raise RuntimeError("end")
+            proc.terminate.assert_called_once()
+            proc.wait.assert_called_once()
+        self.assertNotIn("_local_ai", cfg)
+        self.assertFalse(Path(path).parent.exists())
+        self.fetch.assert_not_called()
+        self.complete.assert_not_called()
+
+    def test_unix_only_and_no_client_secrets_or_runtime_path_in_prompts(self):
+        with patch("local_ai.socket.socket") as sock, patch("local_ai.http.client.HTTPConnection") as http:
+            with ai._request("/tmp/isolated.sock", 4):
+                sock.assert_called_once_with(ai.socket.AF_UNIX, ai.socket.SOCK_STREAM)
+                sock.return_value.connect.assert_called_once_with("/tmp/isolated.sock")
+                self.assertFalse(http.return_value.auto_open)
+        with patch.dict(os.environ, {"OMVOID_VOICE_SERVER_KEY": "private", "GEMINI_API_KEY": "fake"}, clear=True), \
+                patch("brains._executable", return_value="/fake/client"):
+            for brain in ("codex", "claude", "gemini"):
+                cfg = dict(brain=brain, mode="hybrid", _local_ai=("", "/tmp/isolated.sock"))
+                brains.ask("test", cfg, [])
+                args, prompt, _, env, _ = self.complete.call_args.args
+                self.assertNotIn("OMVOID_VOICE_SERVER_KEY", env)
+                self.assertNotIn("/tmp/isolated.sock", str((args, prompt, env)))
+                self.assertNotIn("private", str((args, prompt, env)))
+            with self.assertRaises(RuntimeError):
+                brains._key("gemini", dict(key_env="OMVOID_VOICE_SERVER_KEY"))
 
     def test_reject_wrong_model_hash_and_keep_verified_runtime(self):
         self.model = b"x" * len(self.model)

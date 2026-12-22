@@ -52,10 +52,12 @@ def voice(cfg):
 
 
 def assets(cfg):
-    keys = [f"{ARCH}-py3", ABI, "silero", profile(cfg)]
-    if cfg.get("smart_turn"):
-        keys.extend(TURN_ASSETS)
-    if cfg["speak"]:
+    keys = [f"{ARCH}-py3", ABI, "silero"]
+    if not cfg.get("remote_stt"):
+        keys.append(profile(cfg))
+        if cfg.get("smart_turn"):
+            keys.extend(TURN_ASSETS)
+    if cfg["speak"] and not (cfg.get("server_voice") or cfg.get("tts_adapter")):
         keys.append(voice(cfg))
     if ABI not in CATALOG or platform.libc_ver()[0] != "glibc":
         raise RuntimeError("Voice requires glibc, x86_64 or aarch64, CPython 3.11–3.14.")
@@ -190,6 +192,8 @@ def install(cfg, progress=print, *, keys=None):
 
 
 def synthesis_assets(cfg):
+    if cfg.get("server_voice") or cfg.get("tts_adapter"):
+        return ()
     return (f"{ARCH}-py3", ABI, voice(cfg))
 
 

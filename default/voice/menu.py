@@ -12,7 +12,7 @@ import brains
 import local_ai
 import models
 import session
-from settings import CHOICES, EXTERNAL, language_profile, provider, tr
+from settings import CHOICES, EXTERNAL, language_profile, provider, tr, user_effects
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +35,24 @@ LABELS = {
     "dictate": ("Dictate to clipboard", "Диктовать в буфер обмена",
                 "In die Zwischenablage diktieren", "Dictar al portapapeles"),
     "settings": ("Settings", "Настройки", "Einstellungen", "Ajustes"),
+    "advanced": ("Advanced", "Дополнительно", "Erweitert", "Avanzado"),
+    "router": ("Local intent model", "Разбор фраз локальной моделью", "Lokale Absichtserkennung", "Interpretación local"),
+    "voice_confirm": ("Confirm action plans by voice", "Подтверждать планы голосом",
+                      "Pläne per Sprache bestätigen", "Confirmar planes por voz"),
+    "advanced_hint": ("Qwen can interpret unfamiliar phrases. Proposed actions still need approval.",
+                      "Qwen разбирает незнакомые фразы. Действия нужно подтвердить.",
+                      "Qwen deutet unbekannte Sätze. Aktionen benötigen eine Bestätigung.",
+                      "Qwen interpreta frases desconocidas. Las acciones requieren confirmación."),
+    "speech_server": ("Speech server", "Сервер речи", "Sprachserver", "Servidor de voz"),
+    "remote_stt": ("Send audio to server", "Передавать голос на сервер", "Audio an Server senden", "Enviar audio al servidor"),
+    "server_voice": ("Server voice", "Голос с сервера", "Serverstimme", "Voz del servidor"),
+    "tts_adapter": ("Voice plug-in", "Модуль озвучки", "Sprachmodul", "Módulo de voz"),
+    "remote_warning": ("Audio leaves this device. Desktop actions and external AI are disabled.",
+                       "Аудио уходит на сервер. Управление рабочим столом и внешний ИИ отключены.",
+                       "Audio geht an den Server. Desktopbefehle und externe KI sind gesperrt.",
+                       "El audio sale del dispositivo. Se desactivan las acciones y la IA externa."),
+    "send_replies": ("Send reply text to the speech server?", "Отправлять текст ответов на сервер озвучки?",
+                     "Antworten an den Sprachserver senden?", "¿Enviar las respuestas al servidor de voz?"),
     "speech": ("Speech and voice", "Речь и голос", "Sprache und Stimme", "Habla y voz"),
     "effect": ("Appearance", "Оформление", "Darstellung", "Apariencia"),
     "panel": ("Panel", "Панель", "Leiste", "Panel"),
@@ -439,6 +457,8 @@ def storage_menu(cfg, t):
 
 def voice_patch(cfg, voice):
     patch = dict(voice=voice, speak=True)
+    if cfg.get("tts_adapter") or cfg.get("server_voice"):
+        patch.update(tts_adapter="", server_voice="")
     code = voice.split("-", 1)[0]
     if code != cfg["reply_language"]:
         patch["reply_language"] = code
@@ -494,21 +514,30 @@ def home(cfg, t, names, freefall):
     else:
         brain = local_ai.choice(cfg) if provider(cfg) == "builtin" else provider(cfg)
         hint = t["local_info"] if mode == "local" else t[mode + "_status"].format(names[brain])
+        if cfg["remote_stt"]:
+            hint = t["remote_warning"]
+        elif cfg["server_voice"]:
+            hint = tr(cfg, "remote_output")
         hint = LANGUAGES[lang] + "  ·  " + hint
         if session.active():
             rows = {"stop": t["stop"]}
         else:
             rows = {"toggle": t["toggle"], "once": t["once"], "dictate": t["dictate"],
                     "freefall": ff, "tasks": tr(cfg, "tasks")}
+        if cfg["remote_stt"]:
+            rows.pop("tasks", None)
+            rows.pop("dictate", None)
         rows.update(examples=t["examples"], settings=t["settings"] + "…")
     return dialog(t, "OMVOID Voice", rows, hint)
 
 
 def menu(cfg, save, run):
     page, selected = "home", None
+    custom = {name: path.stem for name, path in user_effects().items()}
     while True:
         language = cfg["language"]
         t = labels(cfg)
+        t.update(custom)
         names = dict(PROVIDERS, off=t["off"], custom=t["custom"])
         profiles = profile_names(cfg)
         voices = {"auto": t["auto"]}
@@ -532,8 +561,26 @@ def menu(cfg, save, run):
                         "effect": t["effect"] + "\t" + t[cfg["effect"]],
                         "mode": t["mode"] + "\t" + t[cfg["mode"]],
                         "brain": t["brain"] + "\t" + names[local_ai.choice(cfg) if cfg["brain"] == "builtin" else cfg["brain"]],
-                        "models": t["models"] + "…", "doctor": t["doctor"]}
+                        "models": t["models"] + "…", "advanced": t["advanced"] + "…", "doctor": t["doctor"]}
                 hint = t[cfg["mode"] + "_info"]
+                if cfg["server_voice"] or cfg["remote_stt"]:
+                    hint = tr(cfg, "remote_input" if cfg["remote_stt"] else "remote_output")
+            elif page == "advanced":
+                import speech_io
+                rows = {}
+                if not cfg["remote_stt"]:
+                    if cfg["mode"] != "cloud":
+                        rows["router"] = t["router"] + "\t" + t["on" if cfg["router"] else "off"]
+                        if not (cfg["tts_adapter"] or cfg["server_voice"]):
+                            rows["voice_confirm"] = t["voice_confirm"] + "\t" + t["on" if cfg["voice_confirm"] else "off"]
+                    if cfg["tts_adapter"] or speech_io.adapters(cfg["reply_language"]):
+                        rows["tts_adapter"] = t["tts_adapter"] + "\t" + (cfg["tts_adapter"] or t["off"])
+                rows["speech_server"] = t["speech_server"] + "\t" + (urlsplit(cfg["speech_server"]).hostname or t["off"])
+                if cfg["speech_server"]:
+                    rows["remote_stt"] = t["remote_stt"] + "\t" + t["on" if cfg["remote_stt"] else "off"]
+                    if not cfg["remote_stt"]:
+                        rows["server_voice"] = t["server_voice"] + "\t" + (cfg["server_voice"] or t["off"])
+                hint = t["remote_warning" if cfg["remote_stt"] else "advanced_hint"]
             elif page == "models":
                 rows = model_rows(cfg, t)
                 if selected is None and "setup" not in rows:
@@ -541,17 +588,20 @@ def menu(cfg, save, run):
                 hint = recommendation(cfg, t) + "\n" + t["details"]
             else:
                 rows = {"reply_language": t["reply_language"] + "\t" + LANGUAGES[cfg["reply_language"]],
-                        "voice": t["voice"] + "\t" + voices[cfg["voice"]],
+                        "voice": t["voice"] + "\t" + (cfg["server_voice"] or cfg["tts_adapter"] or voices[cfg["voice"]]),
                         "profile": t["profile"] + "\t" + profiles[cfg["profile"]]}
                 for option in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn"):
                     rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
-                hint = t["speech_hint"]
+                if cfg["remote_stt"]:
+                    rows.pop("profile")
+                    rows.pop("smart_turn")
+                hint = t["remote_warning" if cfg["remote_stt"] else "speech_hint"]
             rows["back"] = t["previous"]
             key = dialog(t, t[page], rows, hint, selected=selected)
         if not key or key == "back":
-            page, selected = ("settings", page) if page in ("speech", "models") else ("home", None)
+            page, selected = ("settings", page) if page in ("speech", "models", "advanced") else ("home", None)
             continue
-        if key in ("tasks", "settings", "speech", "models"):
+        if key in ("tasks", "settings", "speech", "models", "advanced"):
             page, selected = key, None
             continue
         selected = key
@@ -587,7 +637,36 @@ def menu(cfg, save, run):
             continue
         if key == "brain":
             patch = provider_settings(t, names, cfg)
-        elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn"):
+        elif key == "speech_server":
+            option = dialog(t, t[key], {"url": "HTTPS…", "off": t["off"]}, "OMVOID_VOICE_SERVER_KEY")
+            if not option:
+                continue
+            url = dialog(t, t[key], None, "https://…") if option == "url" else ""
+            if url is None:
+                continue
+            patch = dict(speech_server=url, remote_stt=False, server_voice="")
+        elif key in ("tts_adapter", "server_voice"):
+            import speech_io
+            if key == "server_voice" and cfg[key]:
+                change = dialog(t, t[key], {"off": t["off"], "list": t[key] + "…"}, cfg[key])
+                if not change:
+                    continue
+                if change == "off":
+                    cfg = save({"server_voice": ""})
+                    continue
+            available = speech_io.voices(cfg) if key == "server_voice" else speech_io.adapters(cfg["reply_language"])
+            value = dialog(t, t[key], {"": t["off"], **{v: v for v in available}}, selected=cfg[key])
+            if value is None:
+                continue
+            if value and key == "server_voice" and not dialog(t, t[key], {False: t["cancel"], True: value}, t["send_replies"]):
+                continue
+            patch = dict(tts_adapter="", server_voice="", speak=True)
+            patch[key] = value
+        elif key == "remote_stt":
+            if not cfg[key] and not dialog(t, t[key], {False: t["cancel"], True: cfg["speech_server"]}, t["remote_warning"]):
+                continue
+            patch = dict(remote_stt=not cfg[key], server_voice="", tts_adapter="")
+        elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn", "router", "voice_confirm"):
             patch = {key: not cfg[key]}
         else:
             inputs = {}
@@ -596,7 +675,7 @@ def menu(cfg, save, run):
                 inputs[code] = name + " · " + models.RECOGNIZERS[model]
             choices = {"language": inputs, "reply_language": {"auto": t["auto"], **LANGUAGES},
                        "profile": profiles, "voice": voices,
-                       "effect": {effect: t[effect] for effect in CHOICES["effect"]},
+                       "effect": {effect: t[effect] for effect in (*CHOICES["effect"], *custom)},
                        "mode": {mode: t[mode] + " · " + t[mode + "_info"]
                                 for mode in ("local", "hybrid", "cloud")}}
             if key == "profile":
@@ -610,6 +689,8 @@ def menu(cfg, save, run):
             if not value:
                 continue
             patch = choose_voice(cfg, t, value) if key == "voice" and value != "auto" else {key: value}
+            if key == "voice" and value == "auto":
+                patch.update(tts_adapter="", server_voice="")
             if key == "mode" and value != "local":
                 if cfg["brain"] == "off" or (value == "cloud" and cfg["brain"] not in EXTERNAL):
                     hint = t["external" if value == "cloud" else "first"]

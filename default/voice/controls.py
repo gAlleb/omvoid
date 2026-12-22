@@ -1,8 +1,10 @@
 """Explicit desktop controls. No model output enters this dispatcher."""
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 from urllib.parse import quote_plus
 
 import actions
@@ -51,6 +53,10 @@ _PHRASES = {
     "idle": ("resume idle locking", "верни автоблокировку", "automatische sperre aktivieren", "restaura el bloqueo automático"),
     "animations_on": ("enable animations", "включи анимации", "animationen einschalten", "activa las animaciones"),
     "animations_off": ("disable animations", "выключи анимации", "animationen ausschalten", "desactiva las animaciones"),
+    "night_on": ("enable night light|turn on night light", "включи ночной свет|включи ночной режим",
+                 "nachtlicht einschalten", "activa la luz nocturna"),
+    "night_off": ("disable night light|turn off night light", "выключи ночной свет|выключи ночной режим",
+                  "nachtlicht ausschalten", "desactiva la luz nocturna"),
     "balanced": ("balanced power mode", "сбалансированный режим питания", "ausgewogener modus", "modo equilibrado"),
     "saver": ("enable power saver", "включи энергосбережение", "energiesparmodus aktivieren", "activa el ahorro de energía"),
     "performance": ("enable performance mode", "включи режим производительности", "leistungsmodus aktivieren", "activa el modo de rendimiento"),
@@ -70,6 +76,24 @@ _PREFIX = {
 _WEB = {"google": "https://www.google.com/search?q=", "github": "https://github.com/search?q=",
         "youtube": "https://www.youtube.com/results?search_query=", "weather": "https://wttr.in/",
         "speed": "https://speed.cloudflare.com/"}
+_PRIVATE = ("in (?:a )?private (?:window|mode)|privately|incognito", "(?:в режиме )?инкогнито|в приватном окне",
+            "im privaten fenster|privat", "en privado|en una ventana privada|en incógnito")
+
+
+def _site(text, query, i):
+    private = re.fullmatch(rf"(.+?) (?:{_PRIVATE[i]})", query)
+    url = (private[1] if private else query).removeprefix("https://")
+    host, slash, path = url.partition("/")
+    host = host.replace((" dot ", " точка ", " punkt ", " punto ")[i], ".")
+    if not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,24}", host) or host.endswith(".desktop"):
+        return
+    if slash:
+        # The path is case-sensitive. Recover it from the transcript before normalization.
+        original = re.search(r"(?<=[A-Za-z])/([a-zA-Z0-9._~/?#=&+-]*)", text)
+        if not original or original[1].rstrip(".?").lower() != path or "--private" in path:
+            return
+        path = original[1][:len(path)]
+    return dict(action="control", value="private_site" if private else "site", query=host + slash + path)
 
 
 def parse(text, language):
@@ -86,9 +110,7 @@ def parse(text, language):
                 continue
             query = key[len(prefix) + 1:]
             if name == "site":
-                query = query.replace((" dot ", " точка ", " punkt ", " punto ")[i], ".").removeprefix("https://")
-                if not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,24}", query) or query.endswith(".desktop"):
-                    continue
+                return _site(text, query, i)
             if name != "theme" or re.fullmatch(r"[\w][\w -]{0,64}", query):
                 return dict(action="control", value=name, query=query)
 
@@ -125,6 +147,30 @@ def run(cfg, decision, text):
         for key in ("animations", "layer_animations"):
             windows.dispatch(f"setoption,{key},{int(op == 'animations_on')}")
         return done
+    if op in ("night_on", "night_off"):
+        # A Wayland gamma client must stay connected. Only stop our own named instance.
+        argv = ["omvoid-voice-nightlight", "-m", "wayland", "-O", "4000"]
+        match = ["-u", str(os.getuid()), "-fx", " ".join(argv)]
+        if op == "night_off":
+            rc = subprocess.run(["pkill", *match], timeout=3).returncode
+            if rc not in (0, 1):
+                raise RuntimeError("Could not disable night light")
+        elif subprocess.run(["pgrep", *match], stdout=subprocess.DEVNULL, timeout=3).returncode:
+            binary = shutil.which("gammastep")
+            if not binary:
+                raise RuntimeError("Night light requires gammastep")
+            # A compositor without gamma ramps leaves gammastep running with a warning.
+            with tempfile.TemporaryFile() as log:
+                process = subprocess.Popen(argv, executable=binary, start_new_session=True, stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.DEVNULL, stderr=log, env=dict(os.environ, LC_ALL="C"))
+                try:
+                    process.wait(timeout=.35)
+                except subprocess.TimeoutExpired:
+                    if b"Zero outputs support gamma adjustment" not in os.pread(log.fileno(), 4096, 0):
+                        return done
+                    process.terminate()
+            raise RuntimeError("Cannot set Wayland color temperature")
+        return done
     if op == "models":
         import menu
         menu.dialog(menu.labels(cfg), "OMVOID Voice", menu.model_rows(cfg, menu.labels(cfg)))
@@ -133,11 +179,11 @@ def run(cfg, decision, text):
         import timers
         names = [f.stem.partition("-")[2] or "⏱" for f in timers._DIR.glob("*.fifo") if f.is_fifo()]
         return f"⏱ {len(names)}  " + ", ".join(names[:12])
-    if op in _WEB or op == "site":
-        url = "https://" + query if op == "site" else _WEB[op] + quote_plus(query)
+    if op in _WEB or op in ("site", "private_site"):
+        url = _WEB[op] + quote_plus(query) if op in _WEB else "https://" + query
         if not approved(url):
             return
-        argv = ["omvoid-launch-browser", url]
+        argv = ["omvoid-launch-browser", "--private", url] if op == "private_site" else ["omvoid-launch-browser", url]
     elif op == "theme":
         folder = Path.home() / ".config/omvoid/themes"
         names = [p.name for p in folder.iterdir() if p.is_dir() and p.name == query.replace(" ", "-")]

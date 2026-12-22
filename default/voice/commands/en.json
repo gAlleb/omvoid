@@ -77,6 +77,10 @@
     "screenshot": ["take a screenshot", "take screenshot", "capture a region", "screenshot region", "screenshot"]
   },
   "more_examples": [
+    "Look at my screen, what does this error mean?", "About that screenshot, which button is selected?",
+    "Look at my project, how does it start?", "About the project, where are the tests?",
+    "Use my computer to fill Name with Anna then click Save", "Show last answer",
+    "Cancel all answers", "Forget context",
     "What is the date?", "What is two plus two?", "What's playing?",
     "Show timers", "Move this window to workspace three", "Toggle fullscreen",
     "Close this window", "In this window, list controls", "In this window, click Save",

@@ -32,12 +32,14 @@ class Controls(unittest.TestCase):
         self.launch.assert_not_called()
         self.approve.assert_not_called()
         for text in ("don't lock the screen", "how do I open the menu?", "open file:///etc/passwd",
-                     "open trusted.org@evil.net", "open https://foo.com/x", "open /tmp/app.desktop",
+                     "open trusted.org@evil.net", "open https://foo.com/--private", "open /tmp/app.desktop",
+                     "open https://foo.com/thing;shutdown", "open http://foo.com/a", "open foo.com/bar\\baz",
                      "open malicious.desktop", "set theme to ../abc", "open the menu\nshutdown"):
             self.assertIsNone(controls.parse(text, "en"), text)
 
     def test_urls_go_to_browser_only_after_review(self):
         for text, url in (("Open example dot org", "https://example.org"),
+                          ("Open https://Example.org/Docs/Page?v=Top", "https://example.org/Docs/Page?v=Top"),
                           ("Search GitHub for Mango & Void", "https://github.com/search?q=mango+%26+void")):
             action = session.route(text, self.cfg)
             self.approve.return_value = False
@@ -48,6 +50,51 @@ class Controls(unittest.TestCase):
             controls.run(self.cfg, action, text)
             self.assertEqual(self.launch.call_args.args[0], ["omvoid-launch-browser", url])
             self.launch.reset_mock()
+
+    def test_private_site_passes_a_separate_flag_after_approval(self):
+        for lang, text in (("en", "Open example.org/Docs in a private window"),
+                           ("ru", "Открой сайт example.org/Docs в режиме инкогнито"),
+                           ("de", "Öffne example.org/Docs im privaten Fenster"),
+                           ("es", "Abre example.org/Docs en privado")):
+            cfg = {**self.cfg, "language": lang}
+            decision = session.route(text, cfg)
+            self.approve.return_value = False
+            self.assertIsNone(controls.run(cfg, decision, text))
+            self.launch.assert_not_called()
+            self.approve.return_value = True
+            controls.run(cfg, decision, text)
+            self.assertEqual(self.approve.call_args.args[3], "https://example.org/Docs")
+            self.assertEqual(self.launch.call_args.args[0], ["omvoid-launch-browser", "--private", "https://example.org/Docs"])
+            self.launch.reset_mock()
+
+    def test_night_light_never_stops_unrelated_gamma_clients(self):
+        import subprocess
+        with patch("controls.subprocess.run") as run, patch("controls.shutil.which") as which:
+            run.return_value.returncode = 1
+            which.return_value = None
+            on = controls.parse("Enable night light", "en")
+            with self.assertRaisesRegex(RuntimeError, "gammastep"):
+                controls.run(self.cfg, on, "")
+            which.return_value = "/usr/bin/gammastep"
+            self.launch.return_value.wait.side_effect = subprocess.TimeoutExpired("gammastep", .35)
+            controls.run(self.cfg, on, "")
+            cmd = self.launch.call_args.args[0]
+            self.assertIn("wayland", cmd)
+            self.assertEqual(self.launch.call_args.kwargs["executable"], which.return_value)
+            run.return_value.returncode = 0
+            controls.run(self.cfg, on, "")
+            self.launch.assert_called_once()
+            controls.run(self.cfg, controls.parse("Disable night light", "en"), "")
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], "pkill")
+            self.assertIn("-u", args)
+            self.assertEqual(args[-2:], ["-fx", " ".join(cmd)])
+            self.assertEqual(cmd, ["omvoid-voice-nightlight", "-m", "wayland", "-O", "4000"])
+            run.return_value.returncode = 1
+            with patch("controls.os.pread", return_value=b"Warning: Zero outputs support gamma adjustment."):
+                with self.assertRaisesRegex(RuntimeError, "Wayland"):
+                    controls.run(self.cfg, on, "")
+                self.launch.return_value.terminate.assert_called_once()
 
     def test_local_computer_and_lookup_are_not_forwarded(self):
         for mode in ("local", "hybrid"):

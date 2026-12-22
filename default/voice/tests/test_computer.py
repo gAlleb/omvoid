@@ -35,13 +35,20 @@ class Controls(unittest.TestCase):
         self.items = [self.entry, self.button, self.secret, self.label]
         frame = node("frame", states=("active",), children=self.items)
         self.api = Mock()
-        self.api.StateType = SimpleNamespace(ACTIVE="active", FOCUSED="focused", SHOWING="showing",
+        self.api.StateType = SimpleNamespace(ACTIVE="active", FOCUSED="focused", SHOWING="showing", CHECKED="checked",
                                              EDITABLE="editable", ENABLED="enabled")
+        self.entry.value = ""
+        self.entry.set_text_contents.side_effect = lambda text: setattr(self.entry, "value", text) or True
+        self.entry.insert_text.side_effect = lambda i, text, size: setattr(
+            self.entry, "value", self.entry.value[:i] + text + self.entry.value[i:]) or True
+        self.api.Text.get_character_count.side_effect = lambda n: len(n.value)
+        self.api.Text.get_text.side_effect = lambda n, a, b: n.value[a:b]
+        self.label.value = "Hello"
         self.api.get_desktop.return_value = node("desktop", children=[node("app", children=[frame])])
         self.enterContext(patch("computer._api", return_value=(self.api, ConnectionError)))
         self.locked = self.enterContext(patch("session.locked", return_value=False))
         self.window = dict(id=12, pid=22, appid="demo", is_focused=True, foreign_toplevel_id="unique")
-        self.enterContext(patch("windows._mmsg", return_value=self.window))
+        self.ipc = self.enterContext(patch("windows._mmsg", return_value=self.window))
         self.review = self.enterContext(patch("review.review", return_value=True))
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected process")))
         self.enterContext(patch("socket.socket", side_effect=AssertionError("unexpected network")))
@@ -56,10 +63,9 @@ class Controls(unittest.TestCase):
         self.assertFalse(computer.request("Click Save", "en"))
 
     def test_list_search_and_read_exclude_password_and_editable_values(self):
-        for text, expected in (("Show controls", "Field · Name\nButton · Save"), ("Find av", "Button · Save")):
+        for text, expected in (("Show controls", "#1  Field · Name\n#2  Button · Save"), ("Find av", "#2  Button · Save")):
             computer.run(self.cfg, "computer", text, self.target)
             self.assertEqual(self.review.call_args.args[3], expected)
-        self.api.Text.get_text.return_value = "Hello"
         computer.run(self.cfg, "computer", "Read text", self.target)
         self.api.Text.get_text.assert_called_once_with(self.label, 0, 1024)
         self.secret.get_name.assert_not_called()
@@ -112,3 +118,103 @@ class Controls(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 computer.run(self.cfg, "type", "text", self.target)
         self.review.assert_not_called()
+
+    def test_literal_chain_and_launch_requests_in_four_languages(self):
+        for lang, goal, launch in (
+                ("en", "Use my computer to fill Name with Kate then click Save", "Open Demo and type hi"),
+                ("ru", "Управляй компьютером, заполни Name текстом Kate, затем нажми Save", "Открой Demo и напечатай hi"),
+                ("de", "Steuere meinen Computer, fülle Name mit Kate dann klicke Save", "Öffne Demo und tippe hi"),
+                ("es", "Usa mi ordenador para rellena Name con Kate y luego pulsa Save", "Abre Demo y escribe hi")):
+            self.assertTrue(computer.request(goal, lang))
+            self.assertTrue(computer.request(launch, lang))
+            with patch("brains.ask", side_effect=AssertionError("unnecessary model")):
+                computer.run({**self.cfg, "language": lang}, "computer", goal, self.target)
+        self.assertEqual(self.review.call_count, 8)
+        self.assertEqual(self.button.do_action.call_count, 4)
+        self.assertFalse(computer.request("Don't open Demo and type hi", "en"))
+        self.assertFalse(computer.request("Open Demo and open Brave", "en"))
+
+    def test_failed_fill_stops_before_next_action(self):
+        self.entry.set_text_contents.side_effect = None
+        self.entry.set_text_contents.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "verify"):
+            computer.run(self.cfg, "computer", "Fill Name with Kate then click Save", self.target)
+        self.button.do_action.assert_not_called()
+
+    def test_secret_metadata_and_numbered_controls(self):
+        for title in ("PIN", "Verification code", "Contraseña", "Пароль", "Passwort", "CVV"):
+            self.items[0] = node("entry", title, {"focused", "editable"})
+            with self.assertRaises(RuntimeError):
+                computer.run(self.cfg, "type", "secret", computer.target())
+        self.review.assert_not_called()
+        self.items[0] = self.entry
+        self.items[-1] = node("check-box", "Save")
+        computer.run(self.cfg, "computer", "Click number 3", computer.target())
+        self.items[-1].do_action.assert_called_once_with(0)
+        self.button.do_action.assert_not_called()
+
+    @patch("local_ai.installed_model", return_value="4b")
+    @patch("brains.ask", side_effect=["2", "3", "0"])
+    def test_local_model_receives_fresh_controls_without_field_contents(self, ask, installed):
+        self.entry.value = "PRIVATE"
+        self.button.do_action.side_effect = lambda _: self.items.__setitem__(3, node("link", "Back")) or True
+        cfg = dict(self.cfg, mode="hybrid", brain="codex", endpoint="https://example.org", key_env="TOKEN")
+        answer = computer.run(cfg, "computer", "Use my computer to save the form and go back", self.target)
+        self.assertEqual(answer, "Press sent")
+        self.assertNotIn("Back", ask.call_args_list[0].args[0])
+        self.assertIn("Back", ask.call_args_list[1].args[0])
+        self.assertEqual(self.review.call_count, 2)
+        for call in ask.call_args_list:
+            prompt, private, history = call.args
+            self.assertEqual((private["brain"], private["mode"], private["endpoint"]), ("builtin", "local", ""))
+            self.assertNotIn("PRIVATE", prompt)
+            self.assertNotIn("Password", prompt)
+            self.assertEqual(history, [])
+        self.assertEqual(cfg["brain"], "codex")
+
+    def test_invalid_model_output_and_consent_are_fail_closed(self):
+        goal = 'Use my computer to finish the form with "Kate"'
+        cfg = dict(self.cfg, brain="builtin")
+        for reply in ('["click", 1]', '["fill",1,"invented"]', 'true', '55', '0', '{"run":"cmd"}', '1;cmd'):
+            with patch("brains.ask", return_value=reply), self.assertRaises(RuntimeError):
+                computer.run(cfg, "computer", goal, self.target)
+        self.review.assert_not_called()
+        self.review.return_value = False
+        with patch("brains.ask", return_value="1") as ask:
+            self.assertIsNone(computer.run(cfg, "computer", goal, self.target))
+            self.assertEqual(ask.call_count, 1)
+        self.entry.set_text_contents.assert_not_called()
+        self.button.do_action.assert_not_called()
+
+    def test_no_steps_after_focus_change_no_remote_transcripts_or_unbounded_plans(self):
+        with patch("brains.ask", side_effect=AssertionError("must not ask")):
+            for cfg in (dict(self.cfg, mode="cloud"), dict(self.cfg, remote_stt=True)):
+                with self.assertRaises(RuntimeError):
+                    computer.run(cfg, "computer", "Use my computer to save", self.target)
+            with self.assertRaises(RuntimeError):
+                computer.run(self.cfg, "computer", " then ".join(["Click Save"] * 7), self.target)
+            self.review.assert_not_called()
+            self.button.do_action.side_effect = lambda _: self.window.update(id=42) or True
+            with self.assertRaises(RuntimeError):
+                computer.run(self.cfg, "computer", "Click Save then fill Name with Kate", self.target)
+            self.review.assert_called_once()
+            self.entry.set_text_contents.assert_not_called()
+
+    def test_launch_only_types_into_a_new_matching_client(self):
+        command = "Open Demo and type press Save"
+        app = dict(value="demo.desktop", name="Demo")
+        self.entry.value = "ab"
+        with patch("desktop.match", return_value=app), patch("desktop.launch") as launch, patch("computer.time.sleep"):
+            self.ipc.side_effect = lambda *args: {"clients": [dict(self.window, id=12)]} if args[1] == "all-clients" else self.window
+            launch.side_effect = lambda _: self.window.update(id=13, foreign_toplevel_id="new")
+            computer.run(self.cfg, "computer", command, self.target)
+            self.assertEqual(self.entry.value, "abpress Save")
+            self.assertEqual(self.review.call_count, 2)
+            self.entry.insert_text.reset_mock()
+            for replacement in (dict(id=12), dict(id=14, appid="demo-fake")):
+                before = computer.target()
+                launch.side_effect = lambda _: self.window.update(**replacement)
+                with self.assertRaises(RuntimeError):
+                    computer.run(self.cfg, "computer", command, before)
+            self.entry.insert_text.assert_not_called()
+            self.button.do_action.assert_not_called()

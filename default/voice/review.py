@@ -83,11 +83,11 @@ def _fill(view, content, diff):
     buf.place_cursor(buf.get_start_iter())
 
 
-def review(cfg, title: str, message: str, content: str, accept: str | None = None, *, diff=False) -> bool:
+def review(cfg, title: str, message: str, content: str, accept: str | None = None, *, diff=False, speech=None) -> bool:
     Gdk, Gtk, Pango = _gtk()
     dialog = Gtk.Dialog(title="OMVOID Voice", modal=True, resizable=False)
     try:
-        dialog.set_default_size(720, 460)
+        dialog.set_default_size(*((560, 230) if speech else (720, 460)))
         dialog.set_border_width(12)
         area = dialog.get_content_area()
         area.set_spacing(10)
@@ -126,9 +126,42 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
 
         dialog.connect("key-press-event", key_press)
         _fill(view, content.replace("\0", "␀"), diff)
+        if speech:
+            from speech import CONFIRM
+            hint = Gtk.Label(label="…", xalign=0)
+            area.pack_start(hint, False, False, 0)
         dialog.show_all()
         cancel.grab_focus()
-        response = dialog.run()
+        if not speech:
+            response = dialog.run()
+        else:
+            import threading
+            from gi.repository import GLib
+            stopped = threading.Event()
+
+            def update(accepted=None):
+                if not stopped.is_set():
+                    if accepted is None:
+                        hint.set_text(f'🎙  «{CONFIRM[cfg["language"]]}»   ·   Esc')
+                    else:
+                        dialog.response(Gtk.ResponseType.ACCEPT if accepted else Gtk.ResponseType.CANCEL)
+                return False
+
+            def listen():
+                try:
+                    accepted = speech.confirm(lambda _: None, on_ready=lambda: GLib.idle_add(update),
+                                              cancel=stopped.is_set)
+                except (RuntimeError, OSError, ValueError):
+                    accepted = False
+                GLib.idle_add(update, accepted is True)
+
+            worker = threading.Thread(target=listen, daemon=True)
+            worker.start()
+            try:
+                response = dialog.run()
+            finally:
+                stopped.set()
+                worker.join()
         return bool(accept) and response == Gtk.ResponseType.ACCEPT
     finally:
         _close(dialog)

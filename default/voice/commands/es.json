@@ -75,6 +75,10 @@
     "screenshot": ["haz una captura de pantalla", "captura de pantalla", "toma una captura de pantalla"]
   },
   "more_examples": [
+    "Mira la pantalla, ¿qué significa el error?", "Sobre la captura, ¿qué botón está seleccionado?",
+    "Revisa el proyecto, ¿cómo empieza?", "Sobre el proyecto, ¿dónde están las pruebas?",
+    "Usa mi ordenador para pulsar Guardar", "Muestra la última respuesta",
+    "Cancela todas las respuestas", "Olvida el contexto",
     "¿Qué fecha es hoy?", "¿Cuánto es dos más dos?", "¿Qué está sonando?",
     "Muestra los temporizadores", "Mueve la ventana al tercer escritorio", "Alterna pantalla completa",
     "Cierra esta ventana", "En esta ventana, muestra los controles", "En esta ventana, pulsa Guardar",

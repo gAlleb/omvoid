@@ -3,6 +3,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from difflib import SequenceMatcher
 import json
+from pathlib import Path
 import re
 import secrets
 import subprocess
@@ -17,9 +18,11 @@ class Route(NamedTuple):
     mic: str
     output: str
     speakers: bool = False
+    monitor: str = ""
 
 
 _echo = ContextVar("voice_echo", default=None)
+_recent = ContextVar("voice_spoken", default=None)
 _UNAVAILABLE = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError)
 
 
@@ -43,6 +46,32 @@ def is_echo(heard, spoken):
     return False
 
 
+def remember(text):
+    recent = _recent.get()
+    if recent is not None:
+        recent[:] = recent[-1:] + [(time.monotonic(), text)]
+
+
+def recent_echo(text):
+    # A delayed reflection can be picked up after the next capture starts.
+    recent = _recent.get()
+    if not recent:
+        return False
+    now = time.monotonic()
+    return any(now - timestamp < 3.5 and is_echo(text, spoken) for timestamp, spoken in recent)
+
+
+def aec_active():
+    echo = _echo.get()
+    return bool(echo and echo[0].poll() is None)
+
+
+def diagnostics(cfg):
+    modules = ("pipewire-0.3/libpipewire-module-echo-cancel.so", "spa-0.2/aec/libspa-aec-webrtc.so")
+    return {"webrtc_aec": all((Path("/usr/lib") / module).is_file() for module in modules),
+            "aec_active": aec_active()}
+
+
 def _pulse(command):
     return json.loads(subprocess.check_output(
         ["pactl", "-f", "json", command], timeout=1, stderr=subprocess.DEVNULL))
@@ -52,6 +81,32 @@ def _server():
     info = _pulse("info")
     if info.get("is_local") == "yes" and "PipeWire" in info["server_name"]:
         return info
+
+
+def _graph():
+    graph = json.loads(subprocess.check_output(["pw-dump"], timeout=1, stderr=subprocess.DEVNULL))
+    nodes = {n["id"]: n["info"]["props"] for n in graph if n["type"].endswith(":Node")}
+    links = [n["info"] for n in graph if n["type"].endswith(":Link")
+             and n["info"]["state"] in ("active", "paused")]
+    return graph, nodes, links
+
+
+def _downstream(sink, sinks):
+    # Keep playing through the selected DSP. Only the echo reference should
+    # bypass it, tapping the one physical device *after* its EQ and limiter.
+    _, nodes, links = _graph()
+    serial = str(sink["properties"]["object.serial"])
+    chain, = [p for p in nodes.values() if str(p.get("object.serial")) == serial]
+    output, = [i for i, p in nodes.items() if p.get("node.name") == sink["name"] + "_output"
+               and any(chain.get(key) is not None and chain[key] == p.get(key)
+                       for key in ("client.id", "module.id", "node.link-group"))]
+    target, = {link["input-node-id"] for link in links if link["output-node-id"] == output}
+    device, = [s for s in sinks if str(s["properties"].get("object.serial")) == str(nodes[target]["object.serial"])]
+    props = device["properties"]
+    if (device["mute"] or props.get("node.virtual") == "true" or props.get("device.id") is None
+            or props.get("media.class") != "Audio/Sink"):
+        raise ValueError("Unverified output behind DSP")
+    return device
 
 
 def _route(microphone):
@@ -70,13 +125,19 @@ def _route(microphone):
         return None
 
     mic, output = (str(d["properties"]["object.serial"]) for d in (source, sink))
-    if not all(re.fullmatch(r"[1-9][0-9]*", s) for s in (mic, output)):
+    monitor = ""
+    props = sink["properties"]
+    if props.get("node.virtual") == "true" or (props.get("node.name") and not
+            (sink.get("active_port") or props.get("device.form_factor"))):
+        sink = _downstream(sink, devices["sinks"])
+        monitor = str(sink["properties"]["object.serial"])
+    if not all(re.fullmatch(r"[1-9][0-9]*", s) for s in (mic, output, monitor or output)):
         return None
     port = (sink.get("active_port") or sink["properties"].get("device.form_factor") or "").lower()
     if re.search(r"(?:^|[-_])(headphones?|headset)(?:[-_]|$)", port):
-        return Route(mic, output)
+        return Route(mic, output, monitor=monitor)
     if re.search(r"(?:^|[-_])speakers?(?:[-_]|$)", port):
-        return Route(mic, output, speakers=True)
+        return Route(mic, output, speakers=True, monitor=monitor)
     return None
 
 
@@ -85,19 +146,16 @@ def _verified_source(proc, name, route):
     # nothing about which microphone and loudspeaker are actually connected.
     if proc.poll() is not None:
         return None
-    graph = json.loads(subprocess.check_output(["pw-dump"], timeout=1, stderr=subprocess.DEVNULL))
+    graph, nodes, links = _graph()
     clients = {n["id"] for n in graph if n["type"].endswith(":Client")
                and str(n["info"]["props"].get("application.process.id")) == str(proc.pid)}
-    nodes = {n["id"]: n["info"]["props"] for n in graph if n["type"].endswith(":Node")}
-    links = [n["info"] for n in graph if n["type"].endswith(":Link")]
     own = {p["node.name"]: i for i, p in nodes.items() if p.get("client.id") in clients}
-    for suffix, serial in (("-capture", route.mic), ("-monitor", route.output)):
+    for suffix, serial in (("-capture", route.mic), ("-monitor", route.monitor or route.output)):
         node = own.get(name + suffix)
         if node is None or (suffix == "-monitor" and nodes[node].get("stream.capture.sink") is not True):
             return None
         sources = {str(nodes[link["output-node-id"]]["object.serial"])
-                   for link in links if link["input-node-id"] == node
-                   and link["state"] in ("active", "paused")}
+                   for link in links if link["input-node-id"] == node}
         if sources != {serial}:
             return None
     if name in own:
@@ -111,7 +169,7 @@ def _start_echo(stack, route):
     pin = "node.dont-fallback = true node.dont-reconnect = true node.dont-move = true"
     args = ("{ library.name = aec/libspa-aec-webrtc monitor.mode = true audio.position = [ MONO ] "
             f"capture.props = {{ node.name = {name}-capture target.object = {route.mic} {pin} }} "
-            f"sink.props = {{ node.name = {name}-monitor target.object = {route.output} {pin} }} "
+            f"sink.props = {{ node.name = {name}-monitor target.object = {route.monitor or route.output} {pin} }} "
             f"source.props = {{ node.name = {name} priority.session = -1 }} }}")
     proc = stack.enter_context(subprocess.Popen(
         ["setpriv", "--pdeathsig", "TERM", "pw-cli", "-m", "load-module",
@@ -134,6 +192,7 @@ def _start_echo(stack, route):
 def audio_session(cfg):
     """Hold optional background resources only while this conversation is active."""
     with ExitStack() as stack:
+        stack.callback(_recent.reset, _recent.set([]))
         if cfg.get("duck"):
             from media_duck import duck
             try:
@@ -142,7 +201,8 @@ def audio_session(cfg):
             except _UNAVAILABLE:
                 pass
         echo = None
-        if cfg.get("speaker_interrupt") and cfg.get("interrupt") and cfg.get("speak"):
+        if (cfg.get("speaker_interrupt") and cfg.get("interrupt") and cfg.get("speak")
+                and not cfg.get("remote_stt")):
             route = _current(cfg["microphone"])
             if route and route.speakers:
                 try:
@@ -165,7 +225,7 @@ def _input(route):
             return None
 
 
-def _duplex(speech, text, level, mic, output):
+def _duplex(speech, text, level, mic, output, *, speaker=False):
     cancelled = threading.Event()
     player = finished = None
 
@@ -199,11 +259,11 @@ def _duplex(speech, text, level, mic, output):
         if speech.vad.is_speech_detected():
             cancel()
         # Keep the same capture open through the detector's onset delay.
-        return finished is not None and time.monotonic() - finished > 0.25
+        return finished is not None and time.monotonic() - finished > (0.6 if speaker else 0.25)
 
     worker = threading.Thread(target=play)
     try:
-        turn = speech.listen(level, ready, on_ready=worker.start, pinned_mic=mic)
+        turn = speech.listen(level, ready, on_ready=worker.start, pinned_mic=mic, speaker=speaker)
     except (OSError, subprocess.SubprocessError, RuntimeError):
         turn = None
     finally:
@@ -212,6 +272,8 @@ def _duplex(speech, text, level, mic, output):
             worker.join()
     if player is None and not turn:
         raise RuntimeError("Playback did not start")
+    if player is not None:
+        remember(text)
     return turn
 
 
@@ -224,11 +286,14 @@ def _current(microphone):
 
 def speak(speech, text, level):
     """Return a recognition job for the interruption, or None after an ordinary answer."""
+    if speech.cfg.get("remote_stt"):
+        # Remote recognition receives only a completed turn, never duplex capture.
+        return speech.say(text)
     microphone = speech.cfg["microphone"]
     route = _current(microphone)
     if route and (mic := _input(route)):
         try:
-            turn = _duplex(speech, text, level, mic, route.output)
+            turn = _duplex(speech, text, level, mic, route.output, speaker=route.speakers)
         except (OSError, subprocess.SubprocessError, RuntimeError):
             pass
         else:
