@@ -135,10 +135,12 @@ After a successful workspace switch, you have **eight seconds** to give a number
 | “Swap left” or “Swap right” | Exchange positions with a window to the left or right. |
 | “Swap window up” or “Swap window down” | Exchange positions with a window above or below. |
 | “Next layout” | Cycle through Mango window layouts. |
-| “Close window”, “Close this window” or “Close Brave” | Review the focused window or the only matching Brave window before closing it. |
-| “Close both terminal windows” or “Close all terminal windows” | Check the list before closing. *Both* requires exactly two windows. *All* accepts one to ten with the same application ID. |
+| “Close window”, “Close this window” or “Close Brave” | Close the focused window or the only matching Brave window. |
+| “Close both terminal windows” or “Close all terminal windows” | *Both* requires exactly two windows. *All* accepts one to ten with the same application ID. |
 
-**Before closing windows**, check the apps and titles in the list. Press **Esc** to cancel. By default, click **Close** to approve. For local voice confirmation, enable **Settings → Advanced → Confirm actions by voice**. When the microphone appears, say “Yes, confirm” within 10 seconds. Silence or a different reply cancels the action. If no microphone appears, use the button. Voice rechecks the window IDs and titles before closing anything and cancels if the list changed.
+**Settings → Advanced → Confirm window closing** is on by default. Check the apps and titles, then click **Close** or press **Esc** to cancel. The separate **Confirm actions by voice** setting (`omvoid-voice voice-confirm on`) lets you say “Yes, confirm” within 10 seconds of the microphone appearing. Silence or a different reply cancels the action. If no microphone appears, use the button.
+
+**Turning confirmation off** with `omvoid-voice confirm-close off` makes explicit close commands take effect immediately, even for groups. Voice skips both the dialog and spoken approval. The app may ask you to save, but you could lose unsaved work. Voice still rechecks the window count, IDs and titles and cancels if they change. Restore the prompt with `omvoid-voice confirm-close on`. Check `confirm_close` in `omvoid-voice doctor`.
 
 Voice never executes arbitrary shell commands from speech.
 
@@ -465,11 +467,16 @@ during a pause and discard that draft if speech resumes. Only the finished
 phrase can trigger an action. Server recognition hides the local recognizer
 and smart pause controls and disables capture during playback.
 
+While listening during playback, Voice checks the transcript before stopping the audio.
+An empty transcript or detected echo lets playback continue. A new phrase interrupts
+after a short recognition delay. Echo detection can make mistakes. Press
+**Super+Alt+V** to end the conversation immediately.
+
 Interruption and media volume control use `pactl` with local PipeWire.
 Speaker interruption also needs `pw-cli`, `pw-dump`, `setpriv` and PipeWire’s
 WebRTC echo cancellation module. If Voice cannot verify the microphone and
 output route, it pauses capture during playback. Single-turn tasks do this
-as well. You can always stop with **Super+Alt+V**.
+as well.
 
 ### Microphone and timing
 
@@ -550,7 +557,7 @@ omvoid-voice doctor
 
 Check `router` and `local_model` in the output. Command suggestions use the selected built-in Qwen when available. With another provider, Voice prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. Run `omvoid-voice router off` to disable these suggestions. Questions and requests for plans still use your chosen provider.
 
-**Confirm actions by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to enable spoken approval for [closing windows](#opening-and-arranging-apps), [plans and browser searches](#combining-actions). This requires local recognition and built-in speech support. Sending a planning request to the model, editing files and using app controls still require manual approval. Alacritty has its own voice confirmation.
+**Confirm actions by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to approve [plans and browser searches](#combining-actions) by voice. This also works for [closing windows](#opening-and-arranging-apps) when **Confirm window closing** is on. Voice approval requires local recognition and built-in speech support. Sending a planning request to the model, editing files and using app controls still require manual approval. Alacritty has its own voice confirmation.
 
 ### Choose a provider
 

@@ -189,7 +189,8 @@ def doctor(cfg):
     local_name = local_ai.NAMES["qwen4" if model == "4b" else "builtin"] if model is not None else None
     return dict(hardware=models.hardware(), recommended=dict(recognition=speech, answers=ai),
                 router=cfg["router"], local_model=local_name, remote_stt=cfg["remote_stt"],
-                voice_confirm=cfg["voice_confirm"], idle_timeout=cfg["idle_timeout"], **sound,
+                voice_confirm=cfg["voice_confirm"], confirm_close=cfg["confirm_close"],
+                idle_timeout=cfg["idle_timeout"], **sound,
                 at_spi=accessibility, duck=cfg["duck"], speaker_interrupt=cfg["speaker_interrupt"],
                 language=cfg["language"], reply_language=cfg["reply_language"],
                 recognition_language="auto" if models.profile(cfg) == "parakeet" else cfg["language"],
@@ -299,6 +300,10 @@ def select_brain(args):
     return patch
 
 
+_SWITCHES = ("smart-turn", "interrupt", "duck", "speaker-interrupt", "router",
+             "voice-confirm", "confirm-close", "remote-stt")
+
+
 def parser():
     p = argparse.ArgumentParser(prog="omvoid-voice", description="On-demand speech for Mango. Default: toggle.")
     commands = p.add_subparsers(dest="command")
@@ -319,7 +324,7 @@ def parser():
     for key in ("mode", "language", "reply_language", "profile"):
         commands.add_parser(key.replace("_", "-")).add_argument("value", choices=settings.CHOICES[key])
     commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
-    for name in ("smart-turn", "interrupt", "duck", "speaker-interrupt", "router", "voice-confirm", "remote-stt"):
+    for name in _SWITCHES:
         commands.add_parser(name).add_argument("value", choices=("on", "off"))
     for name in ("speech-server", "server-voice", "tts-adapter"):
         commands.add_parser(name).add_argument("value", help="explicit selection or off")
@@ -414,7 +419,7 @@ def main(*argv, gui=False):
             patch = {"speak": args.value != "off"}
             if args.value not in ("on", "off"):
                 patch.update(voice=args.value, server_voice="", tts_adapter="")
-        elif cmd in ("smart-turn", "interrupt", "duck", "speaker-interrupt", "router", "voice-confirm", "remote-stt"):
+        elif cmd in _SWITCHES:
             patch = {cmd.replace("-", "_"): args.value == "on"}
         elif cmd in ("speech-server", "tts-adapter", "server-voice"):
             import speech_io

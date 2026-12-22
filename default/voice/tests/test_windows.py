@@ -196,11 +196,43 @@ class ManageWindow(unittest.TestCase):
         self.review.assert_not_called()
         self.ipc.return_value = self.target
         self.review.return_value = False
-        for options in ({}, dict(voice_confirm=False), dict(remote_stt=True), dict(server_voice="external"),
+        for options in ({}, dict(voice_confirm=False), dict(server_voice="external"),
                         dict(tts_adapter="external")):
             self.assertIsNone(session.interactive({**cfg, **options}, speech, close, "Close window"))
             self.assertIs(self.review.call_args.kwargs["speech"], None if options else speech)
         self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
+
+    def test_unconfirmed_close_still_checks_exact_targets_twice(self):
+        cfg = dict(self.cfg, confirm_close=False, voice_confirm=True)
+        group = [dict(self.target, id=n, foreign_toplevel_id=str(n)) for n in (1, 2, 3)]
+        for phrase, ids in (("Close this window", [9]), ("Close editor", [1]),
+                            ("Close both editor windows", [1, 2]), ("Close all editor windows", [1, 2, 3])):
+            with self.subTest(phrase=phrase):
+                close = windows.command(phrase, "en")
+                named = close["value"] == "close_named"
+                view = {"clients": [*group[:len(ids)], dict(self.target, appid="other")]} if named else self.target
+                self.ipc.reset_mock()
+                self.ipc.side_effect = [view, view] + [{"success": True}] * len(ids)
+                windows.manage(close, cfg, speech=object())
+                self.assertEqual(self.ipc.call_args_list,
+                                 [call("get", "all-clients" if named else "focusing-client")] * 2
+                                 + [call("dispatch", "killclient", f"client,{n}") for n in ids])
+        self.review.assert_not_called()
+
+    def test_unconfirmed_close_cannot_bypass_local_input_focus_or_lock(self):
+        cfg = dict(self.cfg, confirm_close=False)
+        close = windows.command("Close this window", "en")
+        for options in (dict(remote_stt=True), dict(mode="cloud")):
+            self.assertIsNone(windows.manage(close, {**cfg, **options}))
+        self.ipc.assert_not_called()
+        self.ipc.return_value = self.target
+        with self.assertRaises(RuntimeError):
+            windows.manage(dict(close, target=windows.identity(dict(self.target, id=10))), cfg)
+        self.lock.side_effect = [False, True]
+        with self.assertRaises(RuntimeError):
+            windows.manage(close, cfg)
+        self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
+        self.review.assert_not_called()
 
     def test_close_is_confirmed_rechecked_and_addressed_by_id(self):
         close = windows.command("Close this window", "en")
@@ -213,11 +245,12 @@ class ManageWindow(unittest.TestCase):
         self.assertIsNone(windows.manage(close, self.cfg))
         self.review.return_value = True
         self.ipc.reset_mock()
-        for patch_data in (dict(id=10), dict(title="Another"), dict(is_focused=False), dict(pid=37),
-                           dict(foreign_toplevel_id="reused"), dict(appid="browser")):
-            self.ipc.side_effect = [self.target, {**self.target, **patch_data}]
-            with self.assertRaises(RuntimeError):
-                windows.manage(close, self.cfg)
+        for confirm in (True, False):
+            for patch_data in (dict(id=10), dict(title="Another"), dict(is_focused=False), dict(pid=37),
+                               dict(foreign_toplevel_id="reused"), dict(appid="browser")):
+                self.ipc.side_effect = [self.target, {**self.target, **patch_data}]
+                with self.assertRaises(RuntimeError):
+                    windows.manage(close, dict(self.cfg, confirm_close=confirm))
         self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
 
     def test_explicit_fullscreen_is_idempotent_and_verified(self):
@@ -265,14 +298,16 @@ class ManageWindow(unittest.TestCase):
         for command, count in (("Close editor", 2), ("Close editor", 0), ("Close both editor windows", 1),
                                ("Close both editor windows", 3), ("Close all editor windows", 11)):
             self.ipc.return_value = {"clients": group[:count]}
-            with self.assertRaises(RuntimeError):
-                windows.manage(windows.command(command, "en"), self.cfg)
+            for confirm in (True, False):
+                with self.assertRaises(RuntimeError):
+                    windows.manage(windows.command(command, "en"), dict(self.cfg, confirm_close=confirm))
         self.review.assert_not_called()
         for after in (group[:3], group[:1], [group[0], dict(group[1], pid=55)],
                       [group[0], group[0]], [group[0], None], [group[0], dict(group[1], foreign_toplevel_id="")]):
-            self.ipc.side_effect = [{"clients": group[:2]}, {"clients": after}]
-            with self.assertRaises(RuntimeError):
-                windows.manage(windows.command("Close all editor windows", "en"), self.cfg)
+            for confirm in (True, False):
+                self.ipc.side_effect = [{"clients": group[:2]}, {"clients": after}]
+                with self.assertRaises(RuntimeError):
+                    windows.manage(windows.command("Close all editor windows", "en"), dict(self.cfg, confirm_close=confirm))
         self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
 
     def test_refuse_invalid_or_locked_actions(self):

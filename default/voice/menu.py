@@ -40,6 +40,8 @@ LABELS = {
                "Befehlsvorschläge von Qwen", "Sugerencias de comandos de Qwen"),
     "voice_confirm": ("Confirm actions by voice", "Подтверждать действия голосом",
                       "Aktionen per Sprache bestätigen", "Confirmar acciones por voz"),
+    "confirm_close": ("Confirm window closing", "Подтверждать закрытие окон",
+                      "Schließen von Fenstern bestätigen", "Confirmar el cierre de ventanas"),
     "advanced_hint": ("Qwen suggests one action. Your chosen AI answers questions and makes plans.",
                       "Qwen подсказывает одно действие. Выбранный ИИ отвечает и составляет планы.",
                       "Qwen schlägt eine Aktion vor. Die gewählte KI antwortet und plant.",
@@ -593,7 +595,8 @@ def menu(cfg, save, run):
                 if not cfg["remote_stt"]:
                     hint = t["cloud_info" if cfg["mode"] == "cloud" else "advanced_hint"]
                     if cfg["mode"] != "cloud":
-                        rows["router"] = t["router"] + "\t" + t["on" if cfg["router"] else "off"]
+                        for option in ("router", "confirm_close"):
+                            rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
                         if not (cfg["tts_adapter"] or cfg["server_voice"]):
                             rows["voice_confirm"] = t["voice_confirm"] + "\t" + t["on" if cfg["voice_confirm"] else "off"]
                     if cfg["tts_adapter"] or speech_io.adapters(cfg["reply_language"]):
@@ -697,7 +700,8 @@ def menu(cfg, save, run):
             if not cfg[key] and not dialog(t, t[key], {False: t["cancel"], True: cfg["speech_server"]}, t["remote_warning"]):
                 continue
             patch = dict(remote_stt=not cfg[key], server_voice="", tts_adapter="")
-        elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn", "router", "voice_confirm"):
+        elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn", "router",
+                     "voice_confirm", "confirm_close"):
             patch = {key: not cfg[key]}
         else:
             inputs = {}

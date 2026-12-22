@@ -186,16 +186,19 @@ def manage(decision, cfg, *, speech=None):
     if session.locked():
         raise RuntimeError("The session is locked")
     if op in ("close", "close_named"):
+        if cfg.get("remote_stt") or cfg.get("mode") == "cloud":
+            return None
         targets = _targets(decision)
         if "target" in decision and targets[0][0] != decision["target"]:
             raise RuntimeError(tr(cfg, "focus_changed"))
-        i = LANGUAGES.index(cfg["language"])
-        title = ("Windows to close", "Окна для закрытия", "Fenster schließen", "Ventanas para cerrar")[i]
-        accept = ("Close", "Закрыть", "Schließen", "Cerrar")[i]
-        rows = [f"#{key[0]}  {key[2]}  ·  {' '.join(name.split())}" for key, name in targets]
-        voice = controls.review_voice(cfg, speech, [decision])
-        if not review.review(cfg, f"{title} · {len(rows)}", "", "\n".join(rows), accept, speech=voice):
-            return None
+        if cfg.get("confirm_close", True) is not False:
+            i = LANGUAGES.index(cfg["language"])
+            title = ("Windows to close", "Окна для закрытия", "Fenster schließen", "Ventanas para cerrar")[i]
+            accept = ("Close", "Закрыть", "Schließen", "Cerrar")[i]
+            rows = [f"#{key[0]}  {key[2]}  ·  {' '.join(name.split())}" for key, name in targets]
+            voice = controls.review_voice(cfg, speech, [decision])
+            if not review.review(cfg, f"{title} · {len(rows)}", "", "\n".join(rows), accept, speech=voice):
+                return None
         if session.locked() or _targets(decision) != targets:
             raise RuntimeError("The selected windows changed")
         for key, _ in targets:

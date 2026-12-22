@@ -114,6 +114,26 @@ class VoiceMenu(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     settings.resolve(dict(idle_timeout=invalid))
 
+    def test_close_confirmation_is_independent_of_spoken_approval(self):
+        with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop"), \
+                patch("session.active", return_value={}), patch("builtins.print"):
+            cfg = settings.load({"language": "ru", "voice_confirm": True})
+            self.assertTrue(cfg["confirm_close"])
+            selection = ["settings", "advanced", "confirm_close", None, None, None]
+            with patch("menu.dialog", side_effect=selection) as dialog:
+                menu.menu(cfg, main.menu_save, Mock())
+            for index, value in ((2, "on"), (3, "off")):
+                self.assertEqual(dialog.call_args_list[index].args[2]["confirm_close"],
+                                 "Подтверждать закрытие окон\t" + menu.labels(cfg)[value])
+            self.assertFalse(settings.load()["confirm_close"])
+            for value in ("on", "off"):
+                main.main("confirm-close", value)
+                cfg = settings.load()
+                self.assertTrue(cfg["voice_confirm"])
+                with patch("interrupt.diagnostics", return_value={}), patch("computer._api"), \
+                        patch("models.missing", return_value=["silero"]):
+                    self.assertIs(main.doctor(cfg)["confirm_close"], value == "on")
+
     def test_model_overview_distinguishes_selected_downloaded_and_missing(self):
         for language in settings.LANGUAGES:
             cfg = settings.resolve(dict(language=language, mode="hybrid", brain="codex"))
