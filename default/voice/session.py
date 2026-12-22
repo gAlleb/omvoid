@@ -479,9 +479,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             if task != "type" and not dictate and spoken_stop(text, cfg):
                 break
             if (interrupted and interrupt.is_echo(text, pending)) or interrupt.recent_echo(text):
-                if jobs:
-                    continue
-                text = ""
+                continue
             pending = source = ""
             followup = time.monotonic() < workspace_until
             workspace_until = 0

@@ -88,6 +88,13 @@ class Conversations(unittest.TestCase):
         for job in jobs:
             job.close.assert_called_once()
 
+    def test_delayed_echo_does_not_report_an_error_or_start_a_new_request(self):
+        with patch("interrupt.recent_echo", side_effect=lambda text: text == "Open terminal"):
+            self.converse("Why is the sky blue?", "Open terminal", "Stop")
+        self.answer.assert_called_once()
+        self.action.assert_not_called()
+        self.assertFalse(any(c.args[0] == "error" for c in self.ui.show.call_args_list))
+
     def test_spoken_stop_during_streaming_takes_priority_over_echo(self):
         self.cfg.update(language="ru", interrupt=True, speak=True)
         job = Mock()

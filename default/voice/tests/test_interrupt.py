@@ -15,7 +15,7 @@ from speech import Speech
 
 class Interrupt(unittest.TestCase):
     def setUp(self):
-        self.speech = Mock(cfg={"microphone": ""})
+        self.speech = Mock(cfg={"microphone": "", "language": "en"})
         self.speech.listen = Speech.listen.__get__(self.speech)
         self.info = dict(default_source_name="mic", default_sink_name="sink",
                          is_local="yes", server_name="PulseAudio (on PipeWire 1.6)")
@@ -85,7 +85,7 @@ class Interrupt(unittest.TestCase):
             self.assertIsNone(interrupt.speak(self.speech, "test", Mock()))
         self.speech.say.assert_not_called()
 
-    def test_barge_in_stops_playback_but_returns_the_whole_segment(self):
+    def test_barge_in_ignores_echo_and_stops_only_after_a_new_phrase(self):
         started, stopped = threading.Event(), threading.Event()
         recorder, player = Mock(), Mock()
         self.spawn.side_effect = None
@@ -98,21 +98,29 @@ class Interrupt(unittest.TestCase):
             started.set()
             self.assertTrue(stopped.wait(1))
 
+        user = Mock(**{"result.return_value": ("Switch to Brave", False)})
+        turns = iter([Mock(**{"result.return_value": (text, False)})
+                      for text in ("Open browser", "", "Previous sentence")] + [user])
+
         def capture(source, level, ready, on_ready, preamp, abort):
             self.assertFalse(preamp)
             self.assertIs(source, recorder.stdout)
-            on_ready()
+            if on_ready:
+                on_ready()
             self.assertTrue(started.wait(1))
             self.speech.vad.is_speech_detected.return_value = True
-            ready()
-            self.assertTrue(stopped.is_set())
-            return [0.1, 0.2, 0.3]
+            self.assertFalse(ready())
+            self.assertFalse(stopped.is_set())
+            return next(turns)
 
         player.communicate.side_effect = play
         self.speech.segment.side_effect = capture
-        with patch("speech.select.select", return_value=([recorder.stdout], [], [])):
-            audio = interrupt.speak(self.speech, "test", Mock())
-        self.assertEqual(audio, [0.1, 0.2, 0.3])
+        with interrupt.audio_session({}), patch("speech.select.select", return_value=([recorder.stdout], [], [])):
+            interrupt.remember("Previous sentence.")
+            result = interrupt.speak(self.speech, "Please open the browser.", Mock())
+        self.assertIs(result, user)
+        self.assertTrue(stopped.is_set())
+        self.assertEqual(self.speech.segment.call_count, 4)
         self.assertEqual(self.spawn.call_count, 2)
         self.speech.say.assert_not_called()
         for call, target in zip(self.spawn.call_args_list, ("19", "16")):
@@ -121,6 +129,34 @@ class Interrupt(unittest.TestCase):
             self.assertIn("node.dont-fallback = true", argv[argv.index("-P") + 1])
             if argv[0] == "pw-play":
                 self.assertEqual(argv[argv.index("--media-role") + 1], "Speech")
+
+    def test_echo_or_lost_capture_never_truncates_the_next_audio_chunk(self):
+        for end in (None, OSError("capture disconnected")):
+            with self.subTest(end=end):
+                first = threading.Event()
+                resume = threading.Event()
+                player = Mock(returncode=0)
+                player.poll.return_value = 0
+                self.spawn.side_effect = None
+                self.spawn.return_value.__enter__.side_effect = [Mock(), player, player]
+                self.speech.chunks.return_value = [(22050, b"start"), (22050, b"end")]
+                player.communicate.side_effect = lambda *a, **kw: (first.set(), resume.wait(1))
+
+                def capture(source, level, ready, on_ready, preamp, abort):
+                    if on_ready:
+                        on_ready()
+                        self.assertTrue(first.wait(1))
+                        return Mock(**{"result.return_value": ("First sentence.", False)})
+                    resume.set()
+                    if end:
+                        raise end
+
+                self.speech.segment.side_effect = capture
+                with patch("speech.select.select", return_value=([True], [], [])):
+                    self.assertIsNone(interrupt.speak(self.speech, "First sentence. Second sentence.", Mock()))
+                self.assertEqual([c.args[0] for c in player.communicate.call_args_list], [b"start", b"end"])
+                player.kill.assert_not_called()
+                self.speech.say.assert_not_called()
 
     def test_answer_fragments_and_misheard_commands_are_echoes(self):
         self.assertTrue(interrupt.is_echo("Третий стол.", "Открой третий стол и браузер."))

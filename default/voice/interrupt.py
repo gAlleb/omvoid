@@ -11,7 +11,7 @@ import threading
 import time
 from typing import NamedTuple
 
-from speech import pipewire
+from speech import pipewire, spoken_stop
 
 
 class Route(NamedTuple):
@@ -258,20 +258,28 @@ def _duplex(speech, text, level, mic, output, *, speaker=False):
             current.kill()
 
     def ready():
-        if speech.vad.is_speech_detected():
-            cancel()
         # Keep the same capture open through the detector's onset delay.
         return finished is not None and time.monotonic() - finished > (0.6 if speaker else 0.25)
 
+    def interruption(heard):
+        # VAD cannot distinguish the user's voice from our own playback.
+        return spoken_stop(heard, speech.cfg) or not (is_echo(heard, text) or recent_echo(heard))
+
     worker = threading.Thread(target=play)
     try:
-        turn = speech.listen(level, ready, on_ready=worker.start, pinned_mic=mic, speaker=speaker)
-    except (OSError, subprocess.SubprocessError, RuntimeError):
-        turn = None
-    finally:
-        cancel()
-        if worker.ident is not None:
+        try:
+            turn = speech.listen(level, ready, on_ready=worker.start, pinned_mic=mic,
+                                 speaker=speaker, accept=interruption)
+        except (OSError, subprocess.SubprocessError, RuntimeError):
+            turn = None
+        # Losing capture alone must not cut off a healthy player.
+        if turn is None and worker.ident is not None:
             worker.join()
+    finally:
+        if finished is None:
+            cancel()
+            if worker.ident is not None:
+                worker.join()
     if player is None and not turn:
         raise RuntimeError("Playback did not start")
     if player is not None:

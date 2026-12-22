@@ -232,7 +232,7 @@ class Speech:
             # Do not send a reflected tail of the local answer to an STT server.
             time.sleep(0.6)
 
-    def listen(self, level, ready=None, *, on_ready=None, pinned_mic=None, speaker=False, abort=None):
+    def listen(self, level, ready=None, *, on_ready=None, pinned_mic=None, speaker=False, abort=None, accept=None):
         target = pinned_mic or self.cfg["microphone"]
         original = self.vad
         if speaker:
@@ -242,8 +242,14 @@ class Speech:
             with pipewire("pw-record", 16000, target, pinned=bool(pinned_mic)) as recorder:
                 if pinned_mic and not select.select([recorder.stdout], [], [], 1)[0]:
                     raise RuntimeError("No audio from the selected source")
-                return self.segment(recorder.stdout, level, ready, on_ready=on_ready,
-                                    preamp=not pinned_mic, abort=abort)
+                while True:
+                    turn = self.segment(recorder.stdout, level, ready, on_ready=on_ready,
+                                        preamp=not pinned_mic, abort=abort)
+                    if turn is None or accept is None or accept(turn.result()[0]):
+                        return turn
+                    # Keep capturing after an echo without restarting playback.
+                    self.vad.reset()
+                    on_ready = None
         finally:
             self.vad = original
 
