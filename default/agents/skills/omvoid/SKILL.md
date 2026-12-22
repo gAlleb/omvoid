@@ -4,10 +4,10 @@ description: >
   REQUIRED when working on the OMVOID Void Linux distribution — its repository at
   ~/.local/share/omvoid, or the configs it deploys to ~/.config. Use when adding or
   editing install steps, omvoid-* scripts, themes, wallpapers, waybar modules, mango
-  (window manager) config, mise tool wrappers, or agent usage collectors.
+  (window manager) config, OMVOID Voice, mise tool wrappers, or agent usage collectors.
   Triggers: omvoid, Void Linux, xbps, runit, mango, mmsg, waybar, pywal, wal, swww/awww,
   rofi wallpaper picker, theme, background, install.sh, run_step, omvoid-mise-install,
-  omvoid-agent-usage, TUI.float, noctalia.
+  omvoid-agent-usage, omvoid-voice, TUI.float, noctalia.
 ---
 
 # OMVOID
@@ -49,9 +49,25 @@ Read the matching guide before touching one of these areas:
 - [`theming.md`](theming.md) — themes, wallpapers, and the pywal fan-out
 - [`mise-stubs.md`](mise-stubs.md) — lazy CLI wrappers backed by mise
 - [`agent-usage.md`](agent-usage.md) — AI agent usage collectors and the waybar module
+- OMVOID Voice — [English guide](../../../../doc/VOICE.md) · [Русское руководство](../../../../doc/VOICE.ru.md)
 - [`iso.md`](iso.md) — the installation image, and writing install steps that survive a chroot
 - [`void-runit.md`](void-runit.md) — services on Void: the three directories, why /var/service is a trap in a chroot
 - [`void-xbps.md`](void-xbps.md) — xbps and xbps-src: repositories, keys, building and publishing packages
+
+## OMVOID Voice
+
+Use `bin/omvoid-voice` from the checkout being tested. It loads `default/voice/`.
+Check `doctor` for the effective mode, provider, recognizer and data paths.
+`OMVOID_VOICE_HOME` isolates a preview's settings and models. It still shares
+the desktop. `test "Next workspace"` previews the rules without executing
+actions or calling AI. `ask` sends a real request to the active provider.
+
+Keep commands and system readings local in Private and Hybrid. The optional
+Qwen classifier only proposes actions for review. The selected AI answers
+questions. Switching to Private can activate an installed Qwen while the
+external provider stays saved for Hybrid. Check both modes when changing
+routing. Run `python3 -IB -m unittest discover -s default/voice/tests` from
+the repo root and update both guides when user-facing behavior changes.
 
 ## Conventions that apply everywhere
 

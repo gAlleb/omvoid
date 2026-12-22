@@ -42,6 +42,23 @@ curl -fsSL https://raw.githubusercontent.com/gAlleb/omvoid/refs/heads/main/boot.
 Themes and wallpapers, keeping several machines in sync, AI agents, and where
 everything lives.
 
+### 🎙️ OMVOID Voice
+
+**[English guide](doc/VOICE.md)** · **[Руководство на русском](doc/VOICE.ru.md)**
+
+Press **Super+Shift+V** and choose **Set up voice control**. After setup,
+press **Super+V**, say “Switch to the next workspace”, then press **Super+V**
+again to stop listening. You can also open apps, dictate text and set timers
+offline. For offline answers, use Qwen. In **Hybrid** mode, known commands
+run locally and the selected model answers general questions.
+
+Нажмите **Super+Shift+V** и выберите **Настроить голосовое управление**.
+После настройки нажмите **Super+V**, скажите «Перейди на следующий стол»
+и снова нажмите **Super+V**, чтобы выключить микрофон. Без интернета можно
+также открывать приложения, диктовать текст и ставить таймеры. Для ответов
+без сети подойдёт Qwen. В **гибридном режиме** знакомые команды выполняются
+локально, а на обычные вопросы отвечает выбранная модель.
+
 ---
 
 Project started as a private repo just to reproduce my setup across different machines. But hey, sharing is caring :) Got some ideas from Omarchy project and Jake@Linux, reorganized initial scripting, tweaked some stuff. Work in progress.
