@@ -119,6 +119,22 @@ class Conversations(unittest.TestCase):
         with patch("computer.target", side_effect=RuntimeError("No field")):
             self.converse("Start dictation", "What is my private address?")
         self.speech.listen.assert_called_once()
+        self.assertEqual(self.ui.show.call_args.args, ("error", "stopped", "No field"))
+        self.answer.assert_not_called()
+
+    def test_completed_dictation_resumes_after_paste_error(self):
+        window = dict(id=1, pid=11, appid="Alacritty", foreign_toplevel_id="test")
+
+        def start():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Type", False)})
+
+        self.speech.phrases.return_value = (s for s in ["Hello"])
+        with patch("windows.focused", return_value=window), \
+                patch("computer.target", return_value=(session.windows.identity(window),)), \
+                patch("computer.run", side_effect=RuntimeError("No socket")):
+            self.converse(start, "Open terminal")
+        self.action.assert_called_once_with(dict(route="command", action="launch", value="terminal"))
         self.answer.assert_not_called()
 
     def test_dictation_stops_before_review_and_never_dispatches_its_contents(self):

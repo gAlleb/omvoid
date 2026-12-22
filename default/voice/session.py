@@ -580,6 +580,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             elif decision["route"] == "command":
                 try:
                     action = decision["action"]
+                    awaiting_text = False
                     result = "copied" if action == "dictate" else "done"
                     pending = text
                     read_aloud = False
@@ -598,13 +599,14 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         review.review(cfg, "OMVOID Voice", "", last_answer or tr(cfg, "no_answer"))
                         pending = ""
                     elif action == "edit_text":
+                        awaiting_text = decision["value"] in ("type", "dictation") and not decision["text"]
                         display.send(state="hidden")
                         target = computer.target(editable=True, language=cfg["language"])
                         if target[0] != window:
                             raise RuntimeError(tr(cfg, "focus_changed"))
-                        op = decision["value"]
-                        if op == "dictation" or (op == "type" and not decision["text"]):
-                            draft = collect_text(cfg, speech, display, level, op == "dictation")
+                        if awaiting_text:
+                            draft = collect_text(cfg, speech, display, level, decision["value"] == "dictation")
+                            awaiting_text = False
                             if draft is None:
                                 break
                             display.send(state="hidden")
@@ -644,12 +646,13 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         interruption = speak(spoken_text(pending))
                 except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as e:
                     pending = str(e)
-                    display.show("error", "error", pending, source=local)
-                    # A user waiting to dictate may already be speaking private text.
-                    # Never resume chat automatically if the writing prompt failed.
-                    if action == "edit_text" and decision["value"] in ("type", "dictation") and not decision["text"]:
+                    # The next phrase may already be private dictation. Explain why listening stops.
+                    display.show("error", "stopped" if awaiting_text else "error", pending, source=local)
+                    if action == "edit_text":
                         time.sleep(2)
-                        break
+                        if awaiting_text or once:
+                            break
+                        pending = ""
             else:
                 pending = tr(cfg, "unknown") + " · " + text
                 display.show("error", "unknown", text, source=local)

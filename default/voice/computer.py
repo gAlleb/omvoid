@@ -1,7 +1,9 @@
-"""Explicit, local operations on the active window's accessibility tree."""
+"""Explicit, local operations on the active Mango window."""
+import os
 import re
 import subprocess
 import time
+from typing import NamedTuple
 
 import actions
 import desktop
@@ -18,7 +20,7 @@ _OPEN = (r"((?:open|launch) .+?),? and (.+)", r"((?:открой|запусти)
          r"((?:öffne|starte) .+?),? und (.+)", r"((?:abre|inicia) .+?),? y (.+)")
 _TYPE = (r"(?:type|insert)", r"(?:напечатай|введи)", r"(?:tippe|schreibe)", r"(?:escribe|inserta)")
 _INPUT = (r"(?:(?:type|insert)(?: (?:the )?text)?|write here)",
-          r"(?:(?:напечатай|введи|набери)(?: (?:сюда|текст))?|напиши сюда)",
+          r"(?:(?:напечатай|введи|набери)(?: (?:сюда|текст))?|веди текст|напиши сюда)",
           r"(?:tippe|schreib(?:e)? hier|füge hier ein)", r"(?:inserta|escribe aquí|teclea)")
 _EDITS = {
     "paste": ("paste|paste from clipboard|paste from the clipboard", "вставь из буфера|вставь из буфера обмена",
@@ -53,6 +55,14 @@ _LABELS = {
     "click": ("Press button", "Нажать кнопку", "Taste drücken", "Pulsar botón"),
     "fill": ("Replace field contents", "Заменить содержимое поля", "Feldinhalt ersetzen", "Reemplazar contenido"),
     "type": ("Insert at cursor", "Вставить у курсора", "Am Cursor einfügen", "Insertar en el cursor"),
+    "via_clipboard": ("Check the cursor. This replaces your clipboard.", "Проверь курсор. Текст заменит содержимое буфера обмена.",
+                      "Cursor prüfen. Der Text ersetzt die Zwischenablage.", "Comprueba el cursor. Se reemplazará el portapapeles."),
+    "via_selection": ("Replace the primary selection and paste without Enter.", "Заменить буфер выделения и вставить без Enter.",
+                      "Primärauswahl ersetzen und ohne Enter einfügen.", "Reemplazar la selección primaria y pegar sin Intro."),
+    "one_line": ("Only one line can be pasted here", "Сюда можно вставить только одну строку",
+                 "Hier nur eine Zeile einfügen", "Aquí solo se puede pegar una línea"),
+    "keys": ("Check ydotoold and socket access", "Проверь службу ydotoold и доступ к сокету",
+             "ydotoold und Socket-Zugriff prüfen", "Comprueba ydotoold y el acceso al socket"),
     "paste": ("Paste from clipboard", "Вставить из буфера обмена", "Aus Zwischenablage einfügen", "Pegar del portapapeles"),
     "select_all": ("Select all", "Выделить всё", "Alles markieren", "Seleccionar todo"),
     "delete_word": ("Delete previous word", "Удалить слово перед курсором", "Vorheriges Wort löschen", "Borrar palabra anterior"),
@@ -106,11 +116,11 @@ def edit(cfg, decision, target):
     return run(cfg, op, decision["text"], target)
 
 
-def _clipboard(i):
+def _clipboard(i, *options):
     # GTK can report paste_text success without inserting anything. Read one bounded
     # plain-text payload after approval and verify the same write as for dictation.
     try:
-        with subprocess.Popen(["wl-paste", "--no-newline", "--type", "text"],
+        with subprocess.Popen(["wl-paste", *options, "--no-newline", "--type", "text"],
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
             try:
                 raw = subprocess.check_output(["head", "-c", "16385"], stdin=proc.stdout, timeout=2)
@@ -166,7 +176,7 @@ def _api():
         raise RuntimeError("Voice needs at-spi2-core and python3-gobject") from None
 
 
-def _snapshot(api, *, initial=False):
+def _snapshot(api, *, initial=False, editable=False):
     import session
     if session.locked():
         raise RuntimeError("The session is locked")
@@ -195,6 +205,9 @@ def _snapshot(api, *, initial=False):
         if not states(api.StateType.SHOWING) or node.app.bus_name != frame.app.bus_name:
             continue
         role = node.get_role().value_nick
+        # Brave leaves page focus set when its own address bar has keyboard focus.
+        if editable and role == "document-web" and focus and window[2].casefold() in windows._PRODUCTS["brave"]:
+            continue
         if states(api.StateType.FOCUSED):
             focus.append(node.path)
         if role in ("terminal", "password-text"):
@@ -219,12 +232,12 @@ def _snapshot(api, *, initial=False):
     return (window, frame.app.bus_name, frame.path, tuple(focus)), controls, labels
 
 
-def _field(api, snapshot, controls, i):
+def _field(api, snapshot, controls, i, *, allow_paste=False):
     fields = [(n, name, node) for n, (role, name, node) in enumerate(controls, 1)
               if role == "field" and snapshot[3] == (node.path,)]
     if len(fields) == 1:
         n, name, node = fields[0]
-        if (node.get_state_set().contains(api.StateType.ENABLED) and node.get_editable_text_iface()
+        if (node.get_state_set().contains(api.StateType.ENABLED) and (allow_paste or node.get_editable_text_iface())
                 and node.get_text_iface() and not node.get_n_selections()):
             caret, count = node.get_caret_offset(), api.Text.get_character_count(node)
             if 0 <= caret <= count:
@@ -232,16 +245,60 @@ def _field(api, snapshot, controls, i):
     raise RuntimeError(_LABELS["focus"][i])
 
 
+class _Paste(NamedTuple):
+    window: tuple
+    focus: tuple
+    caret: tuple
+
+
 def target(*, editable=False, language="en"):
     """Capture the actual Mango client, accessibility object and focus before recording."""
     api, error = _api()
     try:
-        snapshot, controls, _ = _snapshot(api, initial=True)
+        snapshot, controls, labels = _snapshot(api, initial=True, editable=editable)
         if editable:
-            snapshot += _field(api, snapshot, controls, LANGUAGES.index(language))[3:]
+            i = LANGUAGES.index(language)
+            app = snapshot[0][2].casefold()
+            paste = app == "alacritty" or app in windows._PRODUCTS["brave"]
+            # A missing tree permits window-level confirmation. Never bypass
+            # a known password field, selection or ambiguous focus.
+            if paste and not (controls or labels or snapshot[3]):
+                return _Paste(snapshot[0], snapshot[1:], ())
+            _, _, node, caret, count = _field(api, snapshot, controls, i, allow_paste=paste)
+            if paste and not node.get_editable_text_iface():
+                return _Paste(snapshot[0], snapshot[1:], (caret, count))
+            snapshot += (caret, count)
         return snapshot
     except error:
         raise RuntimeError("Cannot inspect the active window") from None
+
+
+def _paste(cfg, text, dest, i):
+    app = dest.window[2]
+    if "\n" in text:
+        raise RuntimeError(_LABELS["one_line"][i])
+    # Ctrl+Shift+V sends a control byte in Alacritty on a Russian keyboard.
+    if app.casefold() == "alacritty":
+        shortcut, keys, options, hint = "Shift+Insert", [42, 110], ["--primary"], "via_selection"
+    else:
+        shortcut, keys, options, hint = "Ctrl+V", [29, 47], [], "via_clipboard"
+    if not review.review(cfg, _LABELS["type"][i], f"{app} · {shortcut}\n{_LABELS[hint][i]}",
+                         text, _LABELS["paste"][i]):
+        return None
+    if target(editable=True, language=cfg["language"]) != dest:
+        raise RuntimeError(_LABELS["changed"][i])
+    subprocess.run(["wl-copy", *options, "--sensitive", "--type", "text/plain;charset=utf-8"],
+                   input=text.encode(), check=True, timeout=2, stdout=subprocess.DEVNULL)
+    if _clipboard(i, *options) != text or target(editable=True, language=cfg["language"]) != dest:
+        raise RuntimeError(_LABELS["changed"][i])
+    env = os.environ.copy()
+    env.setdefault("YDOTOOL_SOCKET", "/run/ydotoold/socket")
+    try:
+        subprocess.run(["ydotool", "key", *(f"{k}:1" for k in keys), *(f"{k}:0" for k in reversed(keys))],
+                       env=env, check=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError(_LABELS["keys"][i]) from None
+    return shortcut
 
 
 def _launch(cfg, command, source, api):
@@ -433,6 +490,10 @@ def run(cfg, task, text, target):
             or not literal.isprintable() or (task not in _EDITS and (task not in ("type", "computer") or not text.strip()))):
         raise RuntimeError(tr(cfg, "unknown"))
     try:
+        if isinstance(target, _Paste):
+            if task != "type":
+                raise RuntimeError(label("focus"))
+            return _paste(cfg, text, target, i)
         agent = task == "computer" and re.match(_AGENT[i] + r"\b", text.strip(), re.I)
         goal = text.strip()[agent.end():].lstrip(" ,.:–—") if agent else text.strip()
         steps = [] if task == "computer" else [(task, "", text)]

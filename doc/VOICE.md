@@ -239,8 +239,18 @@ answers until dictation ends. Silence up to the idle timeout is fine. After
 that, a nonempty draft goes to review. “Stop” or stopping Voice discards
 the draft. The limit is 4,096 characters per insertion. If Voice cannot
 start dictation in the selected field it stops listening, so the next phrase
-cannot become a chat request. Use the dedicated clipboard dictation mode
-for an application without an accessible field.
+cannot become a chat request. An insertion error after recording lets the
+conversation continue.
+
+In **Brave** and **Alacritty**, explicit dictation can paste one line when
+direct editing is unavailable. Check the destination and text in the dialog.
+Approval in Brave replaces the clipboard and sends Ctrl+V. Alacritty uses
+the primary selection and Shift+Insert, keeping the regular clipboard intact
+across keyboard layouts. Voice never sends Enter. It checks the Mango window again,
+but without an accessibility tree it cannot identify the field or detect a
+password prompt. Use this only where you would paste the text yourself.
+The shortcut needs `wl-copy`, `wl-paste` and access to `ydotoold` through
+`YDOTOOL_SOCKET` or the Void service socket `/run/ydotoold/socket`.
 
 ## Screen, projects and apps
 
@@ -250,10 +260,9 @@ recording. These two tasks are local, including in chat mode. Try “List contro
 “Find Save”, “Click Save”, “Fill Name with Anna” or “Read text”. In an ordinary
 private or hybrid conversation use “In this window, click Save” or
 “В этом окне, заполни Имя текстом Анна”. Voice shows text locally and checks
-focus and the target again after confirmation. It rejects password fields,
-terminals, ambiguous matches and direct insertion over a selection. Apps that
-do not expose their controls through AT-SPI need clipboard dictation or
-Freefall. The system needs `at-spi2-core` and Python GObject introspection.
+focus and the target again after confirmation. Window control rejects password
+fields, terminals, ambiguous matches and direct insertion over a selection.
+It requires AT-SPI controls, `at-spi2-core` and Python GObject introspection.
 
 “Open Mousepad and type Hello” waits for a new window with the expected
 application ID and a focused, accessible text field. A reused window or

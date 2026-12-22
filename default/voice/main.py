@@ -154,7 +154,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
 
 
 def doctor(cfg):
-    tools = ["pw-record", "pw-play", "mmsg", "rofi", "wl-copy", "swayosd-client",
+    tools = ["pw-record", "pw-play", "mmsg", "rofi", "wl-copy", "wl-paste", "ydotool", "swayosd-client",
              "playerctl", "wpctl", "brightnessctl", "notify-send", "grim", "slurp", "pgrep", "rg"]
     try:
         import gi

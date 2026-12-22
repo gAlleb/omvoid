@@ -66,6 +66,7 @@ class Controls(unittest.TestCase):
         for lang, phrase, literal in (
                 ("ru", "Напечатай вот это вот", "вот это вот"),
                 ("ru", "Введи текст доброе утро", "доброе утро"),
+                ("ru", "Веди текст.", ""),
                 ("ru", "Напиши сюда адрес электронной почты", "адрес электронной почты"),
                 ("ru", "Пожалуйста, введи текст: Стоп, пожалуйста!", "Стоп, пожалуйста!"),
                 ("ru", "Напечатай. Завтра встречаемся!", "Завтра встречаемся!"),
@@ -73,8 +74,8 @@ class Controls(unittest.TestCase):
                 ("en", "Please type: Save and exit!", "Save and exit!"),
                 ("de", "Tippe Grüß dich!", "Grüß dich!"), ("es", "Escribe aquí ¡Hola!", "¡Hola!")):
             self.assertEqual(computer.edit_request(phrase, lang), dict(action="edit_text", value="type", text=literal))
-        for lang, phrase in (("ru", "Напиши программу"), ("ru", "Не напечатай это"), ("en", "Write Python code"),
-                             ("de", "Schreibe ein Programm"), ("es", "Escribe una función")):
+        for lang, phrase in (("ru", "Веди переговоры"), ("ru", "Напиши программу"), ("ru", "Не напечатай это"),
+                             ("en", "Write Python code"), ("de", "Schreibe ein Programm"), ("es", "Escribe una función")):
             self.assertIsNone(computer.edit_request(phrase, lang))
         for lang, phrases in (
                 ("ru", ["Вставь из буфера обмена", "Выдели всё", "Удали последнее слово", "Перейди на новую строку"]),
@@ -83,6 +84,59 @@ class Controls(unittest.TestCase):
                 ("es", ["Pega", "Selecciona todo", "Borra la última palabra", "Nueva línea"])):
             self.assertEqual([computer.edit_request(s, lang)["value"] for s in phrases],
                              ["paste", "select_all", "delete_word", "newline"])
+
+    @patch("computer._clipboard", lambda *_: "Привет")
+    @patch("subprocess.run")
+    def test_explicit_typing_without_an_accessibility_tree(self, run):
+        self.api.get_desktop.return_value = node("desktop")
+        for app, keys in (("Alacritty", "42:1 110:1 110:0 42:0"), ("brave-origin-nightly", "29:1 47:1 47:0 29:0")):
+            self.window.update(appid=app)
+            target = computer.target(editable=True)
+            computer.run(self.cfg, "type", "Привет", target)
+            copy, paste = run.call_args_list[-2:]
+            self.assertEqual(copy.kwargs["input"], "Привет".encode())
+            self.assertEqual("--primary" in copy.args[0], app == "Alacritty")
+            self.assertEqual(paste.args[0], ["ydotool", "key", *keys.split()])
+            self.assertIn(app, self.review.call_args.args[2])
+        self.window.update(appid="brave-fake")
+        with self.assertRaises(RuntimeError):
+            computer.target(editable=True)
+
+    @patch("subprocess.run")
+    def test_terminal_cancel_newline_focus_and_clipboard_change_never_send_keys(self, run):
+        self.window.update(appid="Alacritty")
+        self.api.get_desktop.return_value = node("desktop")
+        target = computer.target(editable=True)
+        for op, text in (("type", "first\nsecond"), ("newline", ""), ("computer", "Click Save")):
+            with self.assertRaises(RuntimeError):
+                computer.run(self.cfg, op, text, target)
+        self.review.assert_not_called()
+        self.review.return_value = False
+        self.assertIsNone(computer.run(self.cfg, "type", "hello", target))
+        self.review.side_effect = lambda *a: self.window.update(id=33) or True
+        with self.assertRaises(RuntimeError):
+            computer.run(self.cfg, "type", "hello", target)
+        run.assert_not_called()
+        with patch("computer._clipboard", return_value="changed"):
+            with self.assertRaises(RuntimeError):
+                computer.run(self.cfg, "type", "hello", computer.target(editable=True))
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][0], "wl-copy")
+
+    def test_brave_address_bar_keeps_its_own_focus_and_rejects_unsafe_fields(self):
+        self.window.update(appid="brave")
+        self.entry.get_editable_text_iface.return_value = None
+        self.items[-1] = node("document-web", states=("focused",))
+        target = computer.target(editable=True)
+        self.review.side_effect = lambda *a: setattr(self.entry.get_caret_offset, "return_value", 1) or True
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            computer.run(self.cfg, "type", "hello", target)
+        self.entry.get_n_selections.return_value = 1
+        with self.assertRaises(RuntimeError):
+            computer.target(editable=True)
+        self.items[0] = node("password-text", states=("focused", "editable"))
+        with self.assertRaises(RuntimeError):
+            computer.target(editable=True)
 
     def test_dictation_and_newline_need_multiline_focus_and_the_original_caret(self):
         target = computer.target(editable=True)
