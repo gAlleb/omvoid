@@ -42,6 +42,15 @@ class VoiceSession(unittest.TestCase):
         cfg = settings.load()
         self.assertFalse(cfg["smart_turn"] or cfg["interrupt"])
 
+    def test_models_command_is_read_only(self):
+        with patch("local_ai.download_mb", return_value=421.2):
+            main.main("models")
+        output = sys.stdout.getvalue()
+        for item in ("Canary", "GigaAM", "Parakeet", "Whisper", "Piper", "Silero", "Smart Turn", "Qwen3"):
+            self.assertIn(item, output)
+        self.assertIn("421.2 МБ", output)
+        self.assertFalse(self.config.exists())
+
     def test_settings_are_private_and_validated(self):
         self.config.touch()
         self.assertEqual(settings.load()["language"], "ru")

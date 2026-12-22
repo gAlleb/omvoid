@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import menu
+import models
 import review
 import settings
 
@@ -56,6 +57,32 @@ class VoiceMenu(unittest.TestCase):
             self.assertEqual(root.args, home.args)
             if installed:
                 self.assertIn("Codex CLI", root.args[3])
+
+    def test_model_overview_distinguishes_selected_downloaded_and_missing(self):
+        for language in settings.LANGUAGES:
+            cfg = settings.resolve(dict(language=language, mode="hybrid", brain="codex"))
+            t = menu.labels(cfg)
+            installed = set(models.assets(cfg)) | {"parakeet"}
+            with patch("models.installed", side_effect=installed.__contains__), \
+                    patch("local_ai.download_mb", return_value=0):
+                rows = menu.model_rows(cfg, t)
+                self.assertNotIn("setup", rows)
+                self.assertIn(t["selected"], rows[models.profile(cfg)])
+                for key in ("parakeet", "builtin"):
+                    self.assertIn(t["installed"], rows[key])
+                self.assertIn(settings.tr(cfg, "download"), rows["tiny"])
+                self.assertIn("1/8", rows["piper"])
+                installed.remove(models.profile(cfg))
+                self.assertIn("setup", menu.model_rows(cfg, t))
+
+    def test_piper_chooses_reply_language_and_shows_only_the_missing_download(self):
+        cfg = settings.resolve(dict(language="ru"))
+        with patch("models.installed", side_effect={"ru-irina"}.__contains__), \
+                patch("menu.dialog", return_value="en-ryan") as dialog:
+            patch_ = menu.choose_model(cfg, menu.labels(cfg), "piper", "Piper")
+        self.assertEqual(patch_, dict(voice="en-ryan", reply_language="en", speak=True))
+        self.assertIn("Выбрано", dialog.call_args.args[2]["ru-irina"])
+        self.assertIn("Скачать", dialog.call_args.args[2]["en-ryan"])
 
     def select(self, language="en"):
         save, run = Mock(), Mock()

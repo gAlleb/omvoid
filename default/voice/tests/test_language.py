@@ -68,6 +68,44 @@ class InputLanguage(unittest.TestCase):
         self.assertEqual(models.profile(cfg), "parakeet")
         self.assertIn("Detect language", menu.profile_names(cfg)["parakeet"])
 
+    def test_input_models_are_remembered_per_language_without_restoring_autodetection(self):
+        settings.load(dict(language="ru", profile="tiny"))
+        self.assertEqual(models.profile(settings.load(dict(language="en"))), "canary")
+        self.assertEqual(models.profile(settings.load(dict(language="ru"))), "tiny")
+        settings.load(dict(profile="parakeet"))
+        self.assertEqual(models.profile(settings.load(dict(language="de"))), "canary")
+        self.assertEqual(models.profile(settings.load(dict(language="ru"))), "tiny")
+        settings.load(dict(profile="auto"))
+        settings.load(dict(language="en", profile="tiny"))
+        self.assertEqual(models.profile(settings.load(dict(language="ru"))), "gigaam")
+        self.assertEqual(models.profile(settings.load(dict(language="en"))), "tiny")
+        for invalid in ({"en": "parakeet"}, {"fr": "tiny"}, [], {"de": 1}):
+            with self.assertRaises(ValueError):
+                settings.load(dict(profiles=invalid))
+
+    def test_model_catalog_browsing_and_choosing_a_compatible_language(self):
+        cfg = settings.load(dict(language="ru", reply_language="ru", mode="hybrid", brain="codex"))
+        before = self.config.read_bytes()
+        with patch("menu.dialog", side_effect=["settings", "models", "canary", None, "silero",
+                                                "back", None, None, None]) as dialog:
+            menu.menu(cfg, main.menu_save, Mock())
+            self.assertEqual(set(dialog.call_args_list[3].args[2]), {"en", "de", "es", "back"})
+        self.assertEqual(self.config.read_bytes(), before)
+        with patch("menu.dialog", side_effect=["settings", "models", "canary", "en", None, None, None]):
+            menu.menu(cfg, main.menu_save, Mock())
+        cfg = settings.load()
+        self.assertEqual((cfg["language"], models.profile(cfg), cfg["reply_language"]), ("en", "canary", "ru"))
+        self.assertEqual((cfg["mode"], cfg["brain"]), ("hybrid", "codex"))
+
+    def test_cancel_builtin_download_keeps_external_provider_and_original_file(self):
+        cfg = settings.load(dict(language="en", mode="hybrid", brain="codex"))
+        before = self.config.read_bytes()
+        with patch("models.installed", return_value=True), patch("local_ai.download_mb", return_value=421.2), \
+                patch("main.choose", return_value=0), patch("local_ai.setup") as install:
+            self.assertEqual(main.menu_save(menu.provider_defaults("builtin")), cfg)
+            install.assert_not_called()
+        self.assertEqual(self.config.read_bytes(), before)
+
     def test_first_choice_is_pinned_even_if_it_matches_the_current_locale(self):
         with patch("main.choose", side_effect=[0, 1, 0]), patch("models.install"):
             main.setup(settings.load())

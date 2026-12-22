@@ -39,8 +39,7 @@ def choose(cfg, title, message, choices, gui=False):
     if not os.getenv("WAYLAND_DISPLAY"):
         raise RuntimeError("Use a terminal or run omvoid-voice setup --yes")
     import menu
-    labels = {k: row[LANGUAGES.index(cfg["language"])] for k, row in menu.LABELS.items()}
-    return menu.dialog(labels, title, dict(enumerate(choices)), message)
+    return menu.dialog(menu.labels(cfg), title, dict(enumerate(choices)), message)
 
 
 def save(patch):
@@ -52,9 +51,9 @@ def save(patch):
 
 def menu_save(patch):
     # Keep the previous working language if the user cancels a model download.
-    if patch.keys() & {"language", "reply_language", "profile", "voice", "speak", "smart_turn"}:
+    if patch.keys() & {"language", "reply_language", "profile", "voice", "speak", "smart_turn", "brain"}:
         candidate = load(patch, persist=False)
-        if models.installed("silero") and models.missing(candidate):
+        if models.installed("silero") and (models.missing(candidate) or ai_size(candidate)):
             if not setup(candidate, gui=True):
                 return load()
     return save(patch)
@@ -102,8 +101,12 @@ def setup(cfg, yes=False, gui=False, dictate=False):
             if ai:
                 patch["brain"] = "builtin"
     elif pending and not yes:
-        label = ("Smart Turn 3.2" if set(pending) <= set(models.TURN_ASSETS)
-                 else models.RECOGNIZERS[models.profile(cfg)] + " · " + cfg["language"].upper())
+        if set(pending) <= set(models.TURN_ASSETS):
+            label = "Smart Turn 3.2"
+        elif pending == [models.voice(cfg)]:
+            label = "Piper · " + models.voice(cfg)
+        else:
+            label = models.RECOGNIZERS[models.profile(cfg)] + " · " + cfg["language"].upper()
         option = f"{tr(cfg, 'download')}  ·  {models.megabytes(pending):.1f} MB"
         if choose(cfg, "OMVOID Voice", label, [tr(cfg, "cancel"), option], gui) != 1:
             return
@@ -254,6 +257,7 @@ def parser():
     commands.add_parser("project", help="ask about files in a folder you select")
     commands.add_parser("code", help="review proposed edits before applying them")
     commands.add_parser("plan", help="review a plan of desktop actions before running it")
+    commands.add_parser("models", help="list local models and missing downloads without changing settings")
     q = commands.add_parser("setup", help="download local speech models and exit with the microphone off")
     q.add_argument("--yes", action="store_true", help="download the configured profile without prompts")
     for key in ("mode", "language", "reply_language", "profile"):
@@ -301,6 +305,10 @@ def main(*argv, gui=False):
         print(json.dumps(output, indent=2, ensure_ascii=False))
     elif cmd == "examples":
         print(*actions.examples(cfg["language"]), sep="\n")
+    elif cmd == "models":
+        import menu
+        for row in menu.model_rows(cfg, menu.labels(cfg)).values():
+            print(row.replace("\t", "  ·  "))
     elif cmd == "transcribe":
         print(Speech(cfg).transcribe(read_wav(args.wav)))
     elif cmd in ("test", "ask", "say"):

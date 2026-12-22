@@ -5,7 +5,7 @@ setup asks for the input language, shows the download sizes for your computer
 and offers a small offline chat model. You can keep just the speech tools.
 Start listening separately after setup. The home menu shows the input
 language and where questions go. Choose **What can I say?** for examples.
-**Settings** contains the input language, mode, provider, downloads and
+**Settings** contains the input language, mode, provider, local models and
 diagnostics. Open **Settings → Speech and voice** for the reply language,
 voice, recognition model, playback, interruptions and smart pauses.
 
@@ -53,14 +53,24 @@ The first setup suggests the desktop language, with English as the fallback.
 **Reply language** can follow the input or stay fixed, with two voices per
 language. Changing input preserves an independently selected reply language.
 
-**Speech recognition → By language** (CLI profile `auto`) uses
+Open **Settings → Local models** to see what is selected, what is already
+on disk and how much is left to download. Press Enter on a model to see how
+it works and which languages it supports. Browsing leaves your settings
+unchanged. The download row appears only when the current setup needs files.
+The total includes shared dependencies. Piper lists the individual voices.
+Selecting a voice in a different language changes the reply language. Choosing
+Qwen switches the answer provider to the built-in model and enables private mode.
+
+**Speech and voice → Speech recognition → By language** (CLI profile `auto`) uses
 [Canary 180M](https://huggingface.co/nvidia/canary-180m-flash) for English,
 German and Spanish, with the same input and output language, and
 [GigaAM v3](https://github.com/salute-developers/GigaAM) for Russian.
 The Canary download is shared across its three languages. **Whisper Tiny**
 also uses the chosen language. **Parakeet v3** detects speech language on
-each phrase, which can be unreliable on short commands. Choosing an input
-language again switches Parakeet back to **By language**. Check
+each phrase, which can be unreliable on short commands. Voice remembers
+**By language** or **Whisper Tiny** separately for each input language.
+Explicitly selecting an input language leaves Parakeet and restores that
+language's last fixed choice. Downloaded models stay available. Check
 `omvoid-voice doctor` for the effective profile and `recognition_language`.
 
 If a transcript for English, German or Spanish includes Cyrillic, Voice
@@ -216,6 +226,7 @@ Mango, Rofi and GTK layer shell. On older systems the overlay packages are
 `gtk-layer-shell python3-gobject python3-cairo`.
 
 ```bash
+omvoid-voice models                     # local models, selection and missing files
 omvoid-voice doctor                     # tools, languages and pending downloads
 omvoid-voice profile auto               # by language, or choose tiny or parakeet
 omvoid-voice reply-language en

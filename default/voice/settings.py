@@ -14,7 +14,7 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or HOME / ".local/state") / "om
 LANGUAGES = ("en", "ru", "de", "es")
 INTERNAL = {"local", "ollama", "builtin"}
 EXTERNAL = {"codex", "claude", "gemini", "openai", "openrouter", "custom"}
-DEFAULT = dict(language="auto", reply_language="auto", profile="auto", speak=True, voice="auto",
+DEFAULT = dict(language="auto", reply_language="auto", profile="auto", profiles={}, speak=True, voice="auto",
                mode="local", brain="off", model="", endpoint="", key_env="",
                idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
                smart_turn=False, interrupt=True)
@@ -31,6 +31,13 @@ def locale_language():
     return code if code in LANGUAGES else "en"
 
 
+def language_profile(cfg, code):
+    # An explicit language always leaves Parakeet's automatic detection.
+    if code == cfg["language"] and cfg["profile"] != "parakeet":
+        return cfg["profile"]
+    return cfg["profiles"].get(code, "auto")
+
+
 def resolve(raw):
     if not isinstance(raw, dict) or raw.keys() - DEFAULT.keys():
         raise ValueError(f"Invalid preference in {CONFIG}")
@@ -44,6 +51,8 @@ def resolve(raw):
             raise ValueError(f"Invalid {key}")
         if key in CHOICES and value not in CHOICES[key]:
             raise ValueError(f"Invalid {key}")
+    if any(lang not in LANGUAGES or value not in ("auto", "tiny") for lang, value in cfg["profiles"].items()):
+        raise ValueError("Invalid language profile")
     if cfg["language"] == "auto":
         cfg["language"] = locale_language()
     if cfg["reply_language"] == "auto":
@@ -65,9 +74,14 @@ def load(patch=None, *, persist=True):
     if "smart_turn" not in raw:
         raw["smart_turn"] = models.turn_installed()
     if patch:
-        # An explicit input language takes precedence over Parakeet's detection.
-        if "language" in patch and raw.get("profile") == "parakeet":
-            raw["profile"] = "auto"
+        if "language" in patch or "profile" in patch:
+            current = resolve(raw)
+            lang = patch.get("language", current["language"])
+            if lang == "auto":
+                lang = locale_language()
+            raw["profile"] = language_profile(current, lang)
+            if current["profile"] != "parakeet":
+                raw["profiles"] = {**current["profiles"], current["language"]: current["profile"]}
         raw.update(patch)
         if patch.keys() & {"language", "reply_language"} and "voice" not in patch:
             reply = resolve({**raw, "voice": "auto"})["reply_language"]
