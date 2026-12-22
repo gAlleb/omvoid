@@ -1,5 +1,9 @@
 {
-  "stop": ["stop", "stop listening", "sto listening", "stop voice control", "go to sleep"],
+  "stop": [
+    "stop", "stop listening", "sto listening", "stop listening to me", "go to sleep",
+    "end conversation", "end the conversation", "end this conversation", "end voice chat", "end the voice session",
+    "stop voice control", "turn off voice control", "stop the voice assistant", "stop the agent", "stop agent"
+  ],
   "dictate": ["dictate", "dictation", "copy to clipboard", "copy to the clipboard"],
   "please": ["please"],
   "voice_choices": {

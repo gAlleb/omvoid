@@ -14,12 +14,23 @@ import time
 import unicodedata
 import wave
 
+import actions
 import models
 import speech_io
 from endpoint import MIN_SPEECH_MS, Turn
 
 
 CONFIRM = {"en": "Yes, confirm", "ru": "Да, подтверждаю", "de": "Ja, bestätigen", "es": "Sí, confirmo"}
+
+
+def spoken_stop(text, cfg):
+    if actions.is_stop(text, cfg["language"]):
+        return True
+    # GigaAM can lose the initial /s/ of an isolated Russian “стоп”.
+    # Only match a complete spoken command. Do not rewrite the transcript.
+    return (cfg["language"] == "ru" and not cfg.get("remote_stt")
+            and cfg.get("profile") in ("auto", "gigaam")
+            and re.fullmatch(r"топь?(?:[\s,.!?…-]+топь?)*[.!?…]*", text.strip(), re.I) is not None)
 
 
 def samples(pcm):
@@ -255,8 +266,13 @@ class Speech:
                 return False
             time.sleep(0.05)
         text = turn.result()[0]
+        if abort():
+            return False
+        if spoken_stop(text, self.cfg):
+            self.stop_requested = True
+            return False
         expected = CONFIRM[self.cfg["language"]]
-        return (not abort() and "?" not in text and "¿" not in text
+        return ("?" not in text and "¿" not in text
                 and re.findall(r"\w+", text.casefold()) == re.findall(r"\w+", expected.casefold()))
 
     def phrases(self, level, on_ready):

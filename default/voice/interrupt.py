@@ -133,7 +133,9 @@ def _route(microphone):
         monitor = str(sink["properties"]["object.serial"])
     if not all(re.fullmatch(r"[1-9][0-9]*", s) for s in (mic, output, monitor or output)):
         return None
+    # ALSA UCM exposes ports such as "[Out] Headphones" and "[Out] Speaker".
     port = (sink.get("active_port") or sink["properties"].get("device.form_factor") or "").lower()
+    port = port.removeprefix("[out] ").strip()
     if re.search(r"(?:^|[-_])(headphones?|headset)(?:[-_]|$)", port):
         return Route(mic, output, monitor=monitor)
     if re.search(r"(?:^|[-_])speakers?(?:[-_]|$)", port):

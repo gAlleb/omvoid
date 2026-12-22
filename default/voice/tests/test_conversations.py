@@ -76,6 +76,30 @@ class Conversations(unittest.TestCase):
             job.close.assert_called_once()
         self.action.assert_called_once()
 
+    def test_stop_cancels_all_pending_jobs_even_after_a_similar_reply(self):
+        self.cfg.update(language="ru")
+        jobs = [Mock(), Mock()]
+        for job in jobs:
+            job.ready.return_value = False
+        self.answer.side_effect = jobs
+        with patch("interrupt.recent_echo", side_effect=lambda text: text == "Стоп."):
+            self.converse("Почему небо синее?", "Что такое звук?", "Стоп.", "Открой браузер")
+        self.action.assert_not_called()
+        for job in jobs:
+            job.close.assert_called_once()
+
+    def test_spoken_stop_during_streaming_takes_priority_over_echo(self):
+        self.cfg.update(language="ru", interrupt=True, speak=True)
+        job = Mock()
+        job.result.return_value = {"part": "Сто вольт."}
+        self.answer.side_effect = [job]
+        spoken = Mock(**{"result.return_value": ("Стоп!", False)})
+        with patch("interrupt.speak", return_value=spoken) as play:
+            self.converse("Что такое напряжение?", "Открой браузер")
+        play.assert_called_once()
+        job.close.assert_called_once()
+        self.action.assert_not_called()
+
     def test_interruption_does_not_cancel_a_second_job(self):
         self.cfg.update(interrupt=True, speak=True)
         a, b = Mock(), Mock()

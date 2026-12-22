@@ -1,5 +1,9 @@
 {
-  "stop": ["stop", "detente", "deja de escuchar", "para de escuchar", "detén el control por voz"],
+  "stop": [
+    "stop", "detente", "deja de escuchar", "dejar de escuchar", "deja de escucharme", "para de escuchar",
+    "detén la escucha", "termina la conversación", "terminar la conversación", "finaliza la conversación",
+    "detén el control por voz", "desactiva el asistente de voz", "detén el agente"
+  ],
   "dictate": ["dictado", "dicta", "copia al portapapeles", "copia en el portapapeles"],
   "please": ["por favor"],
   "voice_choices": {

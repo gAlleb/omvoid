@@ -26,7 +26,7 @@ import tasks
 import windows
 from endpoint import unfinished_question
 from settings import RUNTIME, provider, source_name, tr
-from speech import CONFIRM, Speech, spoken_text, transcript
+from speech import CONFIRM, Speech, spoken_stop, spoken_text, transcript
 
 HERE = Path(__file__).resolve().parent
 STATE = RUNTIME / "status.json"
@@ -343,6 +343,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
     if (once or task) and not cfg["idle_timeout"]:
         cfg = dict(cfg, idle_timeout=settings.DEFAULT["idle_timeout"])
     speech = Speech(cfg)
+    speech.stop_requested = False
     speech.load()
     window = None
 
@@ -401,7 +402,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         return interrupt.speak(speech, text, level)
 
     try:
-        while True:
+        while not speech.stop_requested:
             if interruption is None and (job := ready_job()):
                 workspace_until = 0
                 try:
@@ -455,6 +456,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 break
             display.show("processing", "processing")
             text, incomplete = turn.result() if turn is not None else (clause, False)
+            # An exact stop wins over a fuzzy echo match, even during playback.
+            if task != "type" and not dictate and spoken_stop(text, cfg):
+                break
             if (interrupted and interrupt.is_echo(text, pending)) or interrupt.recent_echo(text):
                 if jobs:
                     continue
@@ -472,7 +476,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             heard = speech.last_language if cfg.get("remote_stt") and cfg.get("_follow_speech") else None
             turn_cfg = dict(cfg, language=heard, reply_language=heard, voice="auto") if heard else cfg
             if task:
-                if locked() or (task != "type" and actions.is_stop(text, cfg["language"])):
+                if locked():
                     break
                 if task in ("type", "computer"):
                     display.send(state="hidden")

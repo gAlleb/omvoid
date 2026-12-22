@@ -36,6 +36,15 @@ class Interrupt(unittest.TestCase):
         self.assertEqual(self.speech.say.call_count, 4)
         self.spawn.assert_not_called()
 
+    def test_ucm_ports_distinguish_headphones_from_speakers(self):
+        for name, speakers in (("Headphones", False), ("Headset", False), ("Speaker", True)):
+            self.sink["active_port"] = "[Out] " + name
+            route = interrupt._route("")
+            self.assertEqual(route, interrupt.Route("19", "16", speakers=speakers))
+            self.assertEqual(interrupt._input(route), None if speakers else "19")
+        self.sink["active_port"] = "[Out] Line Out"
+        self.assertIsNone(interrupt._route(""))
+
     def test_monitor_muted_and_unavailable_input_cannot_interrupt(self):
         self.mic["properties"]["device.class"] = "monitor"
         self.assertIsNone(interrupt._current(""))

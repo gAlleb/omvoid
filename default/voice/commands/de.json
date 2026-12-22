@@ -1,5 +1,9 @@
 {
-  "stop": ["stopp", "stop", "hör auf zuzuhören", "nicht mehr zuhören", "sprachsteuerung beenden"],
+  "stop": [
+    "stopp", "stop", "hör auf zuzuhören", "hör auf mir zuzuhören", "nicht mehr zuhören", "zuhören beenden",
+    "gespräch beenden", "beende das gespräch", "sprachsteuerung beenden", "beende die sprachsteuerung",
+    "stoppe den sprachassistenten", "stoppe den agenten"
+  ],
   "dictate": ["diktat", "diktiere", "in die zwischenablage", "kopiere in die zwischenablage"],
   "please": ["bitte"],
   "voice_choices": {

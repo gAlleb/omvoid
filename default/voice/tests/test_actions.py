@@ -62,6 +62,30 @@ class VoiceActions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 actions.prepare(dict(action="volume", value=n))
 
+    def test_stop_listening_is_a_whole_request(self):
+        for lang, text in (
+            ("ru", "Стоп!"), ("ru", "Стоп-стоп. Стоп!"), ("ru", "STOP."),
+            ("ru", "Завершить прослушивание."), ("ru", "Прекратить прослушивание"),
+            ("ru", "Заверши, пожалуйста, прослушивание"), ("ru", "Можешь закончить разговор?"),
+            ("ru", "Останови агента"), ("en", "Stop. Stop!"), ("en", "Please end the conversation."),
+            ("de", "Stopp, stopp!"), ("de", "Beende bitte das Gespräch."),
+            ("es", "¡Detente!"), ("es", "¿Puedes dejar de escuchar, por favor?"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(actions.is_stop(text, lang))
+        for lang, text in (
+            ("ru", "Стоп музыка"), ("ru", "Стоп. Открой браузер"), ("ru", "Не прекращай прослушивание"),
+            ("ru", "Диктовка: стоп"), ("ru", "Напечатай завершить прослушивание"), ("ru", "Останови таймер"),
+            ("en", "Stop music"), ("en", "Don't stop listening"), ("en", "Stop the timer"),
+            ("de", "Beende das Gespräch nicht"), ("es", "No dejes de escuchar"), ("ru", "…"),
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(actions.is_stop(text, lang))
+        for lang in ("ru", "en", "de", "es"):
+            rules = actions.vocabulary(lang)
+            for text in rules["cancel_answer"] + rules["writing"]["finish"] + rules["writing"]["cancel"]:
+                self.assertFalse(actions.is_stop(text, lang), text)
+
     def test_session_controls_are_separate_from_stop_and_dictation(self):
         for lang, phrase, change, voice in (
             ("ru", "Хватит отвечать!", "Смени голос на Дмитрия", "ru-dmitri"),

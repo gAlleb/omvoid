@@ -266,7 +266,11 @@ def parse(text: str, language: str, *, fixed_only=False) -> dict | None:
 
 
 def is_stop(text: str, language: str) -> bool:
-    return request(text, language) in _rules(language)[2]
+    # Recognizers may split an urgent "Stop! Stop!" or join it with a hyphen.
+    # Keep every word so "stop music" and "don't stop" stay distinct.
+    key = request(re.sub(r"[.?!¡¿…:;–—-]+", " ", text), language)
+    stops = _rules(language)[2]
+    return key in stops or (bool(key) and all(word in stops for word in key.split()))
 
 
 def workspace_reply(text, language):

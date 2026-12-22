@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from speech import CONFIRM, Speech, _amplify, samples
+from speech import CONFIRM, Speech, _amplify, samples, spoken_stop
 import speech_io
 
 
@@ -138,6 +138,22 @@ class VoiceCapture(unittest.TestCase):
         self.speech.cfg.update(remote_stt=True)
         self.assertFalse(self.speech.confirm(Mock()))
         listen.assert_not_called()
+
+    def test_stop_during_confirmation_ends_the_session_without_approving(self):
+        self.speech.cfg.update(language="ru", profile="auto")
+        self.speech.listen = Mock()
+        self.speech.listen.return_value.result.return_value = ("Прекратить прослушивание.", False)
+        self.assertFalse(self.speech.confirm(Mock()))
+        self.assertTrue(self.speech.stop_requested)
+
+    def test_only_isolated_gigaam_stop_variants_end_a_conversation(self):
+        cfg = dict(language="ru", profile="auto")
+        for text in ("Топ.", "Топь!", "Топ-топ."):
+            self.assertTrue(spoken_stop(text, cfg))
+            self.assertFalse(spoken_stop(text, dict(cfg, remote_stt=True)))
+            self.assertFalse(spoken_stop(text, dict(cfg, profile="tiny")))
+        for text in ("Топ десять", "Напечатай топ", "Не стоп", "Сто", "Стол", "Что такое топ?"):
+            self.assertFalse(spoken_stop(text, cfg))
 
     def test_confirmation_cancellation_stops_capture_even_midword(self):
         self.vad.is_speech_detected.return_value = True
