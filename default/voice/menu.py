@@ -528,6 +528,19 @@ def freefall_command():
     return [binary, "--mode", "linux", "--bar"] if binary else None
 
 
+def launch_freefall(*, wait=False):
+    cmd = freefall_command()
+    if cmd:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, start_new_session=True)
+        return
+    cmd = [ROOT / "bin/omvoid-launch-tui", ROOT / "bin/omvoid-menu", "--run", ROOT / "bin/omvoid-install-freefall"]
+    env = dict(os.environ, TERMINAL="alacritty")
+    if wait:
+        subprocess.run(cmd, env=env, check=True)
+    else:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+
+
 def home(cfg, t, names, freefall):
     lang, mode = cfg["language"], cfg["mode"]
     ff = t["freefall" if freefall else "install_freefall"]
@@ -575,6 +588,8 @@ def menu(cfg, save, run):
                     "screen": t["screen"], "project": tr(cfg, "project"), "code": tr(cfg, "code")}
             if cfg["mode"] != "cloud":
                 rows["plan"] = tr(cfg, "plan")
+            if session.tasks.agent_enabled(cfg):
+                rows = {"agent": tr(cfg, "agent") + "\t" + names[provider(cfg)], **rows}
             rows["back"] = t["previous"]
             key = dialog(t, tr(cfg, "tasks").rstrip("…"), rows)
         else:
@@ -641,7 +656,7 @@ def menu(cfg, save, run):
                 if patch and any(cfg[k] != v for k, v in patch.items()):
                     cfg = save(patch)
             continue
-        if key in ("toggle", "stop", "once", "dictate", "screen", "setup", "project", "code", "plan", "type", "computer"):
+        if key in ("toggle", "stop", "once", "dictate", "screen", "setup", "agent", "project", "code", "plan", "type", "computer"):
             # A completed first download returns to the menu with the mic still off.
             configured = run(key)
             if not configured:
@@ -649,17 +664,17 @@ def menu(cfg, save, run):
             cfg = configured
             page = "home"
             continue
-        if key == "freefall" and freefall:
-            subprocess.Popen(freefall, stdin=subprocess.DEVNULL, start_new_session=True)
+        if key == "freefall":
+            launch_freefall(wait=True)
             return
-        if key in ("doctor", "freefall"):
-            command = ([ROOT / "bin/omvoid-voice", "doctor"] if key == "doctor"
-                       else [ROOT / "bin/omvoid-install-freefall"])
+        if key == "doctor":
+            command = [ROOT / "bin/omvoid-voice", "doctor"]
             subprocess.run([ROOT / "bin/omvoid-launch-tui", ROOT / "bin/omvoid-menu", "--run", *command],
                            env=dict(os.environ, TERMINAL="alacritty"), check=True)
             return
         if key == "examples":
-            dialog(t, t[key], dict(enumerate(actions.examples(language))), t["examples_hint"])
+            phrases = session.routines.names() if cfg["mode"] != "cloud" and not cfg["remote_stt"] else []
+            dialog(t, t[key], dict(enumerate(phrases + actions.examples(language))), t["examples_hint"])
             continue
         if key == "brain":
             patch = provider_settings(t, names, cfg)

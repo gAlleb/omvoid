@@ -48,6 +48,173 @@ class Conversations(unittest.TestCase):
         self.speech.listen.side_effect = audio()
         session.conversation(self.cfg, self.ui, False, None)
 
+    def test_project_turns_resume_after_local_commands_and_end_on_leave(self):
+        self.cfg.update(language="ru")
+        work = dict(root=str(self.home), access="ask", session_id=None)
+        first, second, chat = Mock(), Mock(), Mock()
+        first.result.side_effect = [dict(progress="read"), dict(approve="- old\n+ new"),
+                                    dict(answer="Отменено", session_id="thread", review=False)]
+        second.result.return_value = dict(answer="Тест пройден", session_id="thread")
+        chat.result.return_value = "Обычный ответ"
+        self.answer.side_effect = [first, second, chat]
+        with patch("tasks.open_agent", return_value=work) as choose, patch("review.review", return_value=False):
+            self.converse("Агент, проверь изменения в проекте", "Открой терминал", "А теперь исправь это",
+                          "Статус задачи", "Выйди из проекта", "Почему небо синее?")
+        choose.assert_called_once()
+        first.approve.assert_called_once_with(False)
+        a, b, c = self.answer.call_args_list
+        self.assertIsNone(a.args[0]["_agent"]["session_id"])
+        self.assertEqual(b.args[0]["_agent"]["session_id"], "thread")
+        self.assertIs(b.args[0]["_agent"]["review"], False)
+        self.assertNotIn("_agent", c.args[0])
+        self.assertEqual(c.args[2][0]["content"], "Почему небо синее?")
+        self.action.assert_called_once()
+
+    def test_agent_stays_interruptible_and_does_not_queue_another_writer(self):
+        job = Mock()
+        job.ready.return_value = False
+        self.answer.side_effect = [job]
+        with patch("tasks.open_agent", return_value=dict(root=str(self.home), access="read", session_id=None)):
+            self.converse("Agent, inspect the project", "Task status", "Run tests", "Cancel agent task", "Stop")
+        job.close.assert_called_once()
+        self.answer.assert_called_once()
+        self.assertFalse(self.ui.pending)
+
+    def test_answering_agent_uses_one_turn_and_survives_transcription_latency(self):
+        work = dict(root=str(self.home), access="workspace", session_id=None)
+        jobs = [Mock() for _ in range(3)]
+        for index, job in enumerate(jobs):
+            job.result.return_value = dict(answer="Which branch?" if not index else "Done",
+                                           session_id="thread", question=index == 0)
+        self.answer.side_effect = jobs
+        with patch("tasks.open_agent", return_value=work), patch("session.time.monotonic", return_value=100) as clock, \
+                patch("windows.focused", side_effect=RuntimeError):
+            def reply():
+                clock.return_value = 129
+                self.speech.on_speech()
+                clock.return_value = 135
+                return Mock(**{"result.return_value": ("release candidate", False)})
+            self.converse("Agent, inspect the project", reply, "Agent, run tests")
+        _, answer, command = [c.args[0]["_agent"] for c in self.answer.call_args_list]
+        self.assertEqual(answer["session_id"], "thread")
+        self.assertTrue(answer["clarification"])
+        self.assertFalse(command["clarification"])
+        cfg = dict(self.cfg, language="ru")
+        self.assertTrue(session.route("В этом проекте", cfg, project=True, waiting=True)["clarification"])
+        self.assertEqual(session.route("Отмени", cfg, project=True, waiting=True)["action"], "cancel_agent")
+
+    def test_late_chat_response_replaces_agent_question_and_disarms_reply(self):
+        chat, agent = Mock(), Mock()
+        chat.ready.side_effect = lambda: agent.result.called
+        chat.result.return_value = "Older answer"
+        agent.result.return_value = dict(answer="Which branch?", session_id="thread", question=True)
+        self.answer.side_effect = [chat, agent]
+        self.cfg["router"] = False
+        with patch("tasks.open_agent", return_value=dict(root=str(self.home), access="read", session_id=None)):
+            self.converse("What is Linux?", "Agent, inspect the project", "release candidate")
+        self.assertEqual(self.answer.call_count, 2)
+        chat.result.assert_called_once()
+        agent.result.assert_called_once()
+
+    def test_diagnosis_is_quoted_without_sending_the_picture_twice(self):
+        work = dict(root=str(self.home), access="workspace", session_id=None)
+        first, second, third = Mock(), Mock(), Mock()
+        first.result.return_value = "Missing library"
+        second.result.return_value = "Explanation"
+        third.result.return_value = dict(answer="Done", session_id="thread")
+        self.answer.side_effect = [first, second, third]
+        with patch("tasks.observe", return_value=("rules", "error", b"png")) as observe, \
+                patch("tasks.open_agent", return_value=work) as choose:
+            self.converse("What is this error?", "Why?", "Can you fix it?")
+        observe.assert_called_once()
+        a, b, c = self.answer.call_args_list
+        self.assertEqual(a.args[3], b"png")
+        self.assertIsNone(b.args[3])
+        self.assertEqual(b.args[2][1]["content"], "Missing library")
+        self.assertIn("Missing library", choose.call_args.args[1])
+        self.assertIn("Missing library", c.args[1])
+        self.assertEqual(c.args[0]["_agent"]["access"], "ask")
+        self.assertEqual(c.args[2:], ([], None))
+
+    def test_window_review_can_decline_and_must_return_to_the_same_window(self):
+        original = dict(id=1, pid=2, appid="Alacritty", foreign_toplevel_id="one")
+        window = session.windows.identity(original)
+        with patch("windows.focused", return_value=original) as focused, \
+                patch("subprocess.check_output", return_value=b"picture") as capture, \
+                patch("review.review", side_effect=[False, True]) as review:
+            self.assertIsNone(session.tasks.observe(self.cfg, window, "error"))
+            self.assertEqual(capture.call_args.args[0], ["grim", "-T", "one", "-"])
+            self.assertEqual(review.call_args.kwargs["image"], b"picture")
+            focused.side_effect = [original, original, dict(original, foreign_toplevel_id="two")]
+            with self.assertRaises(RuntimeError):
+                session.tasks.observe(self.cfg, window, "error")
+
+    def test_browser_reader_starts_a_fresh_request_and_shows_verified_links(self):
+        job = Mock()
+        job.result.side_effect = [dict(request="excerpt", task="read", sources=["https://example.org/"]), "Summary"]
+        self.answer.side_effect = [job]
+        with patch("workspace.Desktop") as desk, patch("review.review") as review:
+            self.converse("Research Mango in the browser", "Show last answer")
+        self.assertIs(self.answer.call_args.kwargs["reader"], desk.return_value.run.return_value)
+        job.start.assert_called_once_with(self.cfg, "excerpt", [], None, task="read")
+        self.assertEqual(review.call_args.args[3], "Summary\n[1] https://example.org/")
+
+    def test_declined_browser_excerpts_never_reach_a_model(self):
+        job = Mock()
+        job.result.return_value = None
+        self.answer.side_effect = [job]
+        with patch("workspace.Desktop"):
+            self.converse("Research Mango in the browser", "Open terminal")
+        job.start.assert_not_called()
+        self.action.assert_called_once()
+
+    def test_agent_selection_respects_mode_project_and_local_priority(self):
+        self.cfg.update(language="ru")
+        for phrase in ("Посмотри проект", "А почему?", "Покажи разницу", "А теперь прогони их заново"):
+            self.assertEqual(session.route(phrase, self.cfg, project=True)["topic"], "agent")
+        for phrase, action in (("Закрой проект", "leave_project"), ("Теперь открой браузер", "launch"),
+                               ("А теперь запусти терминал", "launch"), ("Отмени задачу у агента", "cancel_agent"),
+                               ("Введи текст Агент проверь изменения", "edit_text")):
+            self.assertEqual(session.route(phrase, self.cfg, project=True)["action"], action)
+        self.assertEqual(session.route("Да", self.cfg, project=True)["route"], "unknown")
+        with patch("review.choose_folder", return_value=self.home), patch("brains.available", return_value={"codex": 1}), \
+                patch("review.review", return_value="read") as approval:
+            self.converse("Агент", "Выйди из проекта")
+            self.assertEqual(list(approval.call_args.kwargs["choices"]), ["read", "ask", "workspace"])
+        self.assertEqual(session.route("Запусти тесты", dict(self.cfg, mode="local", brain="builtin"))["route"], "info")
+        self.answer.assert_not_called()
+
+    def test_declining_project_or_freefall_keeps_requests_local(self):
+        with patch("tasks.open_agent", return_value=None), patch("review.review", return_value=False), \
+                patch("menu.launch_freefall") as launch:
+            self.converse("Run tests", "Open Freefall", "Open terminal")
+        launch.assert_not_called()
+        self.answer.assert_not_called()
+        self.action.assert_called_once()
+
+    def test_page_and_agent_desktop_never_receive_project_context(self):
+        with patch("workspace.Desktop") as desktop, patch("page.context", return_value=("read", "page one")):
+            desktop.return_value.run.return_value = ["read", "page two"]
+            self.converse("Why is grass green?", "Explain this page", "On the agent desktop explain this page",
+                          "Forget context", "Stop")
+        self.assertEqual([r[2:] for r in self.requests[1:]], [("page one", [], None), ("page two", [], None)])
+        self.assertEqual(desktop.return_value.close.call_count, 2)
+
+    def test_enter_is_single_use_and_expires_on_a_different_utterance(self):
+        window = (5, 15, "brave-browser", "id")
+        def say(text):
+            def phrase():
+                self.speech.on_speech()
+                return Mock(**{"result.return_value": (text, False)})
+            return phrase
+        with patch("windows.focused"), patch("windows.identity", return_value=window), \
+                patch("computer.target", return_value=(window,)), patch("computer.edit", return_value=True), \
+                patch("computer.after_type", return_value="paste"), patch("computer.press_enter") as enter:
+            self.converse(say("Type test"), say("Press Enter"), say("Press Enter"),
+                          say("Type test"), say("Open terminal"), say("Press Enter"))
+        self.assertEqual([c.args[1] for c in enter.call_args_list], ["paste", None, None])
+        self.answer.assert_not_called()
+
     def test_two_jobs_complete_out_of_order_with_local_command_in_between(self):
         jobs = [Mock(), Mock()]
         for j in jobs:
@@ -274,6 +441,42 @@ class Conversations(unittest.TestCase):
         self.assertEqual(write.call_args.args, (self.cfg, "type", "Hello dear world!\nOpen terminal\n\nWhat is Linux?", target))
         self.action.assert_not_called()
         self.answer.assert_not_called()
+
+    def test_draft_is_local_until_approved_and_forgotten_with_context(self):
+        self.speech.phrases.return_value = (p for p in ("Open terminal", "New paragraph", "Now", "Finish dictation"))
+        with patch("review.review", return_value=False) as review, patch("rewrite.insert") as insert:
+            self.converse("Start a draft", "Show draft", "Shorten the draft", "Forget context", "Insert here")
+        self.assertEqual(review.call_args_list[0].args[3], "Open terminal\n\nNow")
+        self.assertEqual(review.call_count, 2)
+        self.answer.assert_not_called()
+        self.action.assert_not_called()
+        insert.assert_not_called()
+
+    def test_transform_during_dictation_saves_a_draft_until_explicit_insertion(self):
+        window = dict(id=1, pid=2, appid="notes", foreign_toplevel_id="test")
+        target = (session.windows.identity(window),)
+        self.speech.phrases.return_value = (p for p in ("Fix the bug", "Turn this into a task for Codex"))
+        job = Mock()
+        job.result.return_value = '["Diagnose and fix the bug."]'
+        self.answer.side_effect = [job]
+        def start():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Start dictation", False)})
+        with patch("windows.focused", return_value=window), patch("computer.target", return_value=target), \
+                patch("review.review", return_value=True), patch("computer.run") as paste, \
+                patch("rewrite.insert", return_value=target) as insert, \
+                patch("computer.after_type", return_value="draft") as after, patch("computer.press_enter") as enter:
+            self.converse(start, "Insert here", "Press Enter", "Discard draft", "Insert here")
+        cfg, text, history, image = self.answer.call_args.args
+        self.assertTrue(cfg["_rewrite"])
+        self.assertNotIn("_agent", cfg)
+        self.assertFalse(cfg["speak"])
+        self.assertEqual((text, history, image), ("Fix the bug", [], None))
+        paste.assert_not_called()
+        insert.assert_called_once()
+        self.assertEqual(insert.call_args.args[2], "Diagnose and fix the bug.")
+        after.assert_called_once_with(self.cfg, target, "Diagnose and fix the bug.")
+        self.assertEqual(enter.call_args.args[1], "draft")
 
     def test_dictation_cancel_stop_pause_and_overflow(self):
         for lang, finish, cancel in (("ru", "Закончи диктовку", "Отмени диктовку"),

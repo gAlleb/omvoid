@@ -1,4 +1,4 @@
-"""Local project selection and explicit, text-only approval dialogs."""
+"""Local project selection and explicit approvals. Content never uses markup."""
 
 from pathlib import Path
 
@@ -84,7 +84,7 @@ def _fill(view, content, diff):
 
 
 def review(cfg, title: str, message: str, content: str, accept: str | None = None, *,
-           diff=False, speech=None, details=None) -> bool:
+           diff=False, speech=None, details=None, choices=None, image=None) -> bool | str:
     Gdk, Gtk, Pango = _gtk()
     dialog = Gtk.Dialog(title="OMVOID Voice", modal=True, resizable=False)
     try:
@@ -108,6 +108,12 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
                             wrap_mode=Gtk.WrapMode.NONE if diff else Gtk.WrapMode.WORD_CHAR)
         scroll.add(view)
         area.pack_start(scroll, True, True, 0)
+        if choices:
+            access = Gtk.ComboBoxText()
+            for key, label in choices.items():
+                access.append(key, label)
+            access.set_active(0)
+            area.pack_start(access, False, False, 0)
         if details:
             label = ("Show full request", "Показать запрос целиком", "Ganze Anfrage anzeigen",
                      "Mostrar solicitud completa")[LANGUAGES.index(cfg["language"])]
@@ -133,6 +139,17 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
 
         dialog.connect("key-press-event", key_press)
         _fill(view, content.replace("\0", "␀"), diff)
+        if image:
+            from gi.repository import GdkPixbuf
+            loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+            loader.write(image)
+            loader.close()
+            frame = loader.get_pixbuf()
+            w, h = frame.get_width(), frame.get_height()
+            scale = min(1, 660 / w, 300 / h)
+            preview = frame.scale_simple(max(1, int(w * scale)), max(1, int(h * scale)), GdkPixbuf.InterpType.BILINEAR)
+            buf = view.get_buffer()
+            buf.insert_pixbuf(buf.get_end_iter(), preview)
         if speech:
             from speech import CONFIRM
             scroll.set_min_content_height(110)
@@ -170,6 +187,8 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
             finally:
                 stopped.set()
                 worker.join()
-        return bool(accept) and response == Gtk.ResponseType.ACCEPT
+        if not accept or response != Gtk.ResponseType.ACCEPT:
+            return False
+        return access.get_active_id() if choices else True
     finally:
         _close(dialog)

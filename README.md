@@ -52,12 +52,20 @@ again to stop listening. You can also open apps, dictate text and set timers
 offline. For offline answers, use Qwen. In **Hybrid** mode, known commands
 run locally and the selected model answers general questions.
 
+[Try five everyday tasks](doc/VOICE.md#try-it-out), from drafting a message
+for Codex Desktop to [working with a project agent](doc/VOICE.md#project-agent).
+You can also [define your own phrases](doc/VOICE.md#personal-routines).
+
 Нажмите **Super+Shift+V** и выберите **Настроить голосовое управление**.
 После настройки нажмите **Super+Alt+V**, скажите «Перейди на следующий стол»
 и снова нажмите **Super+Alt+V**, чтобы выключить микрофон. Без интернета можно
 также открывать приложения, диктовать текст и ставить таймеры. Для ответов
 без сети подойдёт Qwen. В **гибридном режиме** знакомые команды выполняются
 локально, а на обычные вопросы отвечает выбранная модель.
+
+[Попробуйте пять задач](doc/VOICE.ru.md#попробуйте-на-практике), от диктовки
+сообщения для Codex Desktop до [работы с агентом проекта](doc/VOICE.ru.md#агент-проекта).
+Можно также [настроить свои команды](doc/VOICE.ru.md#личные-сценарии).
 
 ---
 

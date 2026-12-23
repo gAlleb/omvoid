@@ -20,13 +20,17 @@ class VoiceActions(unittest.TestCase):
             *examples, stop = actions.examples(lang)
             self.assertTrue(actions.is_stop(stop, lang))
             self.assertIsNone(actions.parse(stop, lang))
+            seen = set()
             for text in examples:
                 with self.subTest(lang=lang, text=text):
                     self.assertFalse(actions.is_stop(text, lang))
                     if text in actions.vocabulary(lang)["more_examples"]:
                         decision = session.route(text, cfg)
+                        seen.add((decision.get("topic") or decision.get("action"), decision.get("value")))
                         if decision.get("topic"):
-                            self.assertIn(decision["topic"], ("screen", "image", "project", "files"))
+                            self.assertIn(decision["topic"], ("screen", "image", "project", "files", "agent",
+                                                              "page", "rewrite", "focus", "draft"))
+                            self.assertEqual(decision["provider"], "codex")
                             self.assertEqual(decision["route"], "answer")
                         elif decision["route"] == "plan":
                             self.assertEqual([s["action"] for s in decision["steps"]], ["workspace", "web"])
@@ -37,6 +41,8 @@ class VoiceActions(unittest.TestCase):
                     action = actions.parse(text, lang)
                     if action["action"] not in ("cancel_answer", "voice"):
                         self.assertTrue(actions.prepare(action))
+            self.assertLessEqual({("focus", None), ("draft", "start"), ("draft", "agent"),
+                                  ("draft", "insert"), ("desk", "research")}, seen, lang)
 
     def test_exact_levels_spoken_and_numeric(self):
         for lang, text, kind, n in (

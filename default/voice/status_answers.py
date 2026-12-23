@@ -3,15 +3,19 @@
 from datetime import datetime
 from decimal import Decimal
 import operator
+import os
 from pathlib import Path
 import re
 import shutil
+import time
 
 import actions
 from settings import LANGUAGES
 
 
 _MEMINFO = Path("/proc/meminfo")
+_PROC = Path("/proc")
+_SERVICES = Path("/var/service")
 _POWER = Path("/sys/class/power_supply")
 _QUESTIONS = {
     "en": {
@@ -19,23 +23,38 @@ _QUESTIONS = {
         "date": ("whats the date", "what's the date", "what is the date", "what's today's date", "what is today's date",
                  "what's the date today", "what is the date today", "what day is it", "what day is it today"),
         "battery": ("what's my battery level", "how much battery is left", "battery level", "what is the battery level"),
+        "rss": ("which process is using the most memory", "what process uses the most ram", "what's using the most memory"),
+        "cpu": ("why is my cpu usage so high", "why is my cpu usage so high right now", "what's using the most cpu",
+                "which process is using the most cpu"),
+        "runit": ("which runit services are down", "what runit services are down", "which runit services have failed"),
     },
     "ru": {
         "time": ("который час", "сколько времени", "сколько сейчас времени", "какое сейчас время"),
         "date": ("какое сегодня число", "какая сегодня дата", "какой сегодня день", "какой сегодня день недели",
                  "какое число сегодня", "какая дата сегодня", "скажи сегодняшнюю дату"),
         "battery": ("какой заряд батареи", "сколько осталось заряда", "сколько заряда осталось", "заряд батареи"),
+        "rss": ("какой процесс занял больше всего памяти", "какой процесс занимает больше всего памяти",
+                "какой процесс потребляет больше всего памяти", "что занимает больше всего оперативной памяти"),
+        "cpu": ("почему у меня сейчас так сильно загружен процессор", "почему так сильно загружен процессор",
+                "почему загружен процессор", "что грузит процессор", "какой процесс больше всего грузит процессор"),
+        "runit": ("какие службы runit упали", "какие сервисы runit упали", "какие службы runit не работают"),
     },
     "de": {
         "time": ("wie spät ist es", "wie viel uhr ist es", "wieviel uhr ist es"),
         "date": ("welches datum ist heute", "welches datum haben wir heute", "welcher tag ist heute",
                  "was ist das heutige datum"),
         "battery": ("wie voll ist der akku", "wie ist der akkustand", "wie viel akku habe ich noch", "akkustand"),
+        "rss": ("welcher prozess belegt am meisten arbeitsspeicher", "welcher prozess verbraucht am meisten ram"),
+        "cpu": ("warum ist meine cpu so stark ausgelastet", "welcher prozess belastet die cpu am meisten"),
+        "runit": ("welche runit dienste sind ausgefallen", "welche runit-dienste sind ausgefallen"),
     },
     "es": {
         "time": ("qué hora es", "qué hora es ahora", "dime la hora"),
         "date": ("qué fecha es hoy", "cuál es la fecha de hoy", "qué día es hoy", "dime la fecha"),
         "battery": ("cuánta batería queda", "cuánta batería tengo", "cuál es el nivel de batería", "nivel de batería"),
+        "rss": ("qué proceso consume más memoria", "qué proceso usa más ram"),
+        "cpu": ("por qué está tan alto el uso de la cpu", "qué proceso usa más cpu"),
+        "runit": ("qué servicios de runit están caídos", "qué servicios de runit han fallado"),
     },
 }
 
@@ -61,6 +80,20 @@ _ANSWERS = {
              "Quedan {} GiB libres en el disco de tu carpeta personal."),
     "memory": ("You have {} GiB of RAM available.", "Доступно {} ГиБ оперативной памяти.",
                "Es sind {} GiB Arbeitsspeicher verfügbar.", "Hay {} GiB de memoria RAM disponibles."),
+    "rss": ("Highest resident memory use was {} at {} MiB.", "Больше всего оперативной памяти занимает {} — {} МиБ.",
+            "Am meisten Arbeitsspeicher belegt {} mit {} MiB.", "El proceso que más memoria ocupa es {} con {} MiB."),
+    "cpu": ("CPU usage was {}%.", "Загрузка процессора за время замера — {}%.",
+            "Die CPU-Auslastung lag bei {} %.", "El uso de la CPU fue del {} %."),
+    "busy": ("The busiest process was {}.", "Больше всего процессор нагружал {}.",
+             "Die meiste CPU-Zeit beanspruchte {}.", "El proceso que más CPU usó fue {}."),
+    "down": ("Stopped runit services include {}.", "Остановлены службы runit — {}.",
+             "Gestoppte runit-Dienste sind {}.", "Servicios de runit detenidos — {}."),
+    "running": ("No unexpected stops in runit.", "Внеплановых остановок служб runit не видно.",
+                "Keine unerwarteten Stopps bei runit.", "No se detectaron paradas imprevistas en runit."),
+    "unchecked": ("No status available for {} runit services. Check permissions.",
+                  "Не удалось проверить службы runit ({}). Проверь права доступа.",
+                  "Status von {} runit-Diensten nicht verfügbar. Prüfe die Zugriffsrechte.",
+                  "Falta el estado de {} servicios de runit. Comprueba los permisos."),
     "battery": ("Battery charge is {}.", "Заряд батареи — {}.", "Der Akkustand beträgt {}.",
                 "La carga de la batería es del {}."),
     "unavailable": ("I couldn't read that information.", "Не удалось получить эти данные.",
@@ -174,6 +207,58 @@ def _battery(index) -> str:
     return ", ".join(levels)
 
 
+def _processes():
+    # /proc/PID/stat fields 14+15, 22 and 24. The name can contain spaces and parentheses.
+    for path in _PROC.iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            name, _, rest = (path / "stat").read_text(errors="replace").partition("(")[2].rpartition(")")
+            fields = rest.split()
+            if name and name.isprintable():
+                yield (path.name, fields[19]), name, int(fields[11]) + int(fields[12]), int(fields[21])
+        except (OSError, IndexError, ValueError):
+            continue  # Processes can exit between listing and reading.
+
+
+def _cpu_sample():
+    # Guest time is already included in user and nice. Idle includes I/O wait.
+    counters = list(map(int, (_PROC / "stat").read_text().splitlines()[0].split()[1:9]))
+    return sum(counters), counters[3] + counters[4], {pid: (ticks, name) for pid, name, ticks, _ in _processes()}
+
+
+def _cpu(index):
+    total, idle, start = _cpu_sample()
+    time.sleep(.3)
+    end, waiting, now = _cpu_sample()
+    if end <= total or not 0 <= waiting - idle <= end - total:
+        return _ANSWERS["unavailable"][index]
+    percent = round(100 * (1 - (waiting - idle) / (end - total)))
+    result = _ANSWERS["cpu"][index].format(percent)
+    ticks, name = max(((now[k][0] - start[k][0], now[k][1]) for k in now.keys() & start.keys()), default=(0, ""))
+    return result + (" " + _ANSWERS["busy"][index].format(name) if ticks > 0 else "")
+
+
+def _services(index):
+    down, missing = [], 0
+    services = sorted(path for path in _SERVICES.iterdir() if not path.name.startswith("."))
+    if not services:
+        return _ANSWERS["unavailable"][index]
+    for service in services:
+        try:
+            state = (service / "supervise/stat").read_text().strip().partition(",")[0]
+            if state == "down" and not (service / "down").exists():
+                down.append(service.name)
+            elif state not in ("run", "down", "finish"):
+                missing += 1
+        except OSError:
+            missing += 1
+    result = _ANSWERS["down"][index].format(", ".join(down)) if down else ""
+    if missing:
+        return (result + " " + _ANSWERS["unchecked"][index].format(missing)).strip()
+    return result or _ANSWERS["running"][index]
+
+
 def reply(text: str, language: str, reply_language: str) -> str | None:
     """Match a whole question before reading data. No commands or network access."""
     query = actions.request(re.sub(r"(?<=\d),(?=\d)", ".", text), language)
@@ -193,6 +278,13 @@ def reply(text: str, language: str, reply_language: str) -> str | None:
                                    d=now.day, y=now.year)
         elif topic == "battery":
             value = _battery(index)
+        elif topic == "rss":
+            pages, name = max((rss, name) for _, name, _, rss in _processes() if rss > 0)
+            return _ANSWERS["rss"][index].format(name, round(pages * os.sysconf("SC_PAGE_SIZE") / 2**20))
+        elif topic == "cpu":
+            return _cpu(index)
+        elif topic == "runit":
+            return _services(index)
         else:
             if topic == "disk":
                 size = shutil.disk_usage(Path.home()).free

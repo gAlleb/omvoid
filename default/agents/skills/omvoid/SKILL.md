@@ -69,6 +69,15 @@ external provider stays saved for Hybrid. Check both modes when changing
 routing. Run `python3 -IB -m unittest discover -s default/voice/tests` from
 the repo root and update both guides when user-facing behavior changes.
 
+Distinguish a draft for Codex Desktop from `omvoid-voice agent [folder]`.
+Drafts stay in the conversation until the user asks for an edit or insertion.
+The project agent resumes a separate Codex or Claude CLI session in Hybrid
+with local speech recognition. Even read-only access lets the CLI choose files.
+`OMVOID_VOICE_HOME` does not isolate CLI accounts, history, project access or
+the session lock. Use temporary projects and simulated CLI events for tests.
+The temporary Mango desktop uses a fresh browser profile but runs as the same
+user. Personal phrases live in `voice-routines.json` next to `voice.json`.
+
 ## Conventions that apply everywhere
 
 **Every executable is `bin/omvoid-<verb>-<noun>`**, no extension, `chmod +x`.

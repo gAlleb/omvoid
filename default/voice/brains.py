@@ -223,7 +223,7 @@ def _terminate(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def _stream(process, prompt, timeout, emit):
+def _stream(process, prompt, timeout, emit, capture):
     # A screenshot on stdin can be much larger than the pipe buffer.
     deadline = time.monotonic() + timeout
     pending = memoryview(prompt.encode())
@@ -249,7 +249,8 @@ def _stream(process, prompt, timeout, emit):
                         raise RuntimeError("Answer too long")
                     part = decoder.decode(chunk, final=not chunk)
                     if part:
-                        parts.append(part)
+                        if capture:
+                            parts.append(part)
                         emit(part)
                     if not chunk:
                         io.unregister(key.fd)
@@ -257,7 +258,7 @@ def _stream(process, prompt, timeout, emit):
     return "".join(parts)
 
 
-def _run(args, prompt, cwd, env, timeout, emit=None):
+def _run(args, prompt, cwd, env, timeout, emit=None, *, capture=True):
     # The voice worker can be cancelled mid-answer. Terminate the CLI's whole group.
     main = threading.current_thread() is threading.main_thread()
     if main:
@@ -268,7 +269,7 @@ def _run(args, prompt, cwd, env, timeout, emit=None):
                               stderr=subprocess.DEVNULL) as process:
             try:
                 if emit:
-                    output = _stream(process, prompt, timeout, emit)
+                    output = _stream(process, prompt, timeout, emit, capture)
                 else:
                     output = process.communicate(prompt.encode(), timeout=timeout)[0].decode()
             finally:

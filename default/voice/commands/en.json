@@ -87,6 +87,13 @@
     "paragraph": "new paragraph"
   },
   "more_examples": [
+    "Agent, check for changes in this project", "Run the tests", "Task status",
+    "Cancel agent task", "Leave project",
+    "Type hello", "Press Enter", "Insert the last answer", "Shorten the selected text",
+    "Start a draft", "Turn this into a task for Codex", "Insert here",
+    "Read this page", "Show links", "Next tab", "Explain this page",
+    "What is this error?", "Research MangoWC in the browser",
+    "On the agent desktop open the browser", "Show agent desktop", "Open Freefall",
     "Switch up", "Switch down", "Swap window up", "Minimize window", "Restore window",
     "Move window to the next workspace",
     "Type hello world", "Begin dictation", "New line",

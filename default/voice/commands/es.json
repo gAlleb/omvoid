@@ -85,6 +85,13 @@
     "paragraph": "nuevo párrafo"
   },
   "more_examples": [
+    "Agente, revisa los cambios del proyecto", "Ejecuta las pruebas", "Estado de la tarea",
+    "Cancela la tarea del agente", "Sal del proyecto",
+    "Escribe aquí hola", "Pulsa Enter", "Inserta la última respuesta", "Acorta el texto seleccionado",
+    "Inicia un borrador", "Convierte esto en una tarea para Codex", "Inserta aquí",
+    "Lee esta página", "Muestra los enlaces", "Siguiente pestaña", "Explica esta página",
+    "¿Qué error es este?", "Investiga en el navegador cómo usar MangoWC",
+    "En el escritorio del agente abre el navegador", "Muestra el escritorio del agente", "Abre Freefall",
     "Arriba", "Ventana de abajo", "Intercambia hacia arriba", "Minimiza la ventana", "Restaura la ventana",
     "Mueve la ventana al siguiente escritorio",
     "Escribe aquí hola mundo", "Inicia el dictado", "Nueva línea",

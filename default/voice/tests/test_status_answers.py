@@ -116,6 +116,67 @@ class StatusAnswers(unittest.TestCase):
             (device / "current_now").write_text("0")
             self.assertNotIn("≈", status.reply("Заряд батареи", "ru", "ru"))
 
+    def test_visible_process_rss_and_cpu_use_two_samples_not_lifetime_ticks(self):
+        proc = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(status, "_PROC", proc))
+        self.enterContext(patch("status_answers.os.sysconf", return_value=4096))
+
+        def sample(after):
+            (proc / "stat").write_text(f"cpu  {100 + 60*after} 0 0 {100 + 40*after} 0 0 0 0 80 0\n")
+            for pid, name, ticks, start, rss in ((1, "a) big", 5000, 10, 512), (2, "busy", 20*after, 20, 10),
+                                                (3, "reused", 300*after, 30 + after, 1)):
+                (proc / str(pid)).mkdir(exist_ok=True)
+                fields = ["S"] + [0] * 21
+                fields[12], fields[19], fields[21] = ticks, start, rss
+                (proc / str(pid) / "stat").write_text(f"{pid} ({name}) " + " ".join(map(str, fields)))
+
+        sample(0)
+        self.assertIn("a) big — 2 МиБ", status.reply("Какой процесс занял больше всего памяти?", "ru", "ru"))
+        with patch("status_answers.time.sleep", side_effect=lambda _: sample(1)):
+            result = status.reply("Почему у меня сейчас так сильно загружен процессор?", "ru", "en")
+            self.assertIn("60%", result)
+            self.assertIn("busy.", result)
+            self.assertEqual(status.reply("What's using the most CPU?", "en", "ru"), "Не удалось получить эти данные.")
+
+    def test_runit_reports_only_unexpected_down_and_marks_inaccessible_status(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(status, "_SERVICES", root))
+        for name, state in (("running", "run"), ("optional", "down"), ("failed", "down, want up")):
+            (root / name / "supervise").mkdir(parents=True)
+            (root / name / "supervise/stat").write_text(state + "\n")
+        (root / "optional/down").touch()
+        (root / "hidden").mkdir()
+        result = status.reply("Какие службы runit упали?", "ru", "ru")
+        self.assertIn("failed", result)
+        self.assertNotIn("optional", result)
+        self.assertIn("права доступа", result)
+        (root / "failed/down").touch()
+        self.assertNotIn("failed", status.reply("Какие службы runit упали?", "ru", "ru"))
+        (root / "hidden").rmdir()
+        self.assertIn("No unexpected stops", status.reply("Which runit services are down?", "en", "en"))
+
+    @patch("status_answers._processes", return_value=[(("1", "2"), "editor", 1, 512)])
+    @patch("status_answers._cpu", return_value="CPU")
+    @patch("status_answers._services", return_value="runit")
+    @patch("routing.decide", side_effect=AssertionError("unexpected model"))
+    def test_process_and_service_questions_are_local(self, *_):
+        for lang, rss, cpu, services in (
+            ("ru", "Какой процесс занял больше всего памяти?", "Почему у меня сейчас так сильно загружен процессор?",
+             "Какие службы runit упали?"),
+            ("en", "Which process is using the most memory?", "Why is my CPU usage so high?", "Which runit services are down?"),
+            ("de", "Welcher Prozess verbraucht am meisten RAM?", "Warum ist meine CPU so stark ausgelastet?",
+             "Welche runit-Dienste sind ausgefallen?"),
+            ("es", "¿Qué proceso consume más memoria?", "¿Qué proceso usa más CPU?", "¿Qué servicios de runit están caídos?"),
+        ):
+            cfg = settings.resolve(dict(language=lang, mode="hybrid", brain="codex", router=True))
+            for text, expected in ((rss, "editor"), (cpu, "CPU"), (services, "runit")):
+                with self.subTest(text=text):
+                    result = session.route(text, cfg, classify=True)
+                    self.assertEqual(result["route"], "info")
+                    self.assertIn(expected, result["text"])
+        for text in ("Что грузит процессор на сервере?", "Какие службы runit упали и как их поднять?"):
+            self.assertIsNone(status.reply(text, "ru", "ru"))
+
     @patch("status_answers._battery")
     @patch("status_answers.shutil.disk_usage")
     @patch("status_answers._MEMINFO")

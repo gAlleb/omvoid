@@ -10,15 +10,44 @@ Use your voice to switch workspaces, type in a focused field, set a timer or ask
 
 | Section | Quick links |
 | --- | --- |
+| **[Try it out](#try-it-out)** | [Choose a search method](#choose-a-search-method) · [What Voice remembers](#what-voice-remembers) |
 | **[Getting started](#choose-a-setup)** | [What works offline](#what-works-offline) · [First run](#first-run) · [Controls](#controls) · [How it works](#how-a-phrase-becomes-an-action) |
-| **[Voice commands](#voice-commands)** | [Workspaces](#workspaces-and-focus) · [Apps and windows](#opening-and-arranging-apps) · [Audio and brightness](#sound-brightness-and-playback) · [Timers](#timers-and-local-answers) · [OMVOID](#omvoid-settings-and-tools) · [Search](#websites-searches-and-research) · [Sequences](#combining-actions) |
-| **[Dictation and editing](#dictation-and-editing)** | [Brave and Alacritty](#brave-and-alacritty) · [Conversations](#conversations) |
-| **[Screen, apps and projects](#screen-apps-and-projects)** | [Screenshots](#ask-about-an-image) · [Buttons and fields](#work-with-the-focused-app) · [Code and files](#ask-about-a-project-or-edit-it) · [Freefall and Skydive](#freefall-and-skydive) |
+| **[Voice commands](#voice-commands)** | [Workspaces](#workspaces-and-focus) · [Apps and windows](#opening-and-arranging-apps) · [Audio and brightness](#sound-brightness-and-playback) · [Timers](#timers-and-local-answers) · [OMVOID](#omvoid-settings-and-tools) · [Search](#websites-searches-and-research) · [Browser research](#browser-research-with-sources) · [Sequences](#combining-actions) · [Personal routines](#personal-routines) |
+| **[Dictation and editing](#dictation-and-editing)** | [Writing a draft](#write-a-draft-first) · [Brave, Codex Desktop and Alacritty](#brave-codex-desktop-and-alacritty) · [Selected text and replies](#selected-text-and-replies) · [Conversations](#conversations) |
+| **[Screen, apps and projects](#screen-apps-and-projects)** | [Screenshots](#ask-about-an-image) · [Explain an error](#diagnose-an-error) · [Buttons and fields](#work-with-the-focused-app) · [Pages and tabs](#browser-pages-and-tabs) · [Agent desktop](#temporary-agent-desktop) · [Code and files](#ask-about-a-project-or-edit-it) · [Project agent](#project-agent) · [Freefall and Skydive](#freefall-and-skydive) |
 | **[Speech and audio](#speech-and-audio)** | [Languages](#input-language-and-reply-language) · [Recognition](#choose-a-recognizer) · [Downloads and voices](#downloads-voices-and-disk-space) · [Pauses and interruptions](#pauses-interruptions-and-media) · [Microphone](#microphone-and-timing) · [Appearance](#appearance) |
 | **[Modes and AI models](#modes-and-ai-models)** | [Routing](#what-happens-to-a-phrase) · [Qwen](#built-in-qwen) · [Command suggestions from Qwen](#command-suggestions-from-qwen) · [Providers](#choose-a-provider) · [Keys and privacy](#keys-and-returning-to-local-use) |
 | **[Optional servers and voices](#optional-servers-and-voices)** | [Recognition or playback](#recognition-or-playback) · [Voice plug-ins](#voice-plug-ins) |
 | **[Command line and files](#command-line-and-files)** | [Offline test](#test-one-stage-at-a-time) · [Installation and storage](#installation-and-storage) · [Running a checkout](#running-a-checkout) |
 | **[Troubleshooting](#troubleshooting)** | [Checking ydotoold](#checking-ydotoold) |
+
+## Try it out
+
+After [first run](#first-run), use local recognition, set the input language to English and press **Super+Alt+V**. Say each quoted phrase separately. Wait for the reply or the next prompt on the panel. Keep one conversation open for each example. **One command or question** ends after a single turn.
+
+| What you want to do | What to say and what to expect |
+| --- | --- |
+| Enter a search in [Brave](#brave-codex-desktop-and-alacritty) without AI | Clear the address bar. “Type Mango documentation” → check the text → “Press Enter”. Say it as your very next phrase within 15 seconds. If asked, check the field and say “Yes, confirm”. |
+| Prepare a message for [Codex Desktop](#write-a-draft-first) | “Start a draft” → describe the problem → “Finish dictation” → “Show draft”. Close the preview. For an optional edit by your answering model, say “Turn this into a task for Codex” and review the request. When the draft is ready, click in the message box, say “Insert here” and confirm the paste. Send the message yourself. |
+| Understand a [terminal error](#diagnose-an-error) | Choose a model that accepts images. Keep the terminal focused. “What is this error?” → review the screenshot → “Why?”. To request a change, say “Can you fix it?”. Check the diagnosis, project folder and agent permissions. |
+| Give a task to a [project agent](#project-agent) | In **Hybrid** with Codex CLI or Claude CLI, say “Agent”. Choose a folder and **Read only**. “Agent, where are the tests?” → “How do I run them?” → “Leave project”. This starts a separate CLI conversation. Your open Codex Desktop chat stays untouched. |
+| Explore an [open page](#browser-pages-and-tabs) | Scroll to the passage you want. “Read this page” extracts text locally. For an explanation, say “Explain this page” and review the excerpt before sharing it with the model. “Show links” lists available destinations. |
+
+### Choose a search method
+
+| Result | Example | Where your request goes |
+| --- | --- | --- |
+| A tab of results | “Search the web for Mango documentation” | The [search engine](#websites-searches-and-research) in your browser. No answering model required. |
+| An explanation from Codex | “Find Mango documentation and explain how to switch windows” | In Hybrid with Codex, review the phrase and allow web search for this answer. |
+| An answer with excerpts you can check | “Research Mango documentation in the browser” | In Hybrid, a [temporary browser](#browser-research-with-sources) opens DuckDuckGo. Your chosen model receives the question and excerpts after review. Say “Show last answer” for the links. |
+
+### What Voice remembers
+
+- **The draft and the answer are separate.** “Insert here” uses your draft. “Insert last answer” uses the last completed model or agent reply. System readings and “Read this page” leave that reply in place. Check either one with “Show draft” or “Show last answer”.
+- **You can stop at different stages.** “Cancel agent task” keeps the project open. “Leave project” releases the folder and permissions. “Stop listening” ends Voice.
+- **“Forget context”** clears Voice history and closes the project and temporary desktop, including its apps. Voice keeps listening. Save anything important first. Project files, your system clipboard and any records kept by the provider remain in place.
+
+[↑ Contents](#contents)
 
 ## Choose a setup
 
@@ -30,6 +59,7 @@ What do you want to say? Choose a row first. You can change your mind later with
 | Short questions on a modest laptop, without a cloud account | **Private** + **Qwen3 0.6B** | Short offline answers. Try a short explanation before relying on it for harder work. |
 | Better offline answers or help with small snippets | **Private** + **Qwen3 4B** | More capacity at the cost of RAM, disk space and CPU time. Use a local service if you already have a suitable model running. |
 | Control the desktop locally and ask questions through an existing account | **Hybrid** + a signed-in CLI or configured API | Known commands run locally. Recognized general questions go directly to the selected provider and count toward its usage limits. |
+| Review a codebase and follow up on the same task | **Hybrid** + Codex CLI or Claude CLI | Start a [project agent](#project-agent). Choose a project folder and permissions for this conversation. |
 | Phrase commands more freely | **Private** or **Hybrid** + **Command suggestions from Qwen** | For an unclear command, Qwen can suggest an action for you to approve. Your choice of answering model stays the same. |
 | A conversation in which “Open terminal” should be chat text | **Chat only** + an external provider | Normal spoken desktop commands are disabled in conversation. Dedicated tools such as clipboard dictation remain separate. |
 
@@ -78,7 +108,7 @@ The automatic profile with the default voice downloads about **190 MB for Englis
 | Middle-click or **One command or question** | Listen once and stop. |
 | **Ctrl+Super+V** or **Dictate to clipboard** | Capture a single phrase for manual pasting. |
 | **What can I say?** | View examples for the current input language. Selecting an example does not run it. |
-| **Screen, projects and apps** | Choose a one-shot task. Stop a running conversation to see this row. |
+| **Screen, projects and apps** | One-shot tasks and project conversations. Available after setup when Voice is idle and recognition is local. The agent entry requires Hybrid with Codex CLI or Claude CLI. |
 | **Settings** | Select languages, mode, provider, models, sound and appearance. **Diagnostics** is here too. |
 
 The first menu differs from the one you see after setup. During a conversation the home menu shows **Stop listening**. Most setting changes end the current conversation so old privacy settings cannot persist. Start listening again after saving. Appearance can change live.
@@ -94,6 +124,8 @@ omvoid-voice test "Switch to the eighth desktop"
 ```
 
 Look for `"route": "command"`, `"action": "workspace"` and `"value": 8`. If this works but speech fails, compare the words on the panel with the example. [Troubleshooting](#troubleshooting) separates recognition, command matching and desktop issues.
+
+Each `test` call evaluates one phrase with your current settings. It has no active project, previous diagnosis or pending insertion. Try “Can you fix it?” and “Press Enter” after their first steps in a single voice conversation. Run `omvoid-voice examples` for examples in your input language.
 
 [↑ Contents](#contents)
 
@@ -142,7 +174,7 @@ After a successful workspace switch, you have **eight seconds** to give a number
 
 **Turning confirmation off** with `omvoid-voice confirm-close off` makes explicit close commands take effect immediately, even for groups. Voice skips both the dialog and spoken approval. The app may ask you to save, but you could lose unsaved work. Voice still rechecks the window count, IDs and titles and cancels if they change. Restore the prompt with `omvoid-voice confirm-close on`. Check `confirm_close` in `omvoid-voice doctor`.
 
-Voice never executes arbitrary shell commands from speech.
+Desktop commands do not pass speech to a shell. A [project agent](#project-agent) has separate permissions.
 
 **Open** starts an app. **Switch to** looks for an existing window by application ID. If several match, use the overview to pick one. For apps beyond the built-in list, use the name in the application menu. Voice excludes hidden launchers, terminal-based desktop entries and shortcuts that require elevated privileges.
 
@@ -169,7 +201,10 @@ Voice never executes arbitrary shell commands from speech.
 | “Cancel all timers” | Stop all Voice timers. |
 | “What time is it?” or “What is the date?” | Get the local time or date. |
 | “How much RAM do I have left?” or “How much RAM is free?” | Voice reads available memory from `MemAvailable` in `/proc/meminfo`. |
-| “How much space is left on the disk?” or “How much disk space is free?” | Voice checks free space on the volume containing your home folder. Both readings come directly from the system without AI. |
+| “How much space is left on the disk?” or “How much disk space is free?” | Check free space on the volume containing your home folder. |
+| “Which process is using the most memory?” | Get the name and resident memory (RSS) of the largest visible process, in MiB. |
+| “Why is my CPU usage so high?” | Compare two readings from `/proc` about 0.3 seconds apart. Get total load and the busiest process seen in both samples, if measurable. This is a snapshot. |
+| “Which runit services are down?” | Check system services in `/var/service`. Voice skips services marked normally down and reports how many it could not check. |
 | “How much battery is left?” | Get battery charge and, when available, an estimated time. |
 | “What is two plus two?” or “Calculate twelve divided by three” | Calculate one operation on two numbers. Subtraction and multiplication work too. |
 
@@ -223,6 +258,16 @@ For an **answer in Voice**, use **Hybrid**. Each of these requests needs manual 
 
 Wikipedia and news queries go directly to those services and stay out of AI chat history. Ordinary Codex replies have web search disabled. The Codex research request excludes earlier chat, files and screenshots.
 
+### Browser research with sources
+
+In **Hybrid** with local speech recognition, choose an answering model and try **“Research Mango window management in the browser”**. To separate the search terms from your question, say “On the agent desktop search the web for Mango documentation and find out how to switch windows”.
+
+Browser research needs Chromium, Brave or Chrome, AT-SPI access to browser controls, and `curl` and `xmllint` from the Void packages `curl` and `libxml2`.
+
+1. Approve the search on the [temporary agent desktop](#temporary-agent-desktop). DuckDuckGo receives the query. If Brave needs setup or DuckDuckGo asks you to verify you’re human, say “Show the agent desktop” and follow the prompts in the browser. Repeat the search command if Voice has already stopped searching.
+2. Voice reads up to two public HTTPS pages from different sites using `curl` and `xmllint`. It reads static HTML without JavaScript, cookies or redirects. Pages that require them may yield no results.
+3. Review the excerpts and links before sending them to your selected model. Say “Show last answer” to inspect the numbered sources. “Cancel all answers” stops a pending search along with other pending answers.
+
 ### Combining actions
 
 **Known sequences work locally**, even with AI off. Say the whole sequence in one turn. Check the numbered steps and choose **Run actions**.
@@ -247,11 +292,37 @@ Saying “Open terminal, open terminal” in one breath counts as one launch. To
 
 **To approve a plan by voice when available**, turn on **Settings → Advanced → Confirm actions by voice**. This includes Google, GitHub and YouTube searches, even on a specific workspace. Check the steps, destination and query in the dialog. When the microphone appears, say “Yes, confirm” within 10 seconds. Any other reply, silence or **Esc** cancels the whole plan. The browser receives the query only after approval. Other links, weather and speed tests still require manual approval.
 
+### Personal routines
+
+Give a short phrase a meaning in `~/.config/omvoid/voice-routines.json`, next to `voice.json`. This example creates the file only if it does not exist. If you already have one, merge the entries into its JSON object. Change `~/src/omvoid` to your project folder.
+
+```bash
+(
+  set -o noclobber
+  dir="${OMVOID_VOICE_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/omvoid}"
+  mkdir -p "$dir" && cat > "$dir/voice-routines.json" <<'JSON'
+{
+  "Start my workday": ["Workspace three", "Open editor", "Open terminal"],
+  "System overview": {"status": ["How much RAM is free?", "How much disk space is free?"]},
+  "Back to OMVOID": {"project": "~/src/omvoid", "prompt": "Check the project for changes"}
+}
+JSON
+)
+```
+
+Say a name as a complete phrase in **Private** or **Hybrid** with local recognition. **What can I say?** lists your phrases first. Voice reloads changes automatically. Test with `omvoid-voice test "Start my workday"` to preview the plan.
+
+Choose unique phrases without a question mark, a negation or the word “if”. Avoid names that match built-in commands. If two names match after Voice normalizes case and punctuation, Voice ignores the entire file.
+
+- A list contains **one to five** built-in commands in the input language. Use workspaces, focus, overview, built-in app launches, volume, brightness, play, pause, next track or previous track. Even one step needs approval. Shell commands, nested routines and unrecognized steps invalidate the plan.
+- `status` combines up to five [local readings](#timers-and-local-answers). The values are read afresh each time. For example, combine available memory and free disk space. Timers are outside this group.
+- `project` opens a [project agent](#project-agent). Select Hybrid with Codex CLI or Claude CLI. Use an absolute path or `~/…`. Each invocation asks for permissions. Omit `prompt` to open the project and wait for your next request.
+
 [↑ Contents](#contents)
 
 ## Dictation and editing
 
-**Pick the destination first.** Click an empty field or place the caret with no text selected. In **Private** or **Hybrid**, say one of the phrases below. Use a scratch document for your first test.
+**For direct insertion**, click an empty field or place the caret with no text selected. To choose a destination later, [start a draft](#write-a-draft-first). In **Private** or **Hybrid**, say one of the phrases below. Use a scratch document for your first test.
 
 | Goal | What to say or press | Result |
 | --- | --- | --- |
@@ -272,17 +343,50 @@ Saying “Open terminal, open terminal” in one breath counts as one launch. To
 | “Cancel dictation” | Discard the draft and resume listening. | Use this inside a draft. |
 | “Select all” or “Paste from clipboard” | Recorded literally. | Review the operation on the accessible field. |
 
-While drafting, “Open terminal” is text. “Stop listening” discards the draft and ends the session. The idle timeout finishes a nonempty draft. Each insertion is limited to 4,096 characters. If dictation cannot start, Voice turns off the microphone so the next phrase cannot become a chat request. An insertion error after capture lets a continuous session resume.
+During dictation, “Open terminal” is text. “Stop listening” discards the unfinished text and ends the session. For direct dictation, the idle timeout finishes a nonempty draft and inserts it. Each insertion is limited to 4,096 characters. If dictation cannot start, Voice turns off the microphone so the next phrase cannot become a chat request. An insertion error after capture lets a continuous session resume.
 
-### Brave and Alacritty
+### Write a draft first
 
-- **Brave** pastes one line immediately in the address bar or a field on a page using Ctrl+V when direct editing is unavailable. This replaces the regular clipboard. It never presses Enter. To replace a URL, clear the field yourself first.
+Say **“Start a draft”** in a conversation. Dictate as usual, then say “Finish dictation”. Voice keeps the text in memory for this conversation, leaving your apps untouched. You can speak before choosing where the text belongs.
+
+| Say | What happens |
+| --- | --- |
+| “Show draft” or “Discard draft” | Read the current draft or clear it. |
+| “Shorten the draft”, “Fix the draft” or “Make the draft more formal” | Review the text before asking your selected model to edit it. |
+| “Turn this into a task for Codex” | You can also say this while dictating. Review the draft before sharing it with your usual answering model. The model writes a task description. No project or Codex account is required, and no agent starts. |
+| “Insert here” | Place the caret first. Review the text and confirm. Voice rechecks the target window. After pasting a single line in Brave, you can say “Press Enter” as your next phrase. |
+
+After dictating some text in ordinary “Begin dictation” mode, you can finish with any draft editing command above, such as “Shorten the draft”. Voice keeps the draft in memory and skips insertion into the original field. Declining the model request preserves your original text. Say “Insert here” when ready.
+
+### Brave, Codex Desktop and Alacritty
+
+- **Brave** accepts one line in the address bar or a page field. If direct editing is unavailable, Voice uses Ctrl+V and replaces the regular clipboard. Clear the address bar first if you want to replace a URL.
+- **Codex Desktop.** Click in the message box, say “Type”, then dictate a phrase. For longer messages use “Begin dictation”, “New paragraph” and “Finish dictation”. Voice pastes the entire draft with Ctrl+V and replaces the regular clipboard. Review and send the draft yourself.
 - **Alacritty** shows the text on the Voice panel. After **Paste in terminal?** appears, say **“Yes, confirm”** within ten seconds. A different reply or silence cancels the paste. The shortcut uses Shift+Insert and the primary selection, so your regular clipboard stays intact. It inserts one line without Enter. Check the line yourself before running anything.
 - **Other accessible fields** use AT-SPI. Voice checks the field and caret and verifies the inserted text. Editing commands such as deleting a word still require review. If the app lacks the needed interface, dictate to the clipboard.
 
 Voice rechecks the Mango window before insertion. When an app exposes no accessibility tree, Voice cannot tell which field inside that window has focus or detect a password prompt. **Never dictate passwords, tokens or payment details.** A clipboard manager can keep copied text.
 
-Terminal confirmation uses local recognition and built-in speech support, independently of **Confirm actions by voice**. External speech input, a server voice or a voice plug-in disables this confirmation. The spoken response must match the input language.
+**To submit in Brave**, start a conversation, clear the address bar and say “Type Mango documentation”. Check the text, then say **“Press Enter”** as your very next phrase. Dictation never submits automatically. This single-use command expires 15 seconds after a successful one-line insertion. It does not apply to clipboard dictation, one-shot input, Codex Desktop or a terminal.
+
+Voice skips the extra question only when it can verify the originally empty native address bar and the exact text. For a page field or an app exposing only the browser window, check where Enter will go and say **“Yes, confirm”** if prompted. Changing the window or a detectable change of field cancels the action. Enter can send a message or submit a form.
+
+Terminal and Enter confirmations require local recognition and built-in speech support, independently of **Confirm actions by voice**. A server voice or voice plug-in disables these confirmations. Reply in the input language within ten seconds, before the action expires.
+
+### Selected text and replies
+
+Select one passage of up to 4,096 characters in an editable field that supports AT-SPI. Choose an [answering model](#modes-and-ai-models), then try one of the following.
+
+| Say | Result |
+| --- | --- |
+| “Correct the selected text” or “Shorten the selected text” | Fix mistakes or produce a shorter draft. |
+| “Make the selected text more formal” | Change the tone. |
+| “Translate the selected text into Spanish” | Choose English, Russian, German or Spanish. |
+| “Turn the selected text into a task for an agent” | Draft instructions for later use. This does not start an agent. |
+
+Review the selection before sending it to the model. Then compare the proposed replacement with the original and approve the change. Keep the same text selected in the same field throughout.
+
+To reuse a completed answer, place the caret in a field with no selection and say **“Insert the last answer”**. Review the text before inserting it. The 4,096-character limit and the destination’s paste rules still apply. An ordinary reply can contain up to 900 characters and an agent reply up to 6,000. If the answer is too long to paste, ask the agent for a shorter version.
 
 ## Conversations
 
@@ -293,20 +397,20 @@ For open questions, [choose a provider](#modes-and-ai-models). To practice, ask 
 | “Show last answer” | Open the last completed answer in a scrollable window. Useful for code or long links. |
 | “Cancel answer” | Stop the current stream or cancel the newest pending question. Keep listening. |
 | “Cancel all answers” | Cancel all pending answers. |
-| “Forget context” | Cancel pending work and clear the session’s chat, selected files and screenshot. |
+| “Forget context” | Cancel pending work, leave the project, close the temporary desktop and clear the session’s chat, draft, selected files and screenshot. |
 | “Stop”, “Stop listening” or “Stop the agent” | End the conversation, stop the current reply and cancel queued answers. |
 
-Say **“Stop”** on its own. It also ends the conversation during voice confirmation and discards an unfinished draft. To discard only the draft, say “Cancel dictation”. To stop by voice during playback, enable [voice interruption](#pauses-interruptions-and-media) with headphones. Speakers also require **Interrupt on speakers** and verified echo cancellation. If the microphone is paused, press **Super+Alt+V**.
+Say **“Stop listening”** or **“Stop”** on its own. Try the longer phrase if recognition misses the short one. It also ends the conversation during voice confirmation and discards an unfinished draft. To cancel while dictating, say “Cancel dictation”. To stop by voice during playback, enable [voice interruption](#pauses-interruptions-and-media) with headphones. Speakers also require **Interrupt on speakers** and verified echo cancellation. If the microphone is paused, press **Super+Alt+V**.
 
 You can have three questions in progress and still issue commands. The panel shows the pending count. The first available reply starts first. A streaming reply finishes before the next one starts. Built-in Qwen, Ollama, compatible streaming services, Claude CLI and Gemini CLI can return partial answers. Codex CLI returns a finished answer. Code blocks and long URLs stay on screen.
 
-Only the current session holds conversational context. Ordinary answers use a short history per provider, separate from screen and project questions. Forgetting context locally cannot delete data already sent to a service.
+Voice keeps a short in-memory history per provider for ordinary answers, separate from screen and project questions. A [project agent](#project-agent) resumes its own CLI conversation. Forgetting context in Voice cannot erase records kept by a CLI or service.
 
 [↑ Contents](#contents)
 
 ## Screen, apps and projects
 
-Open **Screen, projects and apps** while idle for one-shot tasks. The microphone pauses during review unless the dialog offers voice confirmation. Esc cancels a dialog. For conversation examples in this section, keep local speech recognition enabled.
+Open **Screen, projects and apps** while idle. The microphone pauses during review unless the dialog offers voice confirmation. Esc cancels a dialog. For conversation examples in this section, keep local speech recognition enabled.
 
 ### Ask about an image
 
@@ -315,6 +419,12 @@ Open **Screen, projects and apps** while idle for one-shot tasks. The microphone
 3. Say “About that screenshot, which button should I use?” to reuse the same image. If the screen changed, request a fresh selection.
 
 With **Ask about the screen** or `omvoid-voice screen`, select the region first and then ask one question. A normal screenshot command invokes the desktop capture tool separately.
+
+### Diagnose an error
+
+1. Keep the affected window focused and ask **“What is this error?”** Voice checks the Mango window that had focus when you began speaking.
+2. In a browser, Voice first tries to read the [visible page text](#browser-pages-and-tabs). Otherwise it uses `grim -T` to capture just that window. If single-window capture is unavailable, select a region. Images require a model with vision support. Review the text or picture before sharing it.
+3. After the answer, ask “Why?” for an explanation based on the last question and answer. Voice does not send the picture again. To try a repair, say “Can you fix it?” and check the text of the diagnosis before sharing it with a [project agent](#project-agent). A screenshot alone cannot authorize a write. Even a trusted project requires review of edits proposed on this turn.
 
 ### Work with the focused app
 
@@ -331,9 +441,32 @@ In **Control the active window**, say “List controls”. In a conversation, pr
 
 Explicit control sequences work locally. For less structured goals a local model can choose among exposed controls one step at a time. A successful click means the press was sent. Check the result in the app. For **Plan desktop actions**, see [Combining actions](#combining-actions). A model-assisted plan asks separately before sharing the request and available actions, then again before running the proposed steps.
 
+### Browser pages and tabs
+
+Focus Brave, Firefox, Chromium or Chrome. These commands use the browser’s AT-SPI interface. If the page is unavailable, try the [agent desktop](#temporary-agent-desktop) or [select a screen region](#ask-about-an-image).
+
+| Say | What happens |
+| --- | --- |
+| “Read this page” | Get up to 900 characters of visible text locally. Enable spoken replies to hear it. |
+| “Show links”, then “Open link number three” | See numbered links in the current view. Check the HTTP or HTTPS address before approving. “Open the first link” works too. |
+| “Next tab”, “Previous tab” or “Tab number two” | Switch between accessible tabs in this window. |
+| “Explain this page” or “About this page, what changed?” | Review the visible excerpt before sharing it and your question with the selected model. |
+
+Scroll to the relevant passage first. Voice skips form controls and editable fields. Check the preview for personal information in ordinary text.
+
+### Temporary agent desktop
+
+Use this for a separate browser profile during a conversation in **Private** or **Hybrid**. It works independently of the [project agent](#project-agent).
+
+1. Say “On the agent desktop, open the browser” and approve the temporary Mango session. Its window starts minimized. Say “Show the agent desktop” to see it. If Brave displays a first-run prompt, complete setup in that window.
+2. Say “On the agent desktop, search the web for MangoWC documentation”. Check the destination, wait for the page to load, then try “On the agent desktop, show links”. Repeat the prefix for each action inside this desktop.
+3. “Hide the agent desktop” leaves its apps running. “Close the agent desktop” asks before closing them and deleting the temporary profile. **Stopping Voice or saying “Forget context” also removes the desktop.** Save anything you need elsewhere first.
+
+The browser uses a fresh Chromium, Brave or Chrome profile. You can also open the calculator, files or a terminal and use supported page and window controls. Voice does not pass arbitrary keystrokes or shell commands to this desktop. **This provides no security sandbox.** Apps run as your user and websites receive network requests as usual.
+
 ### Ask about a project or edit it
 
-Start with a small project subfolder and a provider that can handle the files. The built-in models have a small input budget. For a first edit, use a project with a clean Git working tree so the resulting changes are easy to inspect.
+Use this workflow when you want to review which files reach the model. If a [project agent](#project-agent) is active, say “Leave project” first. Start with a small project subfolder and a clean Git working tree so the resulting changes are easy to inspect.
 
 | Say in a conversation | What happens |
 | --- | --- |
@@ -350,7 +483,33 @@ If more than six files qualify, you can first approve an index of names for the 
 
 Edits must match the reviewed source. New files can be proposed in existing folders. Voice checks supported Python, JSON and Bash syntax and rejects stale edits. It does not run generated programs or commit changes. Writes are atomic per file. A later error can leave earlier edits applied.
 
+### Project agent
+
+Use **Hybrid**, local speech recognition and a [signed-in Codex CLI or Claude CLI](#choose-a-provider). Requests count toward your account limits and the CLI may keep its own history.
+
+**Before choosing a folder**, check what you are comfortable sharing with the service. Even with read-only access, the agent picks files without a Voice preview. The previous section’s filters for hidden and ignored files do not apply. To review the exact selection first, [ask about selected files](#ask-about-a-project-or-edit-it). If you enable an external voice, the speech server or plug-in also receives the text to be spoken.
+
+1. Say “Agent” to choose a project before sending a task. You can also start with “Agent, how does this project start?” When Voice is idle, choose **Screen, projects and apps → Work with an agent** or run `omvoid-voice agent`. To use the current directory, run `omvoid-voice agent .` inside the project.
+2. Choose a folder if prompted. Check the displayed path and choose permissions in the dialog, even if you supplied a path. Use a project directory below your home folder or another specific directory. Voice rejects your entire home folder and `/`.
+3. Try “Agent, where are the tests?” and then “Now explain how to run them”. Voice resumes the same CLI conversation. Ordinary follow-up questions go to the agent while the project is active. Known desktop commands still work locally.
+
+| Access for this conversation | What it permits |
+| --- | --- |
+| **Read only** (`read`, default) | Inspect the project without changing files. Start here to understand the code. |
+| **Confirm changes** (`ask`) | The agent reads files and proposes edits. Voice builds a diff and writes only after **Apply changes**. A change to the source during review invalidates the proposal. |
+| **Trust this project for this conversation** (`workspace`) | Allow direct edits without a Voice diff prompt. Use it only if you trust the project and are ready for changes. |
+
+Codex can run commands with the selected file permissions. Try “Check the Git status” or “Run the tests”. Tests that create files may need `workspace`. Even then, Codex commands have no network access and web search is disabled. Install dependencies in advance. Claude gets file search and reading tools, plus editing tools in `workspace`. Voice gives Claude no shell.
+
+In `ask` mode, each proposal can contain up to 12 replacements and the diff must fit within 24,000 bytes. For a larger task, ask the agent to change one function or file at a time.
+
+When the panel says **Agent asks · reply now**, only your next phrase within **30 seconds** can answer the clarification. Say “Skip question” to pass. An ordinary desktop command still runs locally and ends the wait. If another reply replaces the question on the panel, the wait ends too. An answer cannot grant permissions. Even with `workspace`, edits proposed on that turn require a diff review.
+
+The panel shows the project and progress. One agent task runs at a time, with up to five minutes per CLI call. Voice keeps listening for commands while the task runs, even past the usual idle timeout. Ask “Task status” for an update. Say “Cancel agent task” to stop the task and keep the project open. **“Leave project”** ends agent work and releases the folder and permissions. To change either, start another project conversation. Stopping a task does not undo writes. [“Forget context” and “Stop”](#conversations) also end the agent session.
+
 ### Freefall and Skydive
+
+Say **“Open Freefall”** or **“Switch to Skydive”** and confirm. Voice stops listening and opens Freefall or its installer. It does not pass along the conversation, files or screenshot.
 
 Choose **Control the screen with Freefall** to open its own control bar. If you see **Install Freefall…**, the menu opens a terminal installer for Linux x86_64. It verifies the release archive, installs it for the current user and offers access to `ydotoold`. Reopen the Voice menu after installation. The Mango tray helper is used when available.
 
@@ -557,7 +716,7 @@ omvoid-voice doctor
 
 Check `router` and `local_model` in the output. Command suggestions use the selected built-in Qwen when available. With another provider, Voice prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. Run `omvoid-voice router off` to disable these suggestions. Questions and requests for plans still use your chosen provider.
 
-**Confirm actions by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to approve [plans and browser searches](#combining-actions) by voice. This also works for [closing windows](#opening-and-arranging-apps) when **Confirm window closing** is on. Voice approval requires local recognition and built-in speech support. Sending a planning request to the model, editing files and using app controls still require manual approval. Alacritty has its own voice confirmation.
+**Confirm actions by voice** under **Advanced** is off by default. Run `omvoid-voice voice-confirm on` to approve [plans and browser searches](#combining-actions) by voice. This also works for [closing windows](#opening-and-arranging-apps) when **Confirm window closing** is on. Voice approval requires local recognition and built-in speech support. Sending plans to a model, applying reviewed diffs and clicking app controls still require manual approval. The [project agent](#project-agent) has its own access settings. [Terminal paste and Enter in Brave](#brave-codex-desktop-and-alacritty) have separate confirmation rules.
 
 ### Choose a provider
 
@@ -579,14 +738,14 @@ Choose one provider command below. Replace `MODEL` with the exact model identifi
 | --- | --- |
 | `omvoid-voice brain ollama qwen3:4b` | Ollama running on this computer with the named model already installed. The default port is 11434. Voice rejects model names ending in `:cloud` or `-cloud`. |
 | `omvoid-voice brain local MODEL --endpoint http://127.0.0.1:1234/v1` | A local server that supports Chat Completions. Both local server options require `localhost`, `127.0.0.1` or `::1`. |
-| `omvoid-voice brain agent codex` | Installed, signed-in Codex CLI. Explicit live web research with review requires this provider and Hybrid. |
+| `omvoid-voice brain agent codex` | Installed, signed-in Codex CLI. Hybrid supports a reviewed search by Codex itself. [Browser research](#browser-research-with-sources) also works with other answering models. |
 | `omvoid-voice brain agent claude` | Installed, signed-in Claude CLI. |
 | `omvoid-voice brain agent gemini` | Installed Gemini CLI with `GEMINI_API_KEY`. |
 | `omvoid-voice brain openai MODEL` | OpenAI API with `OPENAI_API_KEY`. |
 | `omvoid-voice brain openrouter MODEL` | OpenRouter API with `OPENROUTER_API_KEY`. |
 | `omvoid-voice brain custom MODEL --endpoint https://example.org/v1 --key-env VOICE_API_KEY` | A trusted HTTPS Chat Completions service. Omit credentials, query parameters and fragments from the URL. |
 
-A model name after a CLI provider is optional. Voice never silently retries with another provider. Ordinary chat answers cannot run desktop actions. A request can include up to four recent question and answer pairs from the same conversation history. Stopping Voice clears its in-memory history. Outside providers can retain requests, apply account limits and charge for usage.
+A model name after a CLI provider is optional. Voice never silently retries with another provider. Ordinary chat answers cannot run desktop actions. An ordinary chat request can include up to four recent question and answer pairs from the same history. Stopping Voice clears its in-memory history. Outside providers can retain requests, apply account limits and charge for usage.
 
 ### Keys and returning to local use
 
@@ -652,7 +811,7 @@ Open **Settings → Advanced → Speech server** or set an address with `omvoid-
 | **Send audio to server** | `omvoid-voice remote-stt on` | Completed microphone segments for transcription. Voice shows the transcript. Recognized questions can use a selected local AI. Desktop actions, dictation, external AI, speculative uploads and interruption are disabled. Playback stays local. |
 | **Server voice** | `omvoid-voice server-voice NAME` | Reply text for synthesis, including answers from a private model. Choose a name returned by `server-voices`. Recognition stays local. |
 
-Before enabling server recognition from the CLI, disable any server voice or plug-in with `omvoid-voice voice auto`. To switch back to local recognition, run `omvoid-voice remote-stt off` and `omvoid-voice setup`. With automatic reply language, Voice can follow a supported language reported by the server if its playback voice is installed. `omvoid-voice transcribe sample.wav` always uses local recognition. Voice confirmations require local recognition and built-in playback, so a server voice or plug-in prevents terminal pastes and voice approval of plans and window closures.
+Before enabling server recognition from the CLI, disable any server voice or plug-in with `omvoid-voice voice auto`. To switch back to local recognition, run `omvoid-voice remote-stt off` and `omvoid-voice setup`. With automatic reply language, Voice can follow a supported language reported by the server if its playback voice is installed. `omvoid-voice transcribe sample.wav` always uses local recognition. A server voice or plug-in disables terminal paste and spoken confirmation of Enter, plans and window closures.
 
 ### Voice plug-ins
 
@@ -684,6 +843,7 @@ Run these commands in a terminal as your desktop user. If you use a separate che
 | `omvoid-voice once`, `omvoid-voice dictate`, `omvoid-voice type` | Listen for one request, dictate into the clipboard or type into the focused field. A terminal launching `type` can itself have focus. |
 | `omvoid-voice screen`, `omvoid-voice computer`, `omvoid-voice plan` | Ask about a region, work with a window or review desktop actions. |
 | `omvoid-voice project`, `omvoid-voice code` | Choose a folder to ask about or review proposed edits. |
+| `omvoid-voice agent [folder]` | Start a [project agent](#project-agent). Omit the optional path to choose a folder in a dialog. |
 | `omvoid-voice waybar` | Stream status updates for the bar. Press Ctrl+C to stop the stream. |
 
 ### Test one stage at a time
@@ -703,15 +863,16 @@ omvoid-voice test "Switch to the next workspace"
 
 **If you already run OMVOID**, use `omvoid-update`. Select `mango/conf/keybindings.conf`, `mango/conf/layout.conf`, `waybar/config-mango` and `waybar/style-mango.css` if listed. If you customized these files, compare the versions and preserve your changes first. The updater runs migrations and reloads Mango and Waybar. A plain `git pull` leaves these steps pending.
 
-**If you tried Voice in a separate directory**, stop the conversation. To keep your preferences and downloads, copy `voice.json` to the settings directory and the contents of `models/` to the data directory in the table below. Back up any existing profile first. In your terminal, run `unset OMVOID_VOICE_HOME`, then `omvoid-voice doctor`. When `missing_assets` is empty and `download_mb` is zero, press **Super+Alt+V** to start.
+**If you tried Voice in a separate directory**, stop the conversation. To keep your preferences and downloads, copy `voice.json` and, if present, `voice-routines.json` to the settings directory and the contents of `models/` to the data directory in the table below. Back up any existing profile first. In your terminal, run `unset OMVOID_VOICE_HOME`, then `omvoid-voice doctor`. When `missing_assets` is empty and `download_mb` is zero, press **Super+Alt+V** to start.
 
 OMVOID includes the controls. First setup downloads the Sherpa-ONNX CPU runtime, Silero, the recognizer and any selected voices or optional models. It checks SHA-256 hashes against the [speech catalog](../default/voice/catalog.json) and the [Qwen and llama.cpp download list](../default/voice/local_ai.py). Local speech needs glibc, x86_64 or aarch64, and CPython 3.11–3.14. The desktop uses Mango, PipeWire, Rofi, GTK and Cairo. On older installations check `gtk-layer-shell`, `python3-gobject`, `python3-cairo` and `at-spi2-core`. For programmatic paste shortcuts you also need `wl-clipboard` and `ydotool` with its daemon.
 
 | Default location | Contents |
 | --- | --- |
-| `~/.config/omvoid/voice.json` | Preferences. Stop Voice and back up the file before editing. In addition to the [microphone settings](#microphone-and-timing), `timeout` controls provider wait time in seconds, 60 by default, range 1–300. |
+| `~/.config/omvoid/voice.json` | Preferences. Stop Voice and back up the file before editing. In addition to the [microphone settings](#microphone-and-timing), `timeout` controls the wait for an ordinary provider reply in seconds, 60 by default, range 1–300. |
+| `~/.config/omvoid/voice-routines.json` | [Personal routines](#personal-routines). Create this optional file next to `voice.json`. |
 | `~/.local/share/omvoid-voice/` | Downloaded models and runtimes. The settings and data directories follow `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. |
-| `$XDG_RUNTIME_DIR/omvoid/voice/status.json` | Operational status for the bar. The fallback directory is `~/.local/state/omvoid/voice/`. Conversation history stays in memory for the session. |
+| `$XDG_RUNTIME_DIR/omvoid/voice/status.json` | Operational status for the bar. The fallback directory is `~/.local/state/omvoid/voice/`. Voice keeps history in memory for the session. An agent CLI can keep its own records. |
 | `~/.config/service/omvoid-voice/` | The `down` marker keeps the runit user service idle. The installed toggle uses `sv once` when supervised. You can leave the marker in place. |
 
 The [English](../default/voice/commands/en.json), [Russian](../default/voice/commands/ru.json), [German](../default/voice/commands/de.json) and [Spanish](../default/voice/commands/es.json) dictionaries contain command words and synonyms. Voice also uses rules for numbers, app names, questions and sequences. Use `test` to check a complete phrase.
@@ -742,13 +903,17 @@ Start with **Settings → Diagnostics** or `omvoid-voice doctor`. Look at `confi
 | The words look right, but the workspace never changes | Use `test` with the exact words. Check for `command` and `workspace`. Use Private or Hybrid with `remote_stt` off, a running Mango session and `mmsg` available. |
 | A question goes to an unexpected model, or there is no answer | Check the panel, `mode` and `brain`. Check CLI sign-in or key access. See [how Voice chooses a provider](#modes-and-ai-models). |
 | There is text but no audio | Check `voice`, run `omvoid-voice voice on` and `omvoid-voice setup`, then try `say`. For interruptions on speakers inspect `aec_active` during a conversation. |
-| Voice asks for a cursor, or pastes nothing | Keep the same window focused with an empty editable field. Check `at_spi`, `missing_tools` and [Brave and Alacritty](#brave-and-alacritty). If the field is unavailable, use **Ctrl+Super+V** and paste manually. |
+| Voice asks for a cursor, or pastes nothing | Keep the same window focused with an empty editable field. Check `at_spi`, `missing_tools` and [paste shortcuts](#brave-codex-desktop-and-alacritty). If the field is unavailable, use **Ctrl+Super+V** and paste manually. |
+| My [personal routine](#personal-routines) is missing | Check the JSON syntax and use unique names. The file must be UTF-8, at most 64 KiB. Match the step language to the input language and check the active profile with `omvoid-voice doctor`. |
 | A review window appears or the microphone is busy | Check the listed steps. Approve the intended plan or cancel it with Esc before the next phrase. Use [explicit dictation](#dictation-and-editing) for a simple insertion. |
+| “Insert here” brought back older text | Say “Show draft”. If you need the agent’s reply, check it with “Show last answer” and say “Insert last answer”. |
+| The agent lost track of the task | Check the project name on the panel and say “Task status”. If the clarification prompt has gone, start with “Agent” and restate the task with your answer. To change permissions, say “Leave project” and select the folder again. |
+| Browser research found no readable pages | Say “Show the agent desktop”. Complete browser setup or the DuckDuckGo check. For a JavaScript-only site, open the relevant page, scroll to the text and say “On the agent desktop, explain this page”. |
 | The indicator is missing or shows the wallpaper | Check `hud`, the GTK packages and the Mango layer rule in [Appearance](#appearance). |
 
 ### Checking ydotoold
 
-For Brave and Alacritty paste shortcuts on Void, check the daemon and your access from the same account that runs Voice.
+For Brave, Codex Desktop and Alacritty paste shortcuts on Void, check the daemon and your access from the same account that runs Voice.
 
 ```bash
 sv status /var/service/ydotoold

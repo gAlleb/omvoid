@@ -57,6 +57,10 @@ class Streams(unittest.TestCase):
         result = brains._run([sys.executable, "-I", "-c", program], "x"*100000, "/tmp", {}, 5, chunks.append)
         self.assertEqual(result, "".join(chunks))
         self.assertEqual(result, "я"*40000 + "\n100000\n")
+        chunks.clear()
+        result = brains._run([sys.executable, "-I", "-c", program], "x", "/tmp", {}, 5, chunks.append, capture=False)
+        self.assertEqual(result, "")
+        self.assertEqual("".join(chunks), "я"*40000 + "\n1\n")
         with self.assertRaises(subprocess.TimeoutExpired):
             brains._run([sys.executable, "-I", "-c", "import time; time.sleep(10)"],
                         "hi", "/tmp", {}, .15, chunks.append)

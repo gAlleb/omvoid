@@ -89,7 +89,8 @@ class Controls(unittest.TestCase):
     @patch("subprocess.run")
     def test_explicit_typing_without_an_accessibility_tree(self, run):
         self.api.get_desktop.return_value = node("desktop")
-        for app, keys in (("Alacritty", "42:1 110:1 110:0 42:0"), ("brave-origin-nightly", "29:1 47:1 47:0 29:0")):
+        for app, keys in (("Alacritty", "42:1 110:1 110:0 42:0"), ("brave-origin-nightly", "29:1 47:1 47:0 29:0"),
+                          ("codex-desktop", "29:1 47:1 47:0 29:0")):
             self.window.update(appid=app)
             target = computer.target(editable=True)
             confirm = Mock(return_value=True)
@@ -98,6 +99,8 @@ class Controls(unittest.TestCase):
             self.assertEqual(copy.kwargs["input"], "Привет".encode())
             self.assertEqual("--primary" in copy.args[0], app == "Alacritty")
             self.assertEqual(paste.args[0], ["ydotool", "key", *keys.split()])
+            if app != "brave-origin-nightly":
+                self.assertIsNone(computer.after_type(self.cfg, target, "Привет"))
             if app == "Alacritty":
                 confirm.assert_called_once_with("Привет")
             else:
@@ -106,6 +109,92 @@ class Controls(unittest.TestCase):
         self.window.update(appid="brave-fake")
         with self.assertRaises(RuntimeError):
             computer.target(editable=True)
+
+    @patch("computer._clipboard", return_value="Draft")
+    @patch("subprocess.run")
+    def test_codex_partial_tree_only_allows_explicit_paste(self, run, clipboard):
+        self.window.update(appid="codex-desktop")
+        self.items[0] = node("document-web", states=("focused",))
+        target = computer.target(editable=True)
+        computer.run(self.cfg, "type", "Draft", target)
+        self.assertEqual(run.call_args.args[0], ["ydotool", "key", "29:1", "47:1", "47:0", "29:0"])
+        clipboard.return_value = "First\n\nSecond"
+        computer.run(self.cfg, "type", clipboard.return_value, target)
+        self.assertEqual(run.call_args_list[-2].kwargs["input"], b"First\n\nSecond")
+        self.assertEqual(run.call_args.args[0], ["ydotool", "key", "29:1", "47:1", "47:0", "29:0"])
+        run.reset_mock()
+        for role in ("password-text", "terminal", "button"):
+            self.items[0] = node(role, states=("focused",))
+            with self.assertRaises(RuntimeError):
+                computer.target(editable=True)
+        self.items[0] = self.entry
+        self.entry.get_attributes.return_value = {"html-input-type": "password"}
+        with self.assertRaises(RuntimeError):
+            computer.target(editable=True)
+        self.window.update(appid="codex-desktop-other")
+        self.items[0] = node("document-web", states=("focused",))
+        with self.assertRaises(RuntimeError):
+            computer.target(editable=True)
+        run.assert_not_called()
+
+    def test_enter_is_an_explicit_separate_phrase(self):
+        for lang, text in (("ru", "Нажми Enter"), ("ru", "Нажми энтер."), ("en", "Press Enter"),
+                           ("de", "Drücke die Eingabetaste"), ("es", "Pulsa Intro")):
+            self.assertEqual(computer.edit_request(text, lang), dict(action="edit_text", value="enter", text=""))
+        for text in ("Enter", "Don't press Enter", "Press Enter?", "Press Enter twice"):
+            self.assertIsNone(computer.edit_request(text, "en"))
+        self.assertEqual(computer.edit_request("Type press Enter", "en")["text"], "press Enter")
+
+    @patch("subprocess.run")
+    def test_enter_only_skips_review_for_verified_native_brave_address(self, run):
+        self.window.update(appid="brave-origin-nightly")
+        self.entry.value = ""
+        self.entry.get_caret_offset.return_value = 0
+        self.entry.get_attributes.return_value = {"class": "BraveOmniboxViewViews"}
+        self.entry.get_parent.return_value = node("frame")
+        dest = computer.target(editable=True)
+        self.entry.value = "hello"
+        self.entry.get_caret_offset.return_value = 5
+        pending = computer.after_type(self.cfg, dest, "hello")
+        confirm = Mock(return_value=False)
+        self.assertTrue(computer.press_enter(self.cfg, pending, dest[0], confirm=confirm))
+        self.assertEqual(run.call_args.args[0], ["ydotool", "key", "28:1", "28:0"])
+        confirm.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            computer.press_enter(self.cfg, pending, dest[0])
+        self.entry.get_parent.return_value = node("document-web")
+        pending = computer.after_type(self.cfg, dest, "hello")
+        self.assertIsNone(computer.press_enter(self.cfg, pending, dest[0], confirm=confirm))
+        confirm.assert_called_once_with()
+        for change in ("text", "password", "focus"):
+            pending = computer.after_type(self.cfg, dest, "hello")
+            self.entry.value = "other" if change == "text" else "hello"
+            self.entry.get_attributes.return_value = {"type": "password"} if change == "password" else {}
+            if change == "focus":
+                self.entry.path = "/other"
+            with self.assertRaises(RuntimeError):
+                computer.press_enter(self.cfg, pending, dest[0], confirm=lambda: True)
+        run.assert_called_once()
+
+    @patch("subprocess.run")
+    def test_enter_without_tree_requires_confirmation_and_same_window(self, run):
+        self.window.update(appid="brave")
+        self.api.get_desktop.return_value = node("desktop")
+        dest = computer.target(editable=True)
+        def pending():
+            return computer.after_type(self.cfg, dest, "hello")
+        for options in (dict(mode="cloud"), dict(remote_stt=True)):
+            self.assertIsNone(computer.after_type(dict(self.cfg, **options), dest, "hello"))
+        self.assertIsNone(computer.press_enter(self.cfg, pending(), dest[0]))
+        expired = pending()
+        with patch("computer.time.monotonic", return_value=expired.deadline + 1), self.assertRaises(RuntimeError):
+            computer.press_enter(self.cfg, expired, dest[0], confirm=lambda: True)
+        with self.assertRaises(RuntimeError):
+            computer.press_enter(self.cfg, pending(), dest[0], confirm=lambda: self.window.update(id=17) or True)
+        run.assert_not_called()
+        self.window.update(id=12)
+        self.assertTrue(computer.press_enter(self.cfg, pending(), dest[0], confirm=lambda: True))
+        run.assert_called_once()
 
     @patch("subprocess.run")
     def test_terminal_cancel_newline_focus_and_clipboard_change_never_send_keys(self, run):

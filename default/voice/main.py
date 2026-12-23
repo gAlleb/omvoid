@@ -251,7 +251,9 @@ def start(cfg, command, gui=False):
         raise RuntimeError("Already listening. Stop with Super+Alt+V first.")
     if cfg["remote_stt"] and command not in ("toggle", "start", "once"):
         raise RuntimeError("Switch back to local recognition for desktop tasks")
-    task = command if command in ("plan", "project", "code", "type", "computer") else None
+    task = command if command in ("plan", "project", "code", "type", "computer", "agent") else None
+    if task == "agent" and not session.tasks.agent_enabled(cfg):
+        raise RuntimeError(tr(cfg, "agent_mode"))
     if task in ("project", "code") and provider(cfg) == "off":
         raise RuntimeError(tr(cfg, "choose"))
     if task == "plan" and cfg["mode"] == "cloud":
@@ -315,6 +317,8 @@ def parser():
     commands.add_parser("type", help="dictate into the focused field or confirm a terminal paste by voice")
     commands.add_parser("computer", help="inspect or operate the active accessible window locally")
     commands.add_parser("project", help="ask about files in a folder you select")
+    commands.add_parser("agent", help="start a project conversation with Codex or Claude").add_argument(
+        "folder", nargs="?", help="project folder, otherwise open the folder chooser")
     commands.add_parser("code", help="review proposed edits before applying them")
     commands.add_parser("plan", help="review a plan of desktop actions before running it")
     commands.add_parser("models", help="list local models and missing downloads without changing settings")
@@ -375,12 +379,17 @@ def main(*argv, gui=False):
         return menu.menu(cfg, menu_save, lambda command: main(command, gui=True))
     if cmd == "setup":
         return setup(cfg, args.yes, gui)
-    if cmd in ("start", "once", "toggle", "screen", "dictate", "project", "code", "plan", "type", "computer"):
+    if cmd == "agent":
+        cfg["_project_path"] = args.folder
+    if cmd in ("start", "once", "toggle", "screen", "dictate", "project", "code", "plan", "type", "computer", "agent"):
         return start(cfg, cmd, gui)
     if cmd in ("status", "doctor"):
         output = doctor(cfg) if cmd == "doctor" else session.active() or {"state": "idle"}
         print(json.dumps(output, indent=2, ensure_ascii=False))
     elif cmd == "examples":
+        if cfg["mode"] != "cloud" and not cfg["remote_stt"]:
+            for phrase in session.routines.names():
+                print(phrase)
         print(*actions.examples(cfg["language"]), sep="\n")
     elif cmd == "models":
         import menu
@@ -395,7 +404,8 @@ def main(*argv, gui=False):
             decision = session.route(text, cfg)
             if decision["route"] == "command" and decision["action"] not in (
                     "app", "window", "voice", "cancel_answer", "cancel_all", "forget", "show_answer", "edit_project",
-                    "manage_window", "computer", "control", "lookup", "edit_text"):
+                    "manage_window", "computer", "control", "lookup", "edit_text", "insert_answer", "agent_status",
+                    "cancel_agent", "leave_project", "freefall", "desk", "page", "draft"):
                 decision["argv"] = actions.prepare(decision)
             print(json.dumps(decision, ensure_ascii=False))
         elif cmd == "ask":

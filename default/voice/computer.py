@@ -1,4 +1,5 @@
 """Explicit, local operations on the active Mango window."""
+from dataclasses import dataclass
 import os
 import re
 import subprocess
@@ -22,6 +23,8 @@ _TYPE = (r"(?:type|insert)", r"(?:напечатай|введи)", r"(?:tippe|sc
 _INPUT = (r"(?:(?:type|insert)(?: (?:the )?text)?|write here)",
           r"(?:(?:напечатай|введи|набери)(?: (?:сюда|текст))?|веди текст|напиши сюда)",
           r"(?:tippe|schreib(?:e)? hier|füge hier ein)", r"(?:inserta|escribe aquí|teclea)")
+_ENTER = ("press enter|hit enter", "нажми enter|нажми энтер|нажми ввод|нажми клавишу энтер|нажми клавишу enter|нажми клавишу ввод",
+          "drück enter|drücke enter|drücke die eingabetaste", "pulsa enter|pulsa intro|presiona enter")
 _EDITS = {
     "paste": ("paste|paste from clipboard|paste from the clipboard", "вставь из буфера|вставь из буфера обмена",
               "einfügen|aus der zwischenablage einfügen", "pega|pega del portapapeles"),
@@ -59,6 +62,8 @@ _LABELS = {
                  "Hier nur eine Zeile einfügen", "Aquí solo se puede pegar una línea"),
     "keys": ("Check ydotoold and socket access", "Проверь службу ydotoold и доступ к сокету",
              "ydotoold und Socket-Zugriff prüfen", "Comprueba ydotoold y el acceso al socket"),
+    "enter": ("Say “Press Enter” right after dictating in Brave", "Скажи «Нажми Enter» сразу после диктовки в Brave",
+              "Sag „Drücke Enter“ direkt nach dem Diktieren in Brave", "Di «Pulsa Enter» justo después de dictar en Brave"),
     "paste": ("Paste from clipboard", "Вставить из буфера обмена", "Aus Zwischenablage einfügen", "Pegar del portapapeles"),
     "select_all": ("Select all", "Выделить всё", "Alles markieren", "Seleccionar todo"),
     "delete_word": ("Delete previous word", "Удалить слово перед курсором", "Vorheriges Wort löschen", "Borrar palabra anterior"),
@@ -96,6 +101,8 @@ def edit_request(text, language):
     if text.casefold().startswith(_PREFIX[i]):
         text = text[len(_PREFIX[i]):].lstrip(" ,.:–—")
     key = actions.request(text, language)
+    if key in _ENTER[i].split("|") and "?" not in text and "¿" not in text:
+        return dict(action="edit_text", value="enter", text="")
     for op, forms in _EDITS.items():
         if key in forms[i].split("|"):
             return dict(action="edit_text", value=op, text="")
@@ -172,7 +179,7 @@ def _api():
         raise RuntimeError("Voice needs at-spi2-core and python3-gobject") from None
 
 
-def _snapshot(api, *, initial=False, editable=False):
+def _frame(api, *, initial=False, browser=False):
     import session
     if session.locked():
         raise RuntimeError("The session is locked")
@@ -181,14 +188,31 @@ def _snapshot(api, *, initial=False, editable=False):
     if desktop is None:
         raise RuntimeError("No accessibility bus")
     desktop.clear_cache()
-    frames = [frame for app in _children(desktop) if app.get_process_id() == window[1]
-              for frame in _children(app) if frame.get_state_set().contains(api.StateType.ACTIVE)]
+    candidates = [frame for app in _children(desktop) if app.get_process_id() == window[1] for frame in _children(app)]
+    frames = [frame for frame in candidates if frame.get_state_set().contains(api.StateType.ACTIVE)]
+    # Chromium on Wayland can mark a child focused without marking its frame active.
+    if browser and not frames and len(candidates) == 1:
+        stack, deadline = candidates.copy(), time.monotonic() + 2
+        for _ in range(600):
+            if not stack or time.monotonic() >= deadline:
+                break
+            node = stack.pop()
+            if node.get_state_set().contains(api.StateType.FOCUSED):
+                frames = candidates
+                break
+            stack.extend(reversed(list(_children(node))))
     # Opening another app must also work from a terminal without an accessibility tree.
     if initial and not frames:
-        return (window, None, None, ()), [], []
+        return window, None
     if len(frames) != 1:
         raise RuntimeError("The active window is not available via AT-SPI")
-    frame, = frames
+    return window, frames[0]
+
+
+def _snapshot(api, *, initial=False, editable=False):
+    window, frame = _frame(api, initial=initial)
+    if frame is None:
+        return (window, None, None, ()), [], []
     stack, focus, controls, labels = [frame], [], [], []
     deadline = time.monotonic() + 3
     for _ in range(600):
@@ -204,7 +228,8 @@ def _snapshot(api, *, initial=False, editable=False):
         # Brave leaves page focus set when its own address bar has keyboard focus.
         if editable and role == "document-web" and focus and window[2].casefold() in windows._PRODUCTS["brave"]:
             continue
-        if states(api.StateType.FOCUSED):
+        # Electron can expose the web document instead of the editor inside it.
+        if states(api.StateType.FOCUSED) and not (editable and role == "document-web" and window[2].casefold() == "codex-desktop"):
             focus.append(node.path)
         if role in ("terminal", "password-text"):
             continue
@@ -255,12 +280,13 @@ def target(*, editable=False, language="en"):
         if editable:
             i = LANGUAGES.index(language)
             app = snapshot[0][2].casefold()
-            paste = app == "alacritty" or app in windows._PRODUCTS["brave"]
-            # Without a tree only the Mango window can be checked.
-            if paste and not (controls or labels or snapshot[3]):
+            paste = app in ("alacritty", "codex-desktop") or app in windows._PRODUCTS["brave"]
+            # Codex may expose its toolbar but not its composer. Never bypass a
+            # focused control that was excluded as sensitive or non-editable.
+            if paste and not snapshot[3] and (app == "codex-desktop" or not (controls or labels)):
                 return _Paste(snapshot[0], snapshot[1:], ())
             _, _, node, caret, count = _field(api, snapshot, controls, i, allow_paste=paste)
-            if app == "alacritty" or (paste and not node.get_editable_text_iface()):
+            if app in ("alacritty", "codex-desktop") or (paste and not node.get_editable_text_iface()):
                 return _Paste(snapshot[0], snapshot[1:], (caret, count))
             snapshot += (caret, count)
         return snapshot
@@ -270,7 +296,7 @@ def target(*, editable=False, language="en"):
 
 def _paste(cfg, text, dest, i, confirm_terminal):
     app = dest.window[2]
-    if "\n" in text:
+    if "\n" in text and app.casefold() != "codex-desktop":
         raise RuntimeError(_LABELS["one_line"][i])
     # Ctrl+Shift+V sends a control byte in Alacritty on a Russian keyboard.
     if app.casefold() == "alacritty":
@@ -285,6 +311,11 @@ def _paste(cfg, text, dest, i, confirm_terminal):
                    input=text.encode(), check=True, timeout=2, stdout=subprocess.DEVNULL)
     if _clipboard(i, *options) != text or target(editable=True, language=cfg["language"]) != dest:
         raise RuntimeError(_LABELS["changed"][i])
+    _keys(i, keys)
+    return shortcut
+
+
+def _keys(i, keys):
     env = os.environ.copy()
     env.setdefault("YDOTOOL_SOCKET", "/run/ydotoold/socket")
     try:
@@ -292,7 +323,75 @@ def _paste(cfg, text, dest, i, confirm_terminal):
                        env=env, check=True, timeout=2)
     except (OSError, subprocess.SubprocessError):
         raise RuntimeError(_LABELS["keys"][i]) from None
-    return shortcut
+
+
+@dataclass
+class _Enter:
+    dest: _Paste
+    text: str
+    deadline: float
+
+
+def after_type(cfg, dest, text):
+    """Only the next utterance after a successful single-line insertion can submit it."""
+    if (cfg.get("remote_stt") or cfg.get("mode") == "cloud" or not text or not text.isprintable()
+            or dest[0][2].casefold() not in windows._PRODUCTS["brave"]):
+        return None
+    if not isinstance(dest, _Paste):
+        dest = _Paste(dest[0], dest[1:4], dest[4:])
+    return _Enter(dest, text if dest.caret else "", time.monotonic() + 15)
+
+
+def press_enter(cfg, pending, window, *, confirm=None):
+    """Only Brave's verified native address bar can skip the separate confirmation."""
+    import session
+    i = LANGUAGES.index(cfg["language"])
+    if not pending:
+        raise RuntimeError(_LABELS["enter"][i])
+    deadline, pending.deadline = pending.deadline, 0
+    dest = pending.dest
+    if (cfg.get("remote_stt") or cfg.get("mode") == "cloud"
+            or dest.window != window or window[2].casefold() not in windows._PRODUCTS["brave"]):
+        raise RuntimeError(_LABELS["enter"][i])
+
+    def check():
+        if time.monotonic() >= deadline:
+            raise RuntimeError(_LABELS["enter"][i])
+        if not dest.caret:
+            if target(editable=True, language=cfg["language"]) != dest:
+                raise RuntimeError(_LABELS["changed"][i])
+            return False
+        api, error = _api()
+        try:
+            snap, controls, _ = _snapshot(api, editable=True)
+            if snap != (dest.window, *dest.focus):
+                raise RuntimeError(_LABELS["changed"][i])
+            _, _, node, caret, count = _field(api, snap, controls, i, allow_paste=True)
+            start, previous = dest.caret
+            if (caret != start + len(pending.text) or count != previous + len(pending.text)
+                    or api.Text.get_text(node, start, caret) != pending.text):
+                raise RuntimeError(_LABELS["changed"][i])
+            # A page can imitate the name or CSS class of a browser control.
+            if previous or node.get_attributes().get("class") != "BraveOmniboxViewViews":
+                return False
+            for _ in range(16):
+                node = node.get_parent()
+                if not node or node.get_role().value_nick == "document-web":
+                    break
+                if node.path == snap[2]:
+                    return True
+            return False
+        except error:
+            raise RuntimeError(_LABELS["changed"][i]) from None
+
+    if not check():
+        if confirm is None or confirm() is not True:
+            return None
+        check()
+    if session.locked() or windows.identity(windows.focused()) != window or time.monotonic() >= deadline:
+        raise RuntimeError(_LABELS["changed"][i])
+    _keys(i, [28])
+    return True
 
 
 def _launch(cfg, command, source, api):
