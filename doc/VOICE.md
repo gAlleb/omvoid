@@ -490,8 +490,10 @@ Use **Hybrid**, local speech recognition and a [signed-in Codex CLI or Claude CL
 **Before choosing a folder**, check what you are comfortable sharing with the service. Even with read-only access, the agent picks files without a Voice preview. The previous section’s filters for hidden and ignored files do not apply. To review the exact selection first, [ask about selected files](#ask-about-a-project-or-edit-it). If you enable an external voice, the speech server or plug-in also receives the text to be spoken.
 
 1. Say “Agent” to choose a project before sending a task. You can also start with “Agent, how does this project start?” When Voice is idle, choose **Screen, projects and apps → Work with an agent** or run `omvoid-voice agent`. To use the current directory, run `omvoid-voice agent .` inside the project.
-2. Choose a folder if prompted. Check the displayed path and choose permissions in the dialog, even if you supplied a path. Use a project directory below your home folder or another specific directory. Voice rejects your entire home folder and `/`.
+2. Choose a project folder. Voice rejects your entire home folder and `/`. Check the path in the Codex or Claude dialog. **Open the “Read only” drop-down directly above the buttons** and choose a level from the table below. Click **Work with an agent**. Voice asks for access when you open a project, including from the terminal.
 3. Try “Agent, where are the tests?” and then “Now explain how to run them”. Voice resumes the same CLI conversation. Ordinary follow-up questions go to the agent while the project is active. Known desktop commands still work locally.
+
+**For desktop control**, Voice has no global setting that hands your computer to Codex. The permissions below govern project files. Say “In this window, show controls” to [inspect the focused app](#work-with-the-focused-app), “On the agent desktop, open the browser” to use a [separate desktop](#temporary-agent-desktop), or [“Open Freefall”](#freefall-and-skydive) for Skydive.
 
 | Access for this conversation | What it permits |
 | --- | --- |
