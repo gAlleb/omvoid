@@ -191,7 +191,7 @@ def manage(decision, cfg, *, speech=None):
         targets = _targets(decision)
         if "target" in decision and targets[0][0] != decision["target"]:
             raise RuntimeError(tr(cfg, "focus_changed"))
-        if cfg.get("confirm_close", True) is not False:
+        if cfg.get("confirmations", True) and cfg.get("confirm_close", True):
             i = LANGUAGES.index(cfg["language"])
             title = ("Windows to close", "Окна для закрытия", "Fenster schließen", "Ventanas para cerrar")[i]
             accept = ("Close", "Закрыть", "Schließen", "Cerrar")[i]
@@ -207,8 +207,14 @@ def manage(decision, cfg, *, speech=None):
     if op in ("layout", "restore"):
         dispatch("switch_layout" if op == "layout" else "restore_minimized")
         return tr(cfg, "done", reply=True)
-    if op in ("fullscreen_on", "fullscreen_off"):
+    def original_window():
         target = focused()
+        if "target" in decision and identity(target) != decision["target"]:
+            raise RuntimeError(tr(cfg, "focus_changed"))
+        return target
+
+    if op in ("fullscreen_on", "fullscreen_off"):
+        target = original_window()
         name, enable = decision.get("name"), op == "fullscreen_on"
         if (type(target.get("is_fullscreen")) is not bool
                 or name and target["appid"].casefold() not in _PRODUCTS.get(name, (name,))):
@@ -232,7 +238,7 @@ def manage(decision, cfg, *, speech=None):
         cmd = _DISPATCH[op]
     else:
         raise ValueError("Invalid window action")
-    dispatch(cmd, f'client,{focused()["id"]}')
+    dispatch(cmd, f'client,{original_window()["id"]}')
     return tr(cfg, "done", reply=True)
 
 

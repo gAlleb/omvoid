@@ -113,6 +113,9 @@ _BACK = ("take me back|go back|return to the original workspace",
 
 
 def _parts(text, language):
+    # A recognizer can surround "please" with commas inside a single clause.
+    polite = "|".join(map(re.escape, actions.vocabulary(language)["please"]))
+    text = re.sub(rf"(?:^|,\s*)(?:{polite}),\s+", " ", text, flags=re.I)
     return re.split(r"(?:[,;.!?]\s+|\s+)(?:(?:" + _JOIN[language] + r")\s+)|[,;.!?]\s+",
                     text.strip(), flags=re.I)
 
@@ -125,7 +128,7 @@ _DOCS = (
 )
 
 
-def _listed_target(part, language, browser=False):
+def _listed_target(part, language, browser=False, *, installed=False):
     """A shared launch verb can introduce an app name or a documentation search."""
     if NEGATIVE.search(part) or re.search(_PLACE[LANGUAGES.index(language)], part, re.I):
         return
@@ -141,6 +144,8 @@ def _listed_target(part, language, browser=False):
             return dict(item, action="web", query=query)
     elif match := re.fullmatch(_DOCS[LANGUAGES.index(language)], phrase, re.I):
         return dict(action="web", value="google", query=match[1])
+    if installed:
+        return desktop.match(launch.format(app=part), language)
 
 
 def _on_workspace(destination, steps):
@@ -150,8 +155,9 @@ def _on_workspace(destination, steps):
 
 def requested_steps(text, language):
     """Keep explicit targets even when the surrounding request needs a planner."""
-    result, destination = [], None
-    for part in _parts(text, language):
+    parts, destination = _plan_parts(text, language)
+    result = []
+    for part in parts:
         step = actions.parse(part, language, fixed_only=True)
         if not step and (placement := _placement(part, language)):
             part, target = placement
@@ -180,7 +186,8 @@ def requested_steps(text, language):
 def compound(text, language):
     """A single guessed action must not replace an incomplete sequence or destination."""
     i = LANGUAGES.index(language)
-    if len(_parts(text, language)) > 1:
+    parts, destination = _plan_parts(text, language)
+    if destination or len(parts) > 1:
         return True
     key = actions.request(text, language)
     return bool(re.search(rf" {_ON[i]}.+", key) and any(p.fullmatch(key) for p in desktop._rules(language)[0]))
@@ -202,6 +209,22 @@ def _placement(part, language, continuation=False):
         return command, destination
 
 
+def _plan_parts(text, language):
+    """A workspace before the verb or app applies to the whole launch list."""
+    parts = _parts(text, language)
+    if (re.match(rf"(?:\S+ )?{_ON[LANGUAGES.index(language)]}", parts[0], re.I)
+            and not actions.parse(parts[0], language, fixed_only=True)):
+        words = parts[0].split()
+        for end in range(2, min(len(words), 7) + 1):
+            if placement := _placement(" ".join(words[:end]), language):
+                verb, destination = placement
+                if verb and verb.casefold() + " {app}" not in actions.vocabulary(language)["launch"]:
+                    break
+                command = " ".join([verb, *words[end:]]).strip()
+                return ([command] if command else []) + parts[1:], destination
+    return parts, None
+
+
 def _placed(part, language, continuation):
     placement = _placement(part, language, continuation)
     if not placement:
@@ -213,8 +236,6 @@ def _placed(part, language, continuation):
     if not step and continuation:
         step = actions.parse(actions.vocabulary(language)["launch"][0].format(app=command), language)
     if step and step["action"] in ("launch", "app"):
-        if step == {"action": "launch", "value": "browser"}:
-            step = dict(action="web", value="browser")
         return destination, dict(step, on=destination["value"])
 
 
@@ -222,13 +243,12 @@ def local_steps(text, language, *, multiple=False):
     # Require every clause to match. Never run a partial command.
     if not text.isprintable():
         return []
-    parts = _parts(text, language)
-    if len(parts) > 5:
+    parts, group = _plan_parts(text, language)
+    if not parts or len(parts) > 5:
         return []
     # A trailing destination after a list with one shared verb applies to every launch.
-    group = None
-    if len(parts) > 1 and (placement := _placement(parts[-1], language)):
-        if _listed_target(placement[0], language) and not any(_placement(p, language) for p in parts[:-1]):
+    if not group and len(parts) > 1 and (placement := _placement(parts[-1], language)):
+        if _listed_target(placement[0], language, installed=True) and not any(_placement(p, language) for p in parts[:-1]):
             parts[-1], group = placement
     result = []
     while parts:
@@ -240,9 +260,9 @@ def local_steps(text, language, *, multiple=False):
         if not parts and "on" in previous and actions.request(part, language) in _BACK[LANGUAGES.index(language)].split("|"):
             result.append(dict(action="return"))
             continue
-        browser = previous.get("action") in ("launch", "web") and previous.get("value") == "browser"
+        browser = previous.get("action") == "launch" and previous.get("value") == "browser"
         workspace = previous.get("action") == "workspace" and type(previous["value"]) is int
-        if browser or workspace:
+        if browser or workspace or (group and not result):
             item = controls.parse(part, language, browser=True)
             if item and item["value"] in ("google", "github", "youtube", "site"):
                 if browser:
@@ -254,11 +274,13 @@ def local_steps(text, language, *, multiple=False):
                 continue
         # The caller already tried the complete phrase. A recognizer may omit
         # commas: split only after a complete built-in action, never an app name.
-        step = None if multiple and not parts and not result else actions.parse(part, language)
-        if not step and previous.get("action") == "launch":
-            if target := _listed_target(part, language):
+        step = None if multiple and not group and not parts and not result else actions.parse(part, language)
+        if not step and previous.get("action") in ("launch", "app"):
+            if target := _listed_target(part, language, installed=True):
                 if browser and target["action"] == "web":
                     result.pop()
+                if "on" in previous:
+                    target["on"] = previous["on"]
                 result.append(target)
                 continue
         if not step and len(result) + len(parts) < 4:
@@ -350,7 +372,7 @@ def _workspace():
     raise RuntimeError("Select one workspace on the active monitor")
 
 
-def _app_ids(step):
+def app_ids(step):
     if step["action"] == "web":
         expected = subprocess.check_output(["xdg-settings", "get", "default-web-browser"], text=True, timeout=3).strip()
     elif step["action"] == "app":
@@ -375,8 +397,11 @@ def _launch(step, monitor):
         return items
 
     number = step.get("on")
+    # A launcher has no window of its own. Verify the default browser's new window.
+    if step["action"] == "launch" and step["value"] == "browser":
+        step = dict(step, action="web")
     if number:
-        expected = _app_ids(step)
+        expected = app_ids(step)
         previous = {item["id"] for item in clients()}
         if _workspace() != (monitor, number):
             raise RuntimeError("Mango did not select the requested workspace")

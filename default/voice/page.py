@@ -158,8 +158,7 @@ def run(cfg, decision, window):
         if op == "links":
             title = ("Links", "Ссылки", "Links", "Enlaces")[i]
             listing = "\n".join(f"{n}. {name or url}" for n, (_, name, url, _) in enumerate(rows, 1))
-            review.review(cfg, title, window[2], listing)
-            return tr(cfg, "done", reply=True)
+            return review.show(cfg, title, window[2], listing, tr(cfg, "done", reply=True))
         index = decision.get("number", 0) - 1
         if op in ("next", "previous"):
             active = [n for n, tab in enumerate(rows) if tab.get_state_set().contains(api.StateType.SELECTED)]

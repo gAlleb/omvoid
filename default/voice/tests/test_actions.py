@@ -15,34 +15,67 @@ class VoiceActions(unittest.TestCase):
     def test_examples_in_each_language(self):
         import session
         import settings
+        self.enterContext(patch("session.routines.request", return_value=None))
+        self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("Unexpected process")))
+        self.enterContext(patch("socket.socket", side_effect=AssertionError("Unexpected network access")))
         for lang in ("en", "ru", "de", "es"):
             cfg = settings.resolve(dict(language=lang, mode="hybrid", brain="codex"))
-            *examples, stop = actions.examples(lang)
-            self.assertTrue(actions.is_stop(stop, lang))
-            self.assertIsNone(actions.parse(stop, lang))
-            seen = set()
+            sections = actions.vocabulary(lang)["examples"]
+            features = {phrase: feature for group in sections.values()
+                        for feature, phrases in group.items() for phrase in phrases}
+            examples = [phrase for group in actions.example_groups(cfg).values() for phrase in group]
+            self.assertCountEqual(examples, [t for t, f in features.items() if f != "transcript"])
+            self.assertEqual([features[t] for t in examples[:3]], ["stop", "help", "desktop"])
+            seen, routes = set(), {}
             for text in examples:
                 with self.subTest(lang=lang, text=text):
-                    self.assertFalse(actions.is_stop(text, lang))
-                    if text in actions.vocabulary(lang)["more_examples"]:
-                        decision = session.route(text, cfg)
-                        seen.add((decision.get("topic") or decision.get("action"), decision.get("value")))
-                        if decision.get("topic"):
+                    self.assertEqual(actions.is_stop(text, lang), features[text] == "stop")
+                    self.assertEqual(actions.is_help(text, lang), features[text] == "help")
+                    decision = session.route(text, cfg)
+                    routes[text] = decision["route"]
+                    seen.add((decision.get("topic") or decision.get("action"), decision.get("value")))
+                    if features[text] == "stop":
+                        self.assertIsNone(actions.parse(text, lang))
+                        self.assertEqual(decision["route"], "stop")
+                    elif features[text] == "help":
+                        self.assertEqual(decision["route"], "info")
+                    elif decision.get("topic") or features[text] == "questions":
+                        if features[text] != "questions":
                             self.assertIn(decision["topic"], ("screen", "image", "project", "files", "agent",
                                                               "page", "rewrite", "focus", "draft", "automation"))
-                            self.assertEqual(decision["provider"], "codex")
-                            self.assertEqual(decision["route"], "answer")
-                        elif decision["route"] == "plan":
-                            self.assertEqual([s["action"] for s in decision["steps"]], ["workspace", "web"])
-                            self.assertEqual(decision["steps"][0]["value"], 8)
-                        else:
-                            self.assertIn(decision["route"], ("info", "command"))
-                        continue
-                    action = actions.parse(text, lang)
-                    if action["action"] not in ("cancel_answer", "voice"):
+                        self.assertEqual(decision["provider"], "codex")
+                        self.assertEqual(decision["route"], "answer")
+                    elif decision["route"] == "plan":
+                        self.assertEqual([s["action"] for s in decision["steps"]], ["workspace", "web"])
+                        self.assertEqual(decision["steps"][0]["value"], 8)
+                    else:
+                        self.assertIn(decision["route"], ("info", "command"))
+                    action = actions.parse(text, lang, fixed_only=True)
+                    if action and action["action"] not in ("cancel_answer", "voice"):
                         self.assertTrue(actions.prepare(action))
             self.assertLessEqual({("focus", None), ("automation", None), ("draft", "start"), ("draft", "agent"),
                                   ("draft", "insert"), ("desk", "research")}, seen, lang)
+
+            full = set(features.values()) - {"transcript"}
+            for options, allowed in (
+                (dict(mode="local", brain="off"), {"stop", "help", "conversation", "desktop"}),
+                (dict(mode="local", brain="builtin"), full - {"vision", "hybrid", "project"}),
+                (dict(mode="cloud"), {"stop", "help", "conversation", "answers", "questions", "vision"}),
+                (dict(remote_stt=True), {"stop", "transcript"}),
+                (dict(remote_stt=True, brain="builtin"), {"stop", "transcript", "questions"}),
+                (dict(desktop_agent="off"), full - {"apps", "browser"}),
+                (dict(agent_browser=False), full - {"browser"}),
+            ):
+                profile = dict(cfg, **options)
+                with patch("session.route", side_effect=AssertionError("Unexpected routing")):
+                    groups = actions.example_groups(profile)
+                self.assertTrue(all(groups.values()))
+                visible = [t for phrases in groups.values() for t in phrases]
+                self.assertCountEqual(visible, [t for t, f in features.items() if f in allowed])
+                for text in visible:
+                    decision = session.route(text, profile)
+                    self.assertEqual(decision["route"], routes.get(text, "transcript"), (options, text))
+                    self.assertNotEqual(decision.get("provider"), "off", (options, text))
 
     def test_exact_levels_spoken_and_numeric(self):
         for lang, text, kind, n in (
@@ -204,6 +237,9 @@ class VoiceActions(unittest.TestCase):
             ("ru", "Открой телеграм", ["Telegram"]),
             ("es", "Abre la terminal", ["alacritty"]),
             ("en", "Open the file manager", ["nautilus"]),
+            ("en", "Could you open a terminal?", ["alacritty"]),
+            ("en", "Launch an editor", ["omvoid-launch-editor"]),
+            ("en", "Start a browser", ["omvoid-launch-browser"]),
             ("ru", "Выключи звук", ["swayosd-client", "--output-volume", "mute"]),
             ("de", "Ton an", ["swayosd-client", "--output-volume", "unmute"]),
             ("es", "Baja el brillo", ["swayosd-client", "--brightness", "-10"]),

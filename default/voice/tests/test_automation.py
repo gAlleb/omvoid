@@ -56,6 +56,19 @@ class Automation(unittest.TestCase):
         self.desk.ensure.assert_not_called()
         self.read.assert_not_called()
 
+    def test_spoken_punctuation_never_routes_app_requests_to_project(self):
+        for language, phrase in (("ru", "Агент. В браузере. "), ("ru", "Пожалуйста, агент — в браузере "),
+                                 ("ru", "Можешь, агент, в браузере "),
+                                 ("en", "Agent, please, in the browser: "), ("de", "Bitte Agent, im Browser "),
+                                 ("es", "Por favor, agente, en el navegador ")):
+            cfg = dict(self.cfg, language=language)
+            goal = "Read https://example.org/Mango?tag=A"
+            decision = session.route(phrase + goal, cfg, project=True)
+            self.assertEqual((decision["scope"], decision["prompt"]), ("browser", goal))
+            self.assertEqual(session.route(phrase, cfg, project=True)["route"], "info")
+            cfg.update(agent_browser=False, confirmations=False)
+            self.assertEqual(session.route(phrase + goal, cfg, project=True)["route"], "info")
+
     def test_observe_review_write_and_reobserve_without_exposing_internal_ids(self):
         prompt, image, rules = self.task.begin()
         self.assertIsNone(image)
@@ -111,7 +124,8 @@ class Automation(unittest.TestCase):
         self.assertIn("Аня", prompt)
 
     def test_nested_launch_and_reviewed_pointer_use_same_window_and_frame(self):
-        task = automation.Task(self.cfg, self.desk, "private", "Open calculator")
+        self.window[2] = "org.gnome.Calculator"
+        task = automation.Task(self.cfg, self.desk, "private", "Открой калькулятор и посчитай сумму")
         task.gui = Mock(side_effect=[[], [], [dict(window=self.window, focused=True)], self.frame, self.frame])
         task.begin()
         task.advance('{"launch":"calculator"}')
@@ -125,8 +139,24 @@ class Automation(unittest.TestCase):
             self.assertIsNone(task.image)
         self.perform.assert_not_called()
 
+    def test_exact_launch_finishes_locally_only_after_verifying_the_new_app(self):
+        window = [8, 77, "org.gnome.Calculator", "new"]
+        row = dict(window=window, focused=True)
+        other = dict(window=self.window, focused=True)
+        for brain in ("off", "builtin", "codex"):
+            cfg = dict(self.cfg, brain=brain, mode="hybrid" if brain == "codex" else "local")
+            task = automation.Task(cfg, self.desk, "private", "Открой калькулятор")
+            task.gui = Mock(side_effect=[[], [other], [other, row], dict(title="Calculator", window=window)])
+            self.assertIn("Calculator", task.begin())
+            self.assertEqual(task.count, 0)
+            task.gui.assert_called_with("snapshot", window)
+        task = automation.Task(self.cfg, self.desk, "private", "Открой калькулятор")
+        task.gui = Mock(return_value=[other])
+        with self.assertRaises(RuntimeError):
+            task.begin()
+
     def test_quitting_during_confirmation_never_launches_an_app(self):
-        task = automation.Task(self.cfg, self.desk, "private", "Open calculator")
+        task = automation.Task(self.cfg, self.desk, "private", "Открой калькулятор и посчитай сумму")
         task.gui = Mock(return_value=[])
         task.begin()
         self.consent.return_value = False
@@ -154,6 +184,16 @@ class Automation(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             task.advance('{"press":40}')
         self.perform.assert_not_called()
+
+    def test_no_confirmations_never_answers_a_browser_setup_dialog(self):
+        task = automation.Task(dict(self.cfg, confirmations=False), self.desk, "browser", "Find docs")
+        task.begin()
+        with patch("browser.Browser") as create:
+            create.return_value.open.side_effect = browser.SetupRequired()
+            with self.assertRaisesRegex(RuntimeError, "настройку браузера"):
+                task.advance('{"search":"example docs"}')
+            self.desk.visible.assert_called_once_with(True)
+            create.return_value.open.assert_called_once()
 
     def test_browser_only_uses_reviewed_destinations_and_returns_actual_sources(self):
         task = automation.Task(self.cfg, self.desk, "browser", "Find docs")

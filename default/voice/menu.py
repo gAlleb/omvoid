@@ -36,6 +36,13 @@ LABELS = {
                 "In die Zwischenablage diktieren", "Dictar al portapapeles"),
     "settings": ("Settings", "Настройки", "Einstellungen", "Ajustes"),
     "permissions": ("Agent and permissions", "Агент и разрешения", "Agent und Berechtigungen", "Agente y permisos"),
+    "confirmations": ("Confirmations", "Подтверждения", "Bestätigungen", "Confirmaciones"),
+    "confirmations_hint": ("Without confirmations, Voice acts and shares data with the selected AI immediately.",
+                           "Без подтверждений Voice сразу выполняет команды и отправляет данные выбранному ИИ.",
+                           "Ohne Bestätigung führt Voice Aufgaben sofort aus und sendet Daten an die gewählte KI.",
+                           "Sin confirmaciones, Voice actúa y envía datos a la IA elegida de inmediato."),
+    "project_access": ("Project access", "Доступ к проекту", "Projektzugriff", "Acceso al proyecto"),
+    "project_edit": ("Edits through Voice", "Правки через Voice", "Änderungen über Voice", "Cambios mediante Voice"),
     "agent_model": ("AI for tasks and answers", "ИИ для задач и ответов",
                     "KI für Aufgaben und Antworten", "IA para tareas y respuestas"),
     "desktop_agent": ("App control", "Управление приложениями", "App-Steuerung", "Control de aplicaciones"),
@@ -113,10 +120,11 @@ LABELS = {
     "install_freefall": ("Install Freefall…", "Установить Freefall…",
                          "Freefall installieren…", "Instalar Freefall…"),
     "examples": ("What can I say?", "Что можно сказать?", "Was kann ich sagen?", "¿Qué puedo decir?"),
-    "examples_hint": ("Say a phrase while listening. Selecting an example does nothing.",
-                      "Произнеси пример во время разговора. Выбор строки команду не запускает.",
-                      "Im Gespräch laut sagen. Eine Auswahl führt nichts aus.",
-                      "Di un ejemplo durante la conversación. Elegirlo no lo ejecuta."),
+    "examples_hint": ("Search by topic or phrase. Say it during a conversation. Enter only closes the list.",
+                      "Ищи по теме или фразе. Команду произнеси во время разговора. Enter закрывает список.",
+                      "Nach Thema oder Satz suchen. Im Gespräch laut sagen. Enter schließt die Liste.",
+                      "Busca por tema o frase. Dila durante la conversación. Intro cierra la lista."),
+    "personal": ("My phrases", "Мои фразы", "Meine Sätze", "Mis frases"),
     "models": ("Local models", "Локальные модели", "Lokale Modelle", "Modelos locales"),
     "setup": ("Download for current settings", "Скачать для текущих настроек",
               "Für aktuelle Einstellungen laden", "Descargar para la configuración actual"),
@@ -231,6 +239,13 @@ def labels(cfg):
     return {key: row[i] for key, row in LABELS.items()}
 
 
+def examples(cfg):
+    groups = {}
+    if cfg["mode"] != "cloud" and not cfg["remote_stt"] and (phrases := session.routines.names()):
+        groups[labels(cfg)["personal"]] = phrases
+    return groups | actions.example_groups(cfg)
+
+
 def idle_label(t, seconds):
     if not seconds:
         return t["until_stopped"]
@@ -272,12 +287,24 @@ def dialog(t, title, options=None, message="", *, selected=None):
         return list(options)[int(value)]
 
 
-def consent(t, mode, names, settings):
+def confirm(cfg, t, title, accept, message=""):
+    return not cfg["confirmations"] or dialog(t, title, {False: t["cancel"], True: accept}, message)
+
+
+def error(cfg, message):
+    if cfg["confirmations"]:
+        subprocess.run(rofi() + ["-e", message])
+    else:
+        from main import notify
+        notify(message, error=True)
+
+
+def consent(cfg, t, mode, names, settings):
     provider = names[settings["brain"]]
     if settings["brain"] == "custom":
         provider = urlsplit(settings["endpoint"]).netloc
     message = t["ask_" + mode].format(escape(provider))
-    return dialog(t, t[mode], {False: t["cancel"], True: t["allow"]}, message)
+    return confirm(cfg, t, t[mode], t["allow"], message)
 
 
 _CREDENTIALS = {
@@ -328,15 +355,15 @@ def provider_settings(t, names, cfg, *, mode=None):
     if not brain or (brain == current and brain in local_ai.NAMES):
         return
     if brain in ("codex", "claude", "gemini") and brain not in found:
-        subprocess.run(rofi() + ["-e", t["missing"]])
+        error(cfg, t["missing"])
         return
-    if brain in ("codex", "claude"):
+    if brain in ("codex", "claude") and cfg["confirmations"]:
         pick = dialog(t, names[brain], {"check": c["check"], "skip": c["skip"]})
         if not pick:
             return
         if pick == "check":
             if not brains.signed_in(brain):
-                subprocess.run(rofi() + ["-e", c["failed"]])
+                error(cfg, c["failed"])
                 return
             names = {**names, brain: names[brain] + " · " + c["signed_in"]}
     # Never carry a previous provider's endpoint or key variable into a new one.
@@ -355,11 +382,11 @@ def provider_settings(t, names, cfg, *, mode=None):
             if url.scheme != "https":
                 raise ValueError
         except (RuntimeError, ValueError):
-            subprocess.run(rofi() + ["-e", t["invalid"]])
+            error(cfg, t["invalid"])
             return
         patch["endpoint"] = endpoint
     if brain in EXTERNAL:
-        if not consent(t, mode or "hybrid", names, patch):
+        if not consent(cfg, t, mode or "hybrid", names, patch):
             return
         patch["mode"] = mode or "hybrid"
     if brain in brains.KEYS:
@@ -383,7 +410,7 @@ def provider_settings(t, names, cfg, *, mode=None):
                 else:
                     brains.keyring(brain, patch)
             except (ImportError, OSError, RuntimeError, ValueError):
-                subprocess.run(rofi() + ["-e", c["error"]])
+                error(cfg, c["error"])
                 return
     return patch
 
@@ -489,11 +516,11 @@ def storage_menu(cfg, t):
     rows = {}
     for key, paths in groups.items():
         name = labels.get(key, "Piper · " + key)
-        mark = "✓ " if key in active else ""
+        mark = "✓ " if key in active else "" if cfg["confirmations"] else t["remove"] + " · "
         rows[key] = f"{mark}{name}\t{models.disk_mb(paths):.1f} {t['mb']}"
     key = dialog(t, t["storage"], {**rows, "back": t["previous"]}, t["inactive"])
     if key in groups and key not in active and not session.active():
-        if dialog(t, t["remove"], {False: t["cancel"], True: t["remove"]}, rows[key].replace("\t", " · ")):
+        if confirm(cfg, t, t["remove"], t["remove"], rows[key].replace("\t", " · ")):
             models.remove(key)
 
 
@@ -513,7 +540,7 @@ def ensure_voice(cfg, patch):
     if keys:
         t = labels(cfg)
         option = f"{tr(cfg, 'download')} · {models.megabytes(keys):.1f} {t['mb']}"
-        if not dialog(t, "Piper · " + patch["voice"], {False: t["cancel"], True: option}):
+        if not confirm(cfg, t, "Piper · " + patch["voice"], option):
             return False
         models.install(candidate, keys=keys)
     return True
@@ -593,6 +620,10 @@ def menu(cfg, save, run):
         language = cfg["language"]
         t = labels(cfg)
         t.update(custom)
+        if not cfg["confirmations"]:
+            t["ask"] = t["on"]
+        confirmations = t["confirmations"] + "\t" + t["on" if cfg["confirmations"] else "off"]
+        access = {"read": tr(cfg, "agent_read"), "edit": t["project_edit"]}
         names = dict(PROVIDERS, off=t["off"], custom=t["custom"])
         profiles = profile_names(cfg)
         voices = {"auto": t["auto"]}
@@ -618,24 +649,29 @@ def menu(cfg, save, run):
                         "effect": t["effect"] + "\t" + t[cfg["effect"]],
                         "mode": t["mode"] + "\t" + t[cfg["mode"]],
                         "brain": t["brain"] + "\t" + names[answer_key(cfg)],
+                        "confirmations": confirmations,
                         "permissions": t["permissions"] + "…",
                         "models": t["models"] + "…", "advanced": t["advanced"] + "…", "doctor": t["doctor"]}
                 hint = t[cfg["mode"] + "_info"]
                 if cfg["server_voice"] or cfg["remote_stt"]:
                     hint = tr(cfg, "remote_input" if cfg["remote_stt"] else "remote_output")
+                hint += "\n" + t["confirmations_hint"]
             elif page == "permissions":
                 model = source_name(cfg) if provider(cfg) != "off" else t["off"]
-                rows = {"brain": t["agent_model"] + "\t" + model}
+                rows = {"brain": t["agent_model"] + "\t" + model, "confirmations": confirmations}
                 if cfg["remote_stt"] or cfg["mode"] == "cloud":
                     hint = t["remote_warning" if cfg["remote_stt"] else "cloud_info"]
                 else:
-                    hint = t["permissions_hint"]
+                    hint = t["permissions_hint"] if cfg["confirmations"] else t["confirmations_hint"]
                     for option in ("desktop_agent", "agent_desktop"):
                         rows[option] = t[option] + "\t" + t[cfg[option]]
                     for option in ("agent_browser", "agent_progress"):
                         rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
-                    if session.tasks.agent_enabled(cfg) and models.installed("silero") and not session.active():
-                        rows["agent"] = t["open_project"]
+                    if session.tasks.agent_enabled(cfg):
+                        if not cfg["confirmations"]:
+                            rows["project_access"] = t["project_access"] + "\t" + access[cfg["project_access"]]
+                        if models.installed("silero") and not session.active():
+                            rows["agent"] = t["open_project"] if cfg["confirmations"] else tr(cfg, "agent") + "…"
                 hint += "\nSuper+Alt+V — " + t["stop"]
             elif page == "advanced":
                 import speech_io
@@ -644,10 +680,11 @@ def menu(cfg, save, run):
                 if not cfg["remote_stt"]:
                     hint = t["cloud_info" if cfg["mode"] == "cloud" else "advanced_hint"]
                     if cfg["mode"] != "cloud":
-                        for option in ("router", "confirm_close"):
-                            rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
-                        if not (cfg["tts_adapter"] or cfg["server_voice"]):
-                            rows["voice_confirm"] = t["voice_confirm"] + "\t" + t["on" if cfg["voice_confirm"] else "off"]
+                        rows["router"] = t["router"] + "\t" + t["on" if cfg["router"] else "off"]
+                        if cfg["confirmations"]:
+                            rows["confirm_close"] = t["confirm_close"] + "\t" + t["on" if cfg["confirm_close"] else "off"]
+                            if not (cfg["tts_adapter"] or cfg["server_voice"]):
+                                rows["voice_confirm"] = t["voice_confirm"] + "\t" + t["on" if cfg["voice_confirm"] else "off"]
                     if cfg["tts_adapter"] or speech_io.adapters(cfg["reply_language"]):
                         rows["tts_adapter"] = t["tts_adapter"] + "\t" + (cfg["tts_adapter"] or t["off"])
                 rows["speech_server"] = t["speech_server"] + "\t" + (urlsplit(cfg["speech_server"]).hostname or t["off"])
@@ -707,8 +744,8 @@ def menu(cfg, save, run):
                            env=dict(os.environ, TERMINAL="alacritty"), check=True)
             return
         if key == "examples":
-            phrases = session.routines.names() if cfg["mode"] != "cloud" and not cfg["remote_stt"] else []
-            dialog(t, t[key], dict(enumerate(phrases + actions.examples(language))), t["examples_hint"])
+            rows = (phrase + "\t" + topic for topic, phrases in examples(cfg).items() for phrase in phrases)
+            dialog(t, t[key], dict(enumerate(rows)), t["examples_hint"])
             continue
         if key == "brain":
             patch = provider_settings(t, names, cfg)
@@ -741,16 +778,16 @@ def menu(cfg, save, run):
             value = dialog(t, t[key], {"": t["off"], **{v: v for v in available}}, selected=cfg[key])
             if value is None:
                 continue
-            if value and key == "server_voice" and not dialog(t, t[key], {False: t["cancel"], True: value}, t["send_replies"]):
+            if value and key == "server_voice" and not confirm(cfg, t, t[key], value, t["send_replies"]):
                 continue
             patch = dict(tts_adapter="", server_voice="", speak=True)
             patch[key] = value
         elif key == "remote_stt":
-            if not cfg[key] and not dialog(t, t[key], {False: t["cancel"], True: cfg["speech_server"]}, t["remote_warning"]):
+            if not cfg[key] and not confirm(cfg, t, t[key], cfg["speech_server"], t["remote_warning"]):
                 continue
             patch = dict(remote_stt=not cfg[key], server_voice="", tts_adapter="")
         elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn", "router",
-                     "voice_confirm", "confirm_close", "agent_browser", "agent_progress"):
+                     "confirmations", "voice_confirm", "confirm_close", "agent_browser", "agent_progress"):
             patch = {key: not cfg[key]}
         else:
             inputs = {}
@@ -758,7 +795,7 @@ def menu(cfg, save, run):
                 model = models.profile(dict(language=code, profile=language_profile(cfg, code)))
                 inputs[code] = name + " · " + models.RECOGNIZERS[model]
             choices = {"language": inputs, "reply_language": {"auto": t["auto"], **LANGUAGES},
-                       "profile": profiles, "voice": voices,
+                       "profile": profiles, "voice": voices, "project_access": access,
                        "desktop_agent": {v: t[v] for v in CHOICES["desktop_agent"]},
                        "agent_desktop": {v: t[v] for v in CHOICES["agent_desktop"]},
                        "effect": {effect: t[effect] for effect in (*CHOICES["effect"], *custom)},
@@ -784,7 +821,7 @@ def menu(cfg, save, run):
                 except ValueError:
                     patch = provider_settings(t, names, cfg, mode=value)
                 else:
-                    if target["brain"] in EXTERNAL and not consent(t, value, names, target):
+                    if target["brain"] in EXTERNAL and not consent(cfg, t, value, names, target):
                         continue
         if patch:
             cfg = save(patch)

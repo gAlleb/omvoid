@@ -15,6 +15,16 @@ import settings
 
 
 class ReviewDialogs(unittest.TestCase):
+    @patch("review._gtk", side_effect=AssertionError("unexpected review"))
+    def test_no_dialog_voice_or_inferred_access_when_disabled(self, gtk):
+        cfg = settings.resolve(dict(confirmations=False, voice_confirm=True))
+        speech = Mock()
+        self.assertTrue(review.review(cfg, "Plan", "", "Open", "Run", speech=speech))
+        self.assertFalse(review.review(cfg, "Project", "", "", "Choose", choices={"workspace": "Edit"}))
+        self.assertEqual(review.show(cfg, "Draft", "", "Text"), "Text")
+        speech.confirm.assert_not_called()
+        gtk.assert_not_called()
+
     def test_close_reaches_compositor_before_return(self):
         cfg = settings.resolve({"language": "en"})
         gtk = MagicMock()
@@ -39,6 +49,70 @@ class VoiceMenu(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"HOME": str(self.home), "PATH": str(self.home)}))
         self.terminal = self.enterContext(patch("menu.subprocess.run"))
         self.launch = self.enterContext(patch("menu.subprocess.Popen"))
+
+    def test_confirmation_switch_preserves_preferences_and_only_changes_prompts(self):
+        with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop") as stop, \
+                patch("session.active", return_value={}), patch("builtins.print"):
+            cfg = settings.load(dict(language="ru", mode="hybrid", brain="codex", voice_confirm=True,
+                                     confirm_close=False, agent_browser=False))
+            self.assertTrue(cfg["confirmations"])
+            keys = ["settings", "confirmations", "permissions", "project_access", "edit",
+                    "back", "advanced", "back", "confirmations", None, None]
+            with patch("menu.dialog", side_effect=keys) as dialog:
+                menu.menu(cfg, main.menu_save, Mock())
+            pages = [c.args[2] for c in dialog.call_args_list]
+            self.assertEqual(pages[2]["confirmations"], pages[3]["confirmations"])
+            self.assertIn(menu.labels(cfg)["on"], pages[3]["desktop_agent"])
+            self.assertEqual(pages[4].keys(), {"read", "edit"})
+            self.assertFalse({"voice_confirm", "confirm_close"} & pages[7].keys())
+            self.assertEqual(settings.load(), dict(cfg, project_access="edit"))
+            for value in ("off", "on"):
+                main.main("confirmations", value)
+                self.assertEqual(settings.load(), dict(cfg, project_access="edit", confirmations=value == "on"))
+            self.assertEqual(stop.call_count, 5)
+            for invalid in (dict(confirmations=0), dict(confirmations="off"), dict(project_access="workspace")):
+                with self.assertRaises(ValueError):
+                    settings.load(invalid)
+
+    def test_no_rofi_for_approval_or_error_when_disabled(self):
+        cfg = settings.resolve(dict(confirmations=False))
+        with patch("menu.dialog", side_effect=AssertionError("unexpected Rofi")), patch("main.notify") as notify:
+            self.assertTrue(menu.confirm(cfg, {}, "Download", "OK"))
+            menu.error(cfg, "Missing CLI")
+            notify.assert_called_once_with("Missing CLI", error=True)
+        self.terminal.assert_not_called()
+
+    def test_examples_menu_and_cli_follow_permissions_without_running_anything(self):
+        cfg = settings.resolve(dict(language="ru", mode="hybrid", brain="codex", agent_browser=False))
+        with patch("menu.dialog", side_effect=["examples", 2, None]) as dialog, \
+                patch("session.routines.names", return_value=["Мой день"]), patch("main.load", return_value=cfg), \
+                patch("builtins.print") as output:
+            run = Mock()
+            menu.menu(cfg, Mock(), run)
+            main.main("examples")
+        rows = list(dialog.call_args_list[1].args[2].values())
+        self.assertEqual(rows[0], "Мой день\tМои фразы")
+        self.assertIn("Введи текст привет\tВвод текста", rows)
+        self.assertNotIn("Агент в браузере", str(rows))
+        self.assertEqual([row.partition("\t")[0] for row in rows],
+                         [s.strip() for c in output.call_args_list for s in c.args[1:] if s])
+        run.assert_not_called()
+
+    def test_no_setup_or_capture_confirmation_still_requires_a_selected_region(self):
+        cfg = settings.resolve(dict(mode="hybrid", brain="codex", confirmations=False))
+        with patch("main.choose", side_effect=AssertionError("unexpected question")), \
+                patch("models.installed", return_value=True), patch("models.missing", return_value=["silero"]), \
+                patch("models.runtime"), patch("models.install") as install, patch("main.notify"), \
+                patch("session.Display"), patch("session.locked", return_value=False), \
+                patch("subprocess.check_output", return_value=b"image") as capture:
+            main.setup(cfg)
+            install.assert_called_once()
+            self.terminal.return_value = Mock(returncode=1, stdout="")
+            self.assertIsNone(main.screen_region(cfg))
+            capture.assert_not_called()
+            self.terminal.return_value = Mock(returncode=0, stdout="10,20 30x40")
+            self.assertEqual(main.screen_region(cfg), b"image")
+            capture.assert_called_once_with(["grim", "-g", "10,20 30x40", "-"], timeout=15)
 
     def test_effect_menu_previews_only_when_idle(self):
         for language, effect in (("ru", "edge"), ("en", "panel"), ("de", "halo"), ("es", "ribbons")):

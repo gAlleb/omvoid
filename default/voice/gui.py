@@ -63,12 +63,22 @@ def _tree(api, window):
         if (not label or not label.isprintable() or computer._SECRET.search(label)
                 or not computer._usable(api, kind, node)):
             continue
+        if kind == "field":
+            # A same-length user edit must invalidate a pending fill. Keep only the
+            # revision locally, never include the field value in a model observation.
+            size = api.Text.get_character_count(node)
+            if not 0 <= size <= 4096:
+                continue
+            action = api.Text.get_text(node, 0, size) if size else ""
+            if action is None or len(action) != size:
+                continue
+        else:
+            action = node.get_action_name(0)
         nodes.append(node)
         items.append(dict(id=len(nodes), kind=kind, name=label[:160]))
         states = node.get_state_set().contains
         role = node.get_role().value_nick
         link = node.get_hyperlink() if role == "link" else None
-        action = node.get_action_name(0) if kind == "button" else api.Text.get_character_count(node)
         paths.append((node.path, role, name, action, states(api.StateType.CHECKED),
                       link.get_uri(0) if link else None))
         if len(items) == 80:

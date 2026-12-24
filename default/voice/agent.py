@@ -131,7 +131,7 @@ def run(cfg, root, text, session_id=None, *, approve=None, progress=None, clarif
         if access == "ask":
             prompt += ('Otherwise return raw JSON {"answer":"...","changes":[]}. Propose up to 12 edits '
                        '{"path":"relative","old":"unique text","new":"replacement"} in non-hidden source files. '
-                       'Empty old creates a file in an existing folder. Edits await review. ')
+                       'Empty old creates a file in an existing folder. Only propose explicitly requested edits. ')
         else:
             prompt += "Otherwise reply in plain text. "
         if context.get("review") is not None:

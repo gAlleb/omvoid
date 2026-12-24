@@ -55,7 +55,7 @@ def agent_enabled(cfg):
 
 
 def open_agent(cfg, text="", root=None):
-    """Consent is scoped to this project in this conversation, never saved in preferences."""
+    """Direct CLI writes require choosing a project and granting trust for this conversation."""
     import session
     if not agent_enabled(cfg):
         raise RuntimeError(tr(cfg, "agent_mode"))
@@ -68,10 +68,14 @@ def open_agent(cfg, text="", root=None):
     if provider(cfg) not in brains.available():
         raise RuntimeError(f"{source_name(cfg)} CLI is not installed")
     st = root.stat()
-    options = {k: tr(cfg, "agent_" + k) for k in ("read", "ask", "workspace")}
-    prompt = "\n\n".join(filter(None, (text, tr(cfg, "agent_hint"), tr(cfg, "agent_permissions"))))
-    access = review.review(cfg, source_name(cfg), str(root), prompt, tr(cfg, "agent"), choices=options)
-    if access in options and not session.locked():
+    if cfg.get("confirmations", True):
+        options = {k: tr(cfg, "agent_" + k) for k in ("read", "ask", "workspace")}
+        prompt = "\n\n".join(filter(None, (text, tr(cfg, "agent_hint"), tr(cfg, "agent_permissions"))))
+        access = review.review(cfg, source_name(cfg), str(root), prompt, tr(cfg, "agent"), choices=options)
+    else:
+        # "ask" routes edits through project.edits, keeping the CLI itself read-only.
+        access = "ask" if cfg.get("project_access") == "edit" else "read"
+    if access in ("read", "ask", "workspace") and not session.locked():
         return dict(root=str(root), identity=(st.st_dev, st.st_ino), access=access, session_id=None)
 
 # A follow-up must explicitly name its context. Ordinary questions never inherit
@@ -308,7 +312,8 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
         return root, originals
     raw = request(instructions, payload)
     if task == "project":
-        show("project", raw)
+        if cfg.get("confirmations", True):
+            show("project", raw)
         return raw[:900]
     changes = project.edits(root, originals, _array(raw, cfg))
     patch = project.diff(originals, changes)

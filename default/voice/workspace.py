@@ -195,7 +195,7 @@ class Desktop:
                 self.launch(argv)
                 if op == "research":
                     # Keep the browser under Desktop.close(). Only the reader belongs to the answer queue.
-                    info = {key: cfg[key] for key in ("mode", "language", "reply_language", "brain")}
+                    info = {key: cfg[key] for key in ("mode", "language", "reply_language", "brain", "confirmations")}
                     payload = json.dumps([info, text, decision["query"], source_name(cfg)])
                     return subprocess.Popen([sys.executable, "-IB", __file__], cwd=self.tmp.name, text=True,
                                             env=dict(self.env, VOICE_OUTER_DISPLAY=self.outer, VOICE_SEARCH=payload),
@@ -231,15 +231,18 @@ def control(cfg, text):
 
 if __name__ == "__main__":
     try:
-        inner = os.environ["WAYLAND_DISPLAY"]
-        os.environ["WAYLAND_DISPLAY"] = os.environ.pop("VOICE_OUTER_DISPLAY")
-        review._gtk()
-        os.environ["WAYLAND_DISPLAY"] = inner
-        if search := os.environ.pop("VOICE_SEARCH", ""):
+        search = os.environ.pop("VOICE_SEARCH", "")
+        args = json.loads(search) if search else json.load(sys.stdin)
+        if args[0].get("confirmations", True):
+            inner = os.environ["WAYLAND_DISPLAY"]
+            os.environ["WAYLAND_DISPLAY"] = os.environ.pop("VOICE_OUTER_DISPLAY")
+            review._gtk()
+            os.environ["WAYLAND_DISPLAY"] = inner
+        if search:
             import webread
-            result = webread.read(*json.loads(search))
+            result = webread.read(*args)
         else:
-            result = control(*json.load(sys.stdin))
+            result = control(*args)
         print(json.dumps(result, ensure_ascii=False))
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         print(json.dumps({"error": str(error)}))

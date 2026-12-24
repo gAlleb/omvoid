@@ -188,7 +188,7 @@ class Browser:
             raise RuntimeError("Browser could not open this page")
         return self.snapshot(_loader=result.get("loaderId"))
 
-    def snapshot(self, *, _loader=None):
+    def snapshot(self, *, _loader=None, _scroll=None):
         if not self.session:
             raise RuntimeError(self.setup)
         end = time.monotonic() + 10
@@ -200,6 +200,13 @@ class Browser:
             if not public_url(frame["url"]) or frame.get("unreachableUrl"):
                 raise RuntimeError("Not a public HTTPS page")
             world = self._call("Page.createIsolatedWorld", frameId=frame["id"], worldName="OMVOID Voice")
+            # A minimized Mango desktop may never acknowledge a wheel event.
+            # Scroll the document once, in the same isolated world used for reading.
+            if _scroll:
+                scale = .8 if _scroll == "down" else -.8
+                self._call("Runtime.evaluate", contextId=world["executionContextId"], timeout=1500,
+                           expression=f"window.scrollBy({{top: innerHeight * {scale}, behavior: 'instant'}})")
+                _scroll = None
             data = self._call("Runtime.evaluate", expression=_VISIBLE, contextId=world["executionContextId"],
                               returnByValue=True, timeout=1500)
             if "exceptionDetails" in data:
@@ -214,11 +221,4 @@ class Browser:
     def scroll(self, direction):
         if direction not in ("up", "down"):
             raise ValueError("Expected up or down")
-        if not self.session:
-            raise RuntimeError(self.setup)
-        view = self._call("Page.getLayoutMetrics")["cssVisualViewport"]
-        h = view["clientHeight"]
-        self._call("Input.dispatchMouseEvent", type="mouseWheel", x=view["clientWidth"] / 2, y=h / 2,
-                   deltaX=0, deltaY=int(h * .8) * (1 if direction == "down" else -1))
-        time.sleep(.2)
-        return self.snapshot()
+        return self.snapshot(_scroll=direction)

@@ -202,6 +202,16 @@ class ManageWindow(unittest.TestCase):
             self.assertIs(self.review.call_args.kwargs["speech"], None if options else speech)
         self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
 
+    def test_auto_actions_cannot_move_minimize_or_close_a_different_window(self):
+        cfg = dict(self.cfg, confirmations=False, confirm_close=True)
+        self.ipc.return_value = dict(self.target, foreign_toplevel_id="different")
+        for phrase in ("Move window to the next desktop", "Minimize window", "Close this window"):
+            decision = windows.command(phrase, "en")
+            with self.assertRaises(RuntimeError):
+                windows.manage(dict(decision, target=windows.identity(self.target)), cfg)
+        self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
+        self.review.assert_not_called()
+
     def test_unconfirmed_close_still_checks_exact_targets_twice(self):
         cfg = dict(self.cfg, confirm_close=False, voice_confirm=True)
         group = [dict(self.target, id=n, foreign_toplevel_id=str(n)) for n in (1, 2, 3)]

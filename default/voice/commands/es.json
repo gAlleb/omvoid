@@ -84,35 +84,88 @@
     "cancel": ["cancela el dictado", "cancelar dictado", "cancelar"],
     "paragraph": "nuevo párrafo"
   },
-  "more_examples": [
-    "Agente, en esta ventana muestra los botones", "Agente, en tu escritorio abre la calculadora",
-    "Agente, en el navegador busca y resume la documentación de Python",
-    "Agente, revisa los cambios del proyecto", "Ejecuta las pruebas", "Estado de la tarea",
-    "Cancela la tarea del agente", "Sal del proyecto",
-    "Escribe aquí hola", "Pulsa Enter", "Inserta la última respuesta", "Acorta el texto seleccionado",
-    "Inicia un borrador", "Convierte esto en una tarea para Codex", "Inserta aquí",
-    "Lee esta página", "Muestra los enlaces", "Siguiente pestaña", "Explica esta página",
-    "¿Qué error es este?", "Investiga en el navegador cómo usar MangoWC",
-    "En el escritorio del agente abre el navegador", "Muestra el escritorio del agente", "Abre Freefall",
-    "Arriba", "Ventana de abajo", "Intercambia hacia arriba", "Minimiza la ventana", "Restaura la ventana",
-    "Mueve la ventana al siguiente escritorio",
-    "Escribe aquí hola mundo", "Inicia el dictado", "Nueva línea",
-    "Borra la última palabra", "Selecciona todo", "Pega del portapapeles",
-    "Abre el navegador en el escritorio ocho y busca en Google documentación de MangoWC",
-    "Mira la pantalla, ¿qué significa el error?", "Sobre la captura, ¿qué botón está seleccionado?",
-    "Revisa el proyecto, ¿cómo empieza?", "Sobre el proyecto, ¿dónde están las pruebas?",
-    "Usa mi ordenador para pulsar Guardar", "Muestra la última respuesta",
-    "Cancela todas las respuestas", "Olvida el contexto",
-    "¿Qué fecha es hoy?", "¿Cuánto es dos más dos?", "¿Qué está sonando?",
-    "Muestra los temporizadores", "Mueve la ventana al tercer escritorio", "Alterna pantalla completa",
-    "Cierra esta ventana", "En esta ventana, muestra los controles", "En esta ventana, pulsa Guardar",
-    "Abre ajustes de sonido", "Busca en GitHub Mango", "Busca en Wikipedia Linux"
-  ],
-  "examples": [
-    "Pon el volumen al treinta y cinco por ciento", "Brillo al 70 por ciento", "Temporizador de cinco minutos",
-    "Cancela el temporizador", "Cancela la respuesta", "Cambia la voz a Davefx",
-    "Cambia al tercer escritorio", "Ve al siguiente escritorio", "Abre el navegador", "Abre la terminal",
-    "Abre archivos", "Foco a la derecha", "Vista general", "Reduce el volumen", "Aumenta el brillo",
-    "Siguiente canción", "Toma una captura de pantalla", "Dictado: ¡Hola, mundo!", "Deja de escuchar"
-  ]
+  "examples": {
+    "Para empezar": {
+      "stop": ["Detente"],
+      "help": ["¿Qué puedes hacer?"]
+    },
+    "Abrir aplicaciones": {"desktop": [
+      "Abre el navegador", "Abre la terminal", "Abre archivos", "Abre ajustes de sonido", "Abre Freefall"
+    ]},
+    "Escritorios": {"desktop": [
+      "Ve al siguiente escritorio", "Ve al escritorio anterior", "Cambia al tercer escritorio",
+      "Mueve la ventana al siguiente escritorio", "Mueve la ventana al tercer escritorio"
+    ]},
+    "Escribir texto": {
+      "desktop": [
+        "Escribe aquí hola", "Escribe aquí hola mundo", "Pulsa Enter", "Inicia el dictado", "Nueva línea",
+        "Borra la última palabra", "Selecciona todo", "Pega del portapapeles", "Dictado: ¡Hola, mundo!"
+      ],
+      "assist": ["Inserta la última respuesta", "Acorta el texto seleccionado"]
+    },
+    "Conversación": {
+      "help": ["Ayuda", "¿Qué puedo decir?"],
+      "stop": ["Deja de escuchar"],
+      "conversation": ["Cancela la respuesta", "Cancela todas las respuestas", "Olvida el contexto"],
+      "answers": ["Muestra la última respuesta"],
+      "desktop": ["Cambia la voz a Davefx"]
+    },
+    "Borradores": {
+      "desktop": ["Inicia un borrador", "Inserta aquí"],
+      "assist": ["Convierte esto en una tarea para Codex"]
+    },
+    "Ventanas": {"desktop": [
+      "Vista general", "Foco a la derecha", "Arriba", "Ventana de abajo", "Intercambia hacia arriba",
+      "Minimiza la ventana", "Restaura la ventana", "Alterna pantalla completa", "Cierra esta ventana"
+    ]},
+    "Audio y pantalla": {"desktop": [
+      "Reduce el volumen", "Pon el volumen al treinta y cinco por ciento", "¿Qué está sonando?",
+      "Siguiente canción", "Aumenta el brillo", "Brillo al 70 por ciento", "Toma una captura de pantalla"
+    ]},
+    "Hora y temporizadores": {"desktop": [
+      "¿Qué hora es?", "¿Qué fecha es hoy?", "Temporizador de cinco minutos", "Muestra los temporizadores",
+      "Cancela el temporizador"
+    ]},
+    "Sistema y cálculos": {"desktop": [
+      "¿Cuánta memoria RAM queda?", "¿Cuánto espacio en disco queda?", "¿Cuánto es dos más dos?"
+    ]},
+    "Buscar": {
+      "desktop": [
+        "Busca en GitHub Mango",
+        "Abre el navegador en el escritorio ocho y busca en Google documentación de MangoWC"
+      ],
+      "hybrid": ["Busca en Wikipedia Linux"]
+    },
+    "Navegador": {
+      "desktop": ["Lee esta página", "Muestra los enlaces", "Siguiente pestaña"],
+      "assist": ["Explica esta página"]
+    },
+    "Preguntas a la IA": {"questions": ["¿Cómo funciona el wifi?", "¿Por qué el cielo es azul?"]},
+    "Pantalla y errores": {
+      "assist": ["¿Qué error es este?"],
+      "vision": [
+        "Mira la pantalla, ¿qué significa el error?", "Sobre la captura, ¿qué botón está seleccionado?"
+      ]
+    },
+    "Archivos del proyecto": {"answers": [
+      "Revisa el proyecto, ¿cómo empieza?", "Sobre el proyecto, ¿dónde están las pruebas?"
+    ]},
+    "Agente del proyecto": {"project": [
+      "Agente", "Agente, revisa los cambios del proyecto", "Ejecuta las pruebas", "Sal del proyecto"
+    ]},
+    "Control de aplicaciones": {"desktop": [
+      "En esta ventana, muestra los controles", "En esta ventana, pulsa Guardar",
+      "Usa mi ordenador para pulsar Guardar"
+    ]},
+    "Agente en aplicaciones": {"apps": [
+      "Agente, en esta ventana muestra los botones", "Agente, en tu escritorio abre la calculadora"
+    ]},
+    "Agente en el navegador": {"browser": ["Agente, en el navegador busca y resume la documentación de Python"]},
+    "Tareas del agente": {"tasks": ["Estado de la tarea", "Cancela la tarea del agente"]},
+    "Escritorio del agente": {
+      "desktop": ["En el escritorio del agente abre el navegador", "Muestra el escritorio del agente"],
+      "hybrid": ["Investiga en el navegador cómo usar MangoWC"]
+    },
+    "Transcripción": {"transcript": ["El tren llega a las seis."]}
+  }
 }

@@ -48,7 +48,11 @@
     "workspace {n}", "desktop {n}", "workspace number {n}", "desktop number {n}",
     "{n} workspace", "{n} desktop", "work space {n}", "{n} work space", "workspace #{n}", "desktop #{n}"
   ],
-  "launch": ["open {app}", "open the {app}", "open my {app}", "open up {app}", "open up the {app}", "launch {app}", "launch the {app}", "start {app}", "start the {app}"],
+  "launch": [
+    "open {app}", "open the {app}", "open a {app}", "open an {app}", "open my {app}", "open up {app}", "open up the {app}",
+    "launch {app}", "launch the {app}", "launch a {app}", "launch an {app}",
+    "start {app}", "start the {app}", "start a {app}", "start an {app}"
+  ],
   "apps": {
     "browser": ["browser", "web browser", "default browser"],
     "terminal": ["terminal", "alacritty"],
@@ -86,36 +90,80 @@
     "cancel": ["cancel dictation", "discard dictation", "cancel"],
     "paragraph": "new paragraph"
   },
-  "more_examples": [
-    "Agent, in this window list the buttons", "Agent, on your desktop open the calculator",
-    "Agent, in the browser find and summarize the Python documentation",
-    "Agent, check for changes in this project", "Run the tests", "Task status",
-    "Cancel agent task", "Leave project",
-    "Type hello", "Press Enter", "Insert the last answer", "Shorten the selected text",
-    "Start a draft", "Turn this into a task for Codex", "Insert here",
-    "Read this page", "Show links", "Next tab", "Explain this page",
-    "What is this error?", "Research MangoWC in the browser",
-    "On the agent desktop open the browser", "Show agent desktop", "Open Freefall",
-    "Switch up", "Switch down", "Swap window up", "Minimize window", "Restore window",
-    "Move window to the next workspace",
-    "Type hello world", "Begin dictation", "New line",
-    "Delete the last word", "Select all", "Paste from clipboard",
-    "Open the browser on workspace eight and search for MangoWC documentation",
-    "Look at my screen, what does this error mean?", "About that screenshot, which button is selected?",
-    "Look at my project, how does it start?", "About the project, where are the tests?",
-    "Use my computer to fill Name with Anna then click Save", "Show last answer",
-    "Cancel all answers", "Forget context",
-    "What is the date?", "What is two plus two?", "What's playing?",
-    "Show timers", "Move this window to workspace three", "Toggle fullscreen",
-    "Close this window", "In this window, list controls", "In this window, click Save",
-    "Open audio settings", "Search GitHub for Mango", "Search Wikipedia for Linux"
-  ],
-  "examples": [
-    "Set volume to thirty-five percent", "Brightness 70 percent", "Set a timer for five minutes",
-    "Cancel timer", "Cancel answer", "Change voice to Ryan",
-    "Switch to workspace number three", "Switch to the next workspace", "Go to the previous desktop",
-    "Open browser", "Launch terminal", "Open files",
-    "Focus right", "Window overview", "Volume down", "Increase brightness", "Next track",
-    "Take a screenshot", "Dictate: Hello, world!", "Stop listening"
-  ]
+  "examples": {
+    "Get started": {
+      "stop": ["Stop"],
+      "help": ["What can you do?"]
+    },
+    "Open apps": {"desktop": [
+      "Open browser", "Launch terminal", "Open files", "Open audio settings", "Open Freefall"
+    ]},
+    "Workspaces": {"desktop": [
+      "Switch to the next workspace", "Go to the previous desktop", "Switch to workspace number three",
+      "Move window to the next workspace", "Move this window to workspace three"
+    ]},
+    "Typing": {
+      "desktop": [
+        "Type hello", "Type hello world", "Press Enter", "Begin dictation", "New line", "Delete the last word",
+        "Select all", "Paste from clipboard", "Dictate: Hello, world!"
+      ],
+      "assist": ["Insert the last answer", "Shorten the selected text"]
+    },
+    "Conversation": {
+      "help": ["Help", "What can I say?"],
+      "stop": ["Stop listening"],
+      "conversation": ["Cancel answer", "Cancel all answers", "Forget context"],
+      "answers": ["Show last answer"],
+      "desktop": ["Change voice to Ryan"]
+    },
+    "Drafts": {"desktop": ["Start a draft", "Insert here"], "assist": ["Turn this into a task for Codex"]},
+    "Windows": {"desktop": [
+      "Window overview", "Focus right", "Switch up", "Switch down", "Swap window up", "Minimize window",
+      "Restore window", "Toggle fullscreen", "Close this window"
+    ]},
+    "Sound and display": {"desktop": [
+      "Volume down", "Set volume to thirty-five percent", "What's playing?", "Next track",
+      "Increase brightness", "Brightness 70 percent", "Take a screenshot"
+    ]},
+    "Time and timers": {"desktop": [
+      "What time is it?", "What is the date?", "Set a timer for five minutes", "Show timers", "Cancel timer"
+    ]},
+    "System and math": {"desktop": [
+      "How much RAM is available?", "How much disk space is left?", "What is two plus two?"
+    ]},
+    "Search": {
+      "desktop": [
+        "Search GitHub for Mango", "Open the browser on workspace eight and search for MangoWC documentation"
+      ],
+      "hybrid": ["Search Wikipedia for Linux"]
+    },
+    "Browser": {"desktop": ["Read this page", "Show links", "Next tab"], "assist": ["Explain this page"]},
+    "Ask AI": {"questions": ["How does Wi-Fi work?", "Why is the sky blue?"]},
+    "Screen and errors": {
+      "assist": ["What is this error?"],
+      "vision": [
+        "Look at my screen, what does this error mean?", "About that screenshot, which button is selected?"
+      ]
+    },
+    "Project files": {"answers": [
+      "Look at my project, how does it start?", "About the project, where are the tests?"
+    ]},
+    "Project agent": {"project": [
+      "Agent", "Agent, check for changes in this project", "Run the tests", "Leave project"
+    ]},
+    "App controls": {"desktop": [
+      "In this window, list controls", "In this window, click Save",
+      "Use my computer to fill Name with Anna then click Save"
+    ]},
+    "Agent in apps": {"apps": [
+      "Agent, in this window list the buttons", "Agent, on your desktop open the calculator"
+    ]},
+    "Agent in browser": {"browser": ["Agent, in the browser find and summarize the Python documentation"]},
+    "Agent tasks": {"tasks": ["Task status", "Cancel agent task"]},
+    "Agent desktop": {
+      "desktop": ["On the agent desktop open the browser", "Show agent desktop"],
+      "hybrid": ["Research MangoWC in the browser"]
+    },
+    "Transcription": {"transcript": ["The train arrives at six."]}
+  }
 }

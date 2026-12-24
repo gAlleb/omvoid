@@ -56,6 +56,10 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False, project=Fal
         return {"route": "command", "action": "dictate", "value": text}
     if not screen:
         i = settings.LANGUAGES.index(language)
+        if actions.is_help(text, language):
+            _, *groups = actions.example_groups(cfg).values()
+            sep = ("”, “", "», «", "“, „", "», «")[i]
+            return dict(route="info", text=tr(cfg, "examples").format(sep.join(g[0] for g in groups[:3])))
         if project:
             # "Now open the terminal" still belongs to Mango, even in a trusted project.
             prefix = ("(?:and )?now", "(?:а |и )?теперь", "(?:und )?jetzt", "(?:y )?ahora")[i]
@@ -390,10 +394,13 @@ def worker():
     print(json.dumps(result, ensure_ascii=False))
 
 
-def interactive(cfg, speech, decision, text):
+def interactive(cfg, speech, decision, text, window=None):
     action = decision["action"]
     if action == "computer":
-        return computer.run(cfg, action, text, computer.target())
+        target = computer.target()
+        if not window or target[0] != window:
+            raise RuntimeError(tr(cfg, "focus_changed"))
+        return computer.run(cfg, action, text, target)
     if action == "manage_window":
         return windows.manage(decision, cfg, speech=speech)
     if action == "lookup":
@@ -799,11 +806,14 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 display.send(state="hidden")
                 try:
                     searching = decision["value"] == "research"
-                    if decision["value"] in ("research", "run") and any(j.topic == "automation" for j in jobs):
+                    if decision["value"] in ("research", "run", "launch") and any(j.topic == "automation" for j in jobs):
                         raise RuntimeError(tr(cfg, "agent_busy"))
                     if searching and (len(jobs) >= 3 or any(j.topic == "webread" for j in jobs)):
                         raise RuntimeError(tr(cfg, "busy"))
-                    result = desk.run(cfg, decision)
+                    if decision["value"] == "launch":
+                        result = automation.Task(cfg, desk, "private", decision["text"]).launch(decision["app"])
+                    else:
+                        result = desk.run(cfg, decision)
                     if decision["value"] == "close" and result:
                         for job in jobs[:]:
                             if job.topic in ("webread", "automation"):
@@ -883,9 +893,12 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                                 break
                             continue
                         reply = dict(turn_cfg, _agent=dict(project, clarification=decision.get("clarification", False)))
-                        # A diagnosis may quote hostile page content. Never authorize changes from it.
-                        if diagnosis and project["access"] == "workspace":
-                            reply["_agent"]["access"] = "ask"
+                        # Neither quoted window content nor a clarification authorizes automatic edits.
+                        if diagnosis or decision.get("clarification"):
+                            if not cfg["confirmations"]:
+                                reply["_agent"]["access"] = "read"
+                            elif diagnosis and project["access"] == "workspace":
+                                reply["_agent"]["access"] = "ask"
                     elif topic == "focus":
                         display.send(state="hidden")
                         data = tasks.observe(cfg, window, text)
@@ -1054,6 +1067,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             read_aloud = cfg["speak"]
                     elif action in ("draft", "insert_answer"):
                         display.send(state="hidden")
+                        pending = ""
                         op = "insert" if action == "insert_answer" else decision["value"]
                         running = next((j for j in jobs if j.topic == "draft"), None)
                         if op == "discard":
@@ -1063,7 +1077,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         elif action == "draft" and (running or not draft_text):
                             raise RuntimeError(tr(cfg, "busy" if running else "no_draft"))
                         elif op == "show":
-                            review.review(cfg, tr(cfg, "draft"), "", draft_text)
+                            pending = review.show(cfg, tr(cfg, "draft"), "", draft_text)
                         elif op == "insert":
                             value = last_answer if action == "insert_answer" else draft_text
                             target = rewrite.insert(cfg, window, value, confirm_terminal)
@@ -1071,11 +1085,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                                 result = "cancelled"
                             elif not once:
                                 pending_enter = computer.after_type(cfg, target, value)
-                        pending = ""
                     elif action == "show_answer":
                         display.send(state="hidden")
-                        review.review(cfg, "OMVOID Voice", "", last_answer or tr(cfg, "no_answer"))
-                        pending = ""
+                        pending = review.show(cfg, "OMVOID Voice", "", last_answer or tr(cfg, "no_answer"))
                     elif action == "edit_text" and decision["value"] == "enter":
                         if not computer.press_enter(cfg, previous_enter, window, confirm=confirm_terminal):
                             result = "cancelled"
@@ -1103,9 +1115,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             pending = tr(cfg, "cancelled")
                     elif action in ("voice", "computer", "manage_window", "lookup", "control"):
                         display.send(state="hidden")
-                        if action == "manage_window" and decision["value"] == "close":
+                        if action == "manage_window" and decision["value"] != "close_named":
                             decision["target"] = window
-                        pending = interactive(cfg, speech, decision, text)
+                        pending = interactive(cfg, speech, decision, text, window)
                         if not pending:
                             result = "cancelled"
                             pending = tr(cfg, result)
@@ -1131,8 +1143,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             break
                         pending = ""
             else:
-                pending = tr(cfg, "unknown") + " · " + text
-                display.show("error", "unknown", text, source=local)
+                pending = tr(cfg, "try_help") + " · " + text
+                display.show("error", "try_help", text, source=local)
             if once:
                 time.sleep(2.5 if decision["route"] == "unknown" else 1.2)
                 break

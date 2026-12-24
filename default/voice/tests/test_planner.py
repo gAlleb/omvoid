@@ -217,6 +217,10 @@ class DesktopPlan(unittest.TestCase):
 
     def test_targeted_web_plans_are_local_and_keep_the_entire_query(self):
         for lang, text, query in (
+            ("ru", "На восьмом рабочем столе открой браузер и найди документацию по Манго", "документацию по Манго"),
+            ("ru", "Открой на столе 8 браузер и найди документацию по MangoWC", "документацию по MangoWC"),
+            ("ru", "Открой браузер на восьмом столе и документацию по Python", "документацию по Python"),
+            ("en", "On workspace eight, open a browser and search for MangoWC documentation", "MangoWC documentation"),
             ("ru", "Открой браузер на рабочем столе 8 и найди документацию по Манго", "документацию по Манго"),
             ("ru", "Открой браузер на восьмом рабочем столе и найди документацию по Манго", "документацию по Манго"),
             ("ru", "Перейди на восьмой стол и найди в интернете документацию по MangoWC", "документацию по MangoWC"),
@@ -233,8 +237,33 @@ class DesktopPlan(unittest.TestCase):
                          [dict(action="web", value="site", query="example.org/Docs")])
         self.assertNotIn("web", {s["action"] for s in planner._choices().values()})
 
+    def test_workspace_before_or_after_the_launch_list_targets_the_same_windows(self):
+        steps = [dict(action="workspace", value=9), dict(action="launch", value="browser", on=9),
+                 dict(action="launch", value="terminal", on=9)]
+        for lang, text in (
+            ("ru", "На девятом рабочем столе открой браузер и терминал"),
+            ("ru", "Открой на рабочем столе 9 браузер и терминал"),
+            ("en", "On the ninth desktop, open a browser and a terminal"),
+            ("en", "Open a browser on desktop nine and a terminal"),
+            ("en", "Open a browser and a terminal on desktop nine"),
+            ("de", "Auf Desktop neun öffne den Browser und das Terminal"),
+            ("es", "En el escritorio nueve abre el navegador y la terminal"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(planner.local_steps(text, lang, multiple=True), steps)
+                self.assertEqual(planner.requested_steps(text, lang), steps)
+        client = dict(id=1, appid="brave-browser", monitor="DP-1", tags=[9], is_focused=True)
+        with patch("planner._workspace", return_value=("DP-1", 9)), patch("planner.subprocess.Popen") as launch, \
+                patch("planner.subprocess.check_output", return_value="brave-browser.desktop\n"), \
+                patch("planner.windows._mmsg", side_effect=[dict(clients=[]), dict(clients=[client])]):
+            planner._launch(steps[1], "DP-1")
+            self.assertEqual(launch.call_args.args[0], ["omvoid-launch-browser", "--new-window", "about:blank"])
+
     def test_no_partial_web_or_destination_plan(self):
         for lang, text in (
+            ("ru", "На столе 8 не открывай браузер"),
+            ("ru", "На столе 8 открой редактор и удали файлы"),
+            ("en", "On desktop eight, open a terminal on desktop three"),
             ("ru", "Открой браузер на десятом рабочем столе"),
             ("ru", "Открой браузер на восьмом столе и не ищи эту страницу"),
             ("ru", "Открой браузер и найди в почте секрет"),

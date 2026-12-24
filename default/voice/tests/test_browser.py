@@ -108,6 +108,22 @@ class BrowserTests(unittest.TestCase):
         self.assertNotIn("untrusted", call.kwargs["expression"])
         self.assertEqual(call.kwargs["contextId"], 2)
 
+    def test_hidden_desktop_scrolls_once_in_the_verified_document(self):
+        self.b.session = "session"
+        url = "https://example.org/test"
+        frame = {"frameTree": {"frame": dict(id="frame", url=url)}}
+        world = {"executionContextId": 2}
+        doc = dict(url=url, text="after", links=[])
+        for direction, factor in (("up", "-0.8"), ("down", "0.8")):
+            self.b._call = Mock(side_effect=[frame, world, {}, {"result": {"value": None}},
+                                             frame, world, {"result": {"value": doc}}])
+            self.assertEqual(self.b.scroll(direction)["text"], "after")
+            scripts = [c.kwargs for c in self.b._call.call_args_list if c.args[0] == "Runtime.evaluate"]
+            self.assertEqual(len(scripts), 3)
+            self.assertIn("innerHeight * " + factor, scripts[0]["expression"])
+            self.assertEqual(scripts[0]["contextId"], 2)
+            self.assertEqual([s["expression"] for s in scripts[1:]], [browser._VISIBLE] * 2)
+
     def test_rejects_bad_navigation_or_private_document_before_reading(self):
         self.b.session = "session"
         self.b._call = Mock(side_effect=[{"errorText": "denied"}, {"frameTree": {"frame": dict(url="file:///tmp/x")}}])

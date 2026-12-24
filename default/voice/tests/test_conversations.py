@@ -73,6 +73,53 @@ class Conversations(unittest.TestCase):
         self.speech.say.assert_called_once_with("It is on.")
         self.assertEqual(job.close.call_count, 2)
 
+    def test_no_confirmations_does_not_retarget_an_action_during_recognition(self):
+        self.cfg["confirmations"] = False
+        focus = dict(id=1, pid=2, appid="gtk", foreign_toplevel_id="one")
+        def capture():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("In this window click Save", False)})
+        with patch("windows.focused", return_value=focus), patch("computer.run") as run, \
+                patch("computer.target", return_value=(session.windows.identity(dict(focus, id=9)),)):
+            self.converse(capture, "Stop")
+        run.assert_not_called()
+        self.assertIn(settings.tr(self.cfg, "focus_changed"), str(self.ui.show.call_args_list))
+
+    def test_project_consent_off_never_grants_cli_write_access(self):
+        with patch("brains.available", return_value=["codex"]), patch("review._gtk", side_effect=AssertionError):
+            for setting, access in (("read", "read"), ("edit", "ask")):
+                cfg = dict(self.cfg, confirmations=False, project_access=setting)
+                self.assertEqual(session.tasks.open_agent(cfg, root=self.home)["access"], access)
+            with patch("session.locked", return_value=True):
+                self.assertIsNone(session.tasks.open_agent(cfg, root=self.home))
+
+    def test_no_prompts_for_a_plan_or_project_diff_and_no_writes_from_clarification(self):
+        self.cfg.update(confirmations=False, voice_confirm=True, language="en")
+        jobs = [Mock() for _ in range(2)]
+        jobs[0].result.side_effect = [dict(approve="diff"), dict(answer="Name?", question=True, session_id="t")]
+        jobs[1].result.return_value = dict(answer="OK", session_id="t")
+        self.answer.side_effect = jobs
+        project = dict(root=str(self.home), access="ask", session_id=None)
+        with patch("tasks.open_agent", return_value=project), patch("review._gtk", side_effect=AssertionError):
+            self.converse("Open a browser and lower the volume", "Agent, update the project", "Blue", "Stop")
+        self.assertEqual(self.action.call_count, 2)
+        jobs[0].approve.assert_called_once_with(True)
+        self.assertEqual(self.answer.call_args.args[0]["_agent"]["access"], "read")
+        self.speech.confirm.assert_not_called()
+
+    def test_explicit_agent_launch_needs_neither_a_model_nor_a_dialog(self):
+        self.cfg.update(confirmations=False, mode="local", brain="off")
+        window = [8, 77, "org.gnome.Calculator", "new"]
+        rows = [[], [dict(window=window, focused=True)], dict(title="Calculator", window=window)]
+        phrase = "Agent, on your desktop open the calculator"
+        self.assertEqual(session.route(phrase, self.cfg)["route"], "command")
+        with patch("workspace.Desktop") as desk, patch("automation.Task.gui", side_effect=rows), \
+                patch("review._gtk", side_effect=AssertionError):
+            self.converse(phrase, "Stop")
+            desk.return_value.launch.assert_called_once_with(["gnome-calculator"])
+        self.answer.assert_not_called()
+        self.assertIn("Done · Calculator", str(self.ui.show.call_args_list))
+
     def test_browser_clarification_does_not_authorize_project_or_start_new_task(self):
         first, next_job = Mock(), Mock()
         first.result.return_value = '{"question":"Which language?"}'

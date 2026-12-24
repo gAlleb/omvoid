@@ -93,6 +93,16 @@ class Gui(unittest.TestCase):
             gui.perform(self.cfg, state, "fill", 1, "text")
         self.field.set_text_contents.assert_not_called()
 
+    def test_same_length_edit_invalidates_pending_fill_without_exporting_text(self):
+        state = gui.snapshot(self.cfg)
+        self.field.value = "Edited by user"
+        self.assertNotIn("original value", json.dumps(state))
+        with self.assertRaises(RuntimeError):
+            gui.perform(self.cfg, state, "fill", 1, "overwrite")
+        self.field.set_text_contents.assert_not_called()
+        self.field.value = "x" * 4097
+        self.assertEqual([c["name"] for c in gui.snapshot(self.cfg)["controls"]], ["Apply"])
+
     def test_no_guessing_without_a_unique_window_or_accessibility_tree(self):
         self.clients.append(dict(self.client, id=2, foreign_toplevel_id="other"))
         self.assertEqual(gui.snapshot(self.cfg)["controls"], [])

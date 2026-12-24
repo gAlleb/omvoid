@@ -197,6 +197,28 @@ class Controls(unittest.TestCase):
         run.assert_called_once()
 
     @patch("subprocess.run")
+    @patch("computer._clipboard", return_value="hello")
+    def test_no_prompts_for_terminal_and_brave_but_focus_still_required(self, clipboard, run):
+        cfg = dict(self.cfg, confirmations=False)
+        confirm = Mock(side_effect=AssertionError("unexpected spoken confirmation"))
+        self.api.get_desktop.return_value = node("desktop")
+        self.window.update(appid="Alacritty")
+        target = computer.target(editable=True)
+        computer.run(cfg, "type", "hello", target, confirm_terminal=confirm)
+        self.assertEqual(run.call_args.args[0][:2], ["ydotool", "key"])
+        self.assertIsNone(computer.after_type(cfg, target, "hello"))
+        self.window.update(appid="brave")
+        dest = computer.target(editable=True)
+        pending = computer.after_type(cfg, dest, "hello")
+        self.assertTrue(computer.press_enter(cfg, pending, dest[0], confirm=confirm))
+        run.reset_mock()
+        self.window.update(id=17)
+        with self.assertRaises(RuntimeError):
+            computer.press_enter(cfg, pending, dest[0], confirm=confirm)
+        run.assert_not_called()
+        confirm.assert_not_called()
+
+    @patch("subprocess.run")
     def test_terminal_cancel_newline_focus_and_clipboard_change_never_send_keys(self, run):
         self.window.update(appid="Alacritty")
         self.api.get_desktop.return_value = node("desktop")
@@ -414,6 +436,17 @@ class Controls(unittest.TestCase):
             self.assertNotIn("Password", prompt)
             self.assertEqual(history, [])
         self.assertEqual(cfg["brain"], "codex")
+
+    @patch("brains.ask", side_effect=AssertionError("agent disabled"))
+    def test_disabled_agent_rejects_the_whole_model_task_before_any_action(self, ask):
+        cfg = dict(self.cfg, desktop_agent="off", confirmations=False, brain="builtin")
+        for phrase in ("Use my computer to save the form", "Use my computer to click Save then complete the form"):
+            with self.assertRaises(RuntimeError):
+                computer.run(cfg, "computer", phrase, self.target)
+        self.button.do_action.assert_not_called()
+        computer.run(cfg, "computer", "In this window click Save", self.target)
+        self.button.do_action.assert_called_once()
+        ask.assert_not_called()
 
     def test_invalid_model_output_and_consent_are_fail_closed(self):
         goal = 'Use my computer to finish the form with "Kate"'

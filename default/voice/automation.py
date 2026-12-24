@@ -53,6 +53,8 @@ _LABELS = {
               "Browser auf dem Agenten-Desktop einrichten, dann hier fortfahren.",
               "Termina la configuración en el escritorio del agente y continúa aquí."),
     "progress": ("Step", "Шаг", "Schritt", "Paso"),
+    "retry": ("Finish browser setup and repeat the request.", "Заверши настройку браузера и повтори запрос.",
+              "Browser einrichten und Anfrage wiederholen.", "Configura el navegador y repite la solicitud."),
 }
 _RULES = (
     'Return exactly one JSON object with ONE key from the available actions. No Markdown. '
@@ -74,16 +76,35 @@ def label(cfg, name):
 
 
 def request(text, cfg):
-    agent, *forms = _START[LANGUAGES.index(cfg["language"])]
-    parts = re.fullmatch(agent + r"[\s,:]+(.+)", text.strip(), re.I)
+    language = cfg["language"]
+    agent, *forms = _START[LANGUAGES.index(language)]
+    # Match the spoken prefix only. Preserve URLs, case and punctuation in the goal.
+    sep = r"[\s,.:;!?…–—-]+"
+    rules = actions.vocabulary(language)
+    prefixes = "|".join(map(re.escape, rules["please"] + rules["requests"]))
+    polite = rf"(?:(?:{prefixes}){sep})*"
+    parts = re.match(rf"{polite}{agent}{sep}{polite}", text.strip(), re.I)
     if not parts:
         return
+    rest = parts.string[parts.end():]
     for scope, form in zip(("window", "browser", "private", cfg.get("agent_desktop", "private")), forms):
-        match = re.fullmatch(f"(?:{form})" + r"[\s,:]+(.+)", parts[1], re.I)
+        match = re.match(rf"(?:{form})(?:{sep}|$)", rest, re.I)
         if match:
             if not enabled(cfg, scope):
                 return dict(route="info", text=label(cfg, "off"))
-            return dict(route="answer", topic="automation", scope=scope, prompt=match[1], provider=provider(cfg))
+            goal = rest[match.end():]
+            if not goal:
+                return dict(route="info", text=label(cfg, scope) + " · " + tr(cfg, "unknown"))
+            if app := local_launch(scope, goal, language):
+                return dict(route="command", action="desk", value="launch", app=app, text=goal)
+            return dict(route="answer", topic="automation", scope=scope, prompt=goal, provider=provider(cfg))
+
+
+def local_launch(scope, goal, language):
+    if scope == "private":
+        step = actions.parse(goal, language, fixed_only=True)
+        if step and step["action"] == "launch" and step["value"] in _APPS:
+            return step["value"]
 
 
 def enabled(cfg, scope):
@@ -193,6 +214,9 @@ class Task:
         self.check()
         if not _line(self.goal, 1200) or computer._SECRET.search(self.goal):
             raise RuntimeError(tr(self.cfg, "invalid_plan"))
+        # A complete launch command has a verifiable result. It needs no model turn.
+        if app := local_launch(self.scope, self.goal, self.language):
+            return self.launch(app)
         if provider(self.cfg) == "off":
             raise RuntimeError(tr(self.cfg, "choose"))
         if self.scope == "window":
@@ -318,6 +342,8 @@ class Task:
                 self.state = self.desk.browser.open(url)
             except SetupRequired:
                 self.desk.visible(True)
+                if not self.cfg["confirmations"]:
+                    raise RuntimeError(label(self.cfg, "retry")) from None
                 self.confirm(label(self.cfg, "setup"), url)
                 self.state = self.desk.browser.open(url)
         url = self.state["url"]
@@ -334,12 +360,17 @@ class Task:
         self.confirm(self.state["title"], f'{self.goal}\n\n{label(self.cfg, op)}  #{number}  {control["name"]}\n{text}')
         self.gui("perform", self.state, op, number, text)
 
+    def launch(self, app):
+        self.act("launch", app)
+        return tr(self.cfg, "done", reply=True) + " · " + self.state["title"]
+
     def act(self, op, value):
         if op in ("open", "link", "back", "search") or self.scope == "browser":
             self.navigate(op, value)
         elif op == "windows" and value is True:
             self.state = {"windows": self.gui("windows")}
         elif op in ("launch", "focus"):
+            expected = None
             if op == "focus":
                 target = _item(self.state["windows"], value)["window"]
                 self.gui("focus", target)
@@ -347,12 +378,16 @@ class Task:
             else:
                 if value not in _APPS:
                     raise ValueError
-                argv = actions.prepare(dict(action="launch", value=value))
+                import planner
+                step = dict(action="launch", value=value)
+                argv = actions.prepare(step)
+                expected = planner.app_ids(step)
                 self.confirm(label(self.cfg, "launch"), self.goal + "\n\n" + argv[0])
+                self.desk.ensure()
                 before = [w["window"] for w in self.gui("windows")]
                 self.desk.launch(argv)
                 target = None
-            self.state = self.wait_window(target, before)
+            self.state = self.wait_window(target, before, expected)
         elif op == "view" and value is True:
             if self.scope == "window":
                 import gui
@@ -389,12 +424,13 @@ class Task:
         time.sleep(.15)
         self.state = self.gui("snapshot", self.state["window"])
 
-    def wait_window(self, target, before):
+    def wait_window(self, target, before, expected):
         for _ in range(18):
             for row in self.gui("windows"):
-                if (row["window"] == target if target else row["window"] not in before):
-                    if row.get("focused", True):
-                        return self.gui("snapshot", row["window"])
+                window = row["window"]
+                matches = window == target if target else window not in before and window[2].casefold() in expected
+                if matches and row.get("focused", True):
+                    return self.gui("snapshot", window)
             time.sleep(.1)
         raise RuntimeError(tr(self.cfg, "focus_changed"))
 

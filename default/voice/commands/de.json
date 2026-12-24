@@ -86,35 +86,86 @@
     "cancel": ["diktat abbrechen", "verwirf das diktat", "abbrechen"],
     "paragraph": "neuer absatz"
   },
-  "more_examples": [
-    "Agent, in diesem Fenster zeige die Schaltflächen", "Agent, auf deinem Desktop öffne den Rechner",
-    "Agent, im Browser finde die Python-Dokumentation und fasse sie zusammen",
-    "Agent, prüfe die Änderungen im Projekt", "Starte die Tests", "Aufgabenstatus",
-    "Agentenaufgabe abbrechen", "Projekt verlassen",
-    "Tippe Hallo", "Drücke Enter", "Füge die letzte Antwort ein", "Kürze den markierten Text",
-    "Entwurf starten", "Erstelle daraus eine Aufgabe für Codex", "Entwurf einfügen",
-    "Lies diese Seite", "Zeige Links", "Nächster Tab", "Erkläre diese Seite",
-    "Was ist das für ein Fehler?", "Recherchiere im Browser die MangoWC-Dokumentation",
-    "Auf dem Agenten-Desktop öffne den Browser", "Zeige Agenten-Desktop", "Öffne Freefall",
-    "Nach oben", "Fenster unten", "Fenster nach oben tauschen", "Fenster minimieren", "Fenster wiederherstellen",
-    "Verschiebe das Fenster zum nächsten Desktop",
-    "Tippe Hallo Welt", "Starte das Diktat", "Neue Zeile",
-    "Lösche das letzte Wort", "Alles markieren", "Aus der Zwischenablage einfügen",
-    "Öffne den Browser auf Arbeitsfläche acht und suche bei Google nach MangoWC",
-    "Schau auf den Bildschirm, was bedeutet dieser Fehler?", "Zum Screenshot, welche Taste ist ausgewählt?",
-    "Prüfe das Projekt, wie startet es?", "Zum Projekt, wo sind die Tests?",
-    "Steuere meinen Computer, klicke Speichern", "Zeige die letzte Antwort",
-    "Alle Antworten abbrechen", "Vergiss den Kontext",
-    "Welches Datum ist heute?", "Was ist zwei plus zwei?", "Was läuft gerade?",
-    "Zeige Timer", "Verschiebe das Fenster auf die dritte Arbeitsfläche", "Vollbild umschalten",
-    "Schließe dieses Fenster", "In diesem Fenster, zeige Elemente", "In diesem Fenster, klicke Speichern",
-    "Öffne Audioeinstellungen", "Suche auf GitHub nach Mango", "Suche auf Wikipedia nach Linux"
-  ],
-  "examples": [
-    "Lautstärke auf fünfunddreißig Prozent", "Helligkeit 70 Prozent", "Timer für fünf Minuten",
-    "Timer abbrechen", "Antwort abbrechen", "Stimme Thorsten",
-    "Wechsle zur dritten Arbeitsfläche", "Wechsle zum nächsten Desktop", "Öffne den Browser", "Starte das Terminal",
-    "Öffne Dateien", "Fokus nach rechts", "Fensterübersicht", "Ton leiser", "Helligkeit erhöhen",
-    "Nächster Titel", "Screenshot machen", "Diktat: Hallo, Welt!", "Hör auf zuzuhören"
-  ]
+  "examples": {
+    "Erste Schritte": {
+      "stop": ["Stopp"],
+      "help": ["Was kannst du?"]
+    },
+    "Apps starten": {"desktop": [
+      "Öffne den Browser", "Starte das Terminal", "Öffne Dateien", "Öffne Audioeinstellungen", "Öffne Freefall"
+    ]},
+    "Arbeitsflächen": {"desktop": [
+      "Wechsle zum nächsten Desktop", "Wechsle zum vorherigen Desktop", "Wechsle zur dritten Arbeitsfläche",
+      "Verschiebe das Fenster zum nächsten Desktop", "Verschiebe das Fenster auf die dritte Arbeitsfläche"
+    ]},
+    "Texteingabe": {
+      "desktop": [
+        "Tippe Hallo", "Tippe Hallo Welt", "Drücke Enter", "Starte das Diktat", "Neue Zeile",
+        "Lösche das letzte Wort", "Alles markieren", "Aus der Zwischenablage einfügen", "Diktat: Hallo, Welt!"
+      ],
+      "assist": ["Füge die letzte Antwort ein", "Kürze den markierten Text"]
+    },
+    "Gespräch": {
+      "help": ["Hilfe", "Was kann ich sagen?"],
+      "stop": ["Hör auf zuzuhören"],
+      "conversation": ["Antwort abbrechen", "Alle Antworten abbrechen", "Vergiss den Kontext"],
+      "answers": ["Zeige die letzte Antwort"],
+      "desktop": ["Stimme Thorsten"]
+    },
+    "Entwürfe": {
+      "desktop": ["Entwurf starten", "Entwurf einfügen"],
+      "assist": ["Erstelle daraus eine Aufgabe für Codex"]
+    },
+    "Fenster": {"desktop": [
+      "Fensterübersicht", "Fokus nach rechts", "Nach oben", "Fenster unten", "Fenster nach oben tauschen",
+      "Fenster minimieren", "Fenster wiederherstellen", "Vollbild umschalten", "Schließe dieses Fenster"
+    ]},
+    "Ton und Bildschirm": {"desktop": [
+      "Ton leiser", "Lautstärke auf fünfunddreißig Prozent", "Was läuft gerade?", "Nächster Titel",
+      "Helligkeit erhöhen", "Helligkeit 70 Prozent", "Screenshot machen"
+    ]},
+    "Zeit und Timer": {"desktop": [
+      "Wie spät ist es?", "Welches Datum ist heute?", "Timer für fünf Minuten", "Zeige Timer",
+      "Timer abbrechen"
+    ]},
+    "System und Rechnen": {"desktop": [
+      "Wie viel Arbeitsspeicher ist frei?", "Wie viel Speicherplatz ist frei?", "Was ist zwei plus zwei?"
+    ]},
+    "Suche": {
+      "desktop": [
+        "Suche auf GitHub nach Mango",
+        "Öffne den Browser auf Arbeitsfläche acht und suche bei Google nach MangoWC"
+      ],
+      "hybrid": ["Suche auf Wikipedia nach Linux"]
+    },
+    "Browser": {
+      "desktop": ["Lies diese Seite", "Zeige Links", "Nächster Tab"],
+      "assist": ["Erkläre diese Seite"]
+    },
+    "KI fragen": {"questions": ["Wie funktioniert WLAN?", "Warum ist der Himmel blau?"]},
+    "Bildschirm und Fehler": {
+      "assist": ["Was ist das für ein Fehler?"],
+      "vision": [
+        "Schau auf den Bildschirm, was bedeutet dieser Fehler?", "Zum Screenshot, welche Taste ist ausgewählt?"
+      ]
+    },
+    "Projektdateien": {"answers": ["Prüfe das Projekt, wie startet es?", "Zum Projekt, wo sind die Tests?"]},
+    "Projektagent": {"project": [
+      "Agent", "Agent, prüfe die Änderungen im Projekt", "Starte die Tests", "Projekt verlassen"
+    ]},
+    "Apps steuern": {"desktop": [
+      "In diesem Fenster, zeige Elemente", "In diesem Fenster, klicke Speichern",
+      "Steuere meinen Computer, klicke Speichern"
+    ]},
+    "Agent in Apps": {"apps": [
+      "Agent, in diesem Fenster zeige die Schaltflächen", "Agent, auf deinem Desktop öffne den Rechner"
+    ]},
+    "Agent im Browser": {"browser": ["Agent, im Browser finde die Python-Dokumentation und fasse sie zusammen"]},
+    "Agentenaufgaben": {"tasks": ["Aufgabenstatus", "Agentenaufgabe abbrechen"]},
+    "Agenten-Desktop": {
+      "desktop": ["Auf dem Agenten-Desktop öffne den Browser", "Zeige Agenten-Desktop"],
+      "hybrid": ["Recherchiere im Browser die MangoWC-Dokumentation"]
+    },
+    "Transkription": {"transcript": ["Der Zug kommt um sechs Uhr an."]}
+  }
 }

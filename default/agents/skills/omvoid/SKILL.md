@@ -63,7 +63,7 @@ the desktop. `test "Next workspace"` previews the rules without executing
 actions or calling AI. `ask` sends a real request to the active provider.
 
 Keep commands and system readings local in Private and Hybrid. The optional
-Qwen classifier only proposes actions for review. The selected AI answers
+Qwen classifier only proposes actions from the local list. The selected AI answers
 questions. Switching to Private can activate an installed Qwen while the
 external provider stays saved for Hybrid. Check both modes when changing
 routing. Run `python3 -IB -m unittest discover -s default/voice/tests` from
@@ -79,10 +79,12 @@ The temporary Mango desktop uses a fresh browser profile but runs as the same
 user. Personal phrases live in `voice-routines.json` next to `voice.json`.
 
 For app tasks use `omvoid-agent computer --help` or `omvoid-agent browser --help`.
-These commands share Voice's **Settings → Agent and permissions**. Direct reads
-and actions need local review. A control ID belongs to one focused window and
+These commands share Voice's **Settings → Agent and permissions**. Check
+**Settings → Confirmations** before testing. With confirmations off, configured
+actions and data transfers proceed immediately. Project access defaults to
+reading, with **Edits through Voice** available separately. A control ID belongs to one focused window and
 one snapshot. Pass its `revision` as `--revision VALUE` to `press` or `fill`.
-Recheck the result after each change. Never automate the review.
+Recheck the result after each change. Respect the user's confirmation setting.
 `computer run "goal"` uses the configured desktop. The `--window` flag pins the
 focused window. `browser run "goal"` uses a temporary Chromium profile via a
 private pipe. No form filling in that browser. GUI requests never inherit

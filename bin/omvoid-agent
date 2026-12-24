@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -IB
-"""Use the same reviewed actions as OMVOID Voice without opening the microphone."""
+"""Use OMVOID Voice actions, permissions and confirmation settings without the microphone."""
 import argparse
 from contextlib import closing
 import json
@@ -23,7 +23,7 @@ def parse(argv):
     tools = parser.add_subparsers(dest="tool", required=True)
     for tool in ("computer", "browser"):
         commands = tools.add_parser(tool).add_subparsers(dest="op", required=True)
-        run = commands.add_parser("run", help="Ask the selected Voice model to complete one reviewed task")
+        run = commands.add_parser("run", help="Ask the selected Voice model to complete one task")
         run.add_argument("goal")
         if tool == "browser":
             commands.add_parser("open", help="Read a public HTTPS page").add_argument("url")

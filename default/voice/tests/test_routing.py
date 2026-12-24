@@ -25,6 +25,17 @@ class VoiceRouting(unittest.TestCase):
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected process")))
         self.enterContext(patch("socket.socket", side_effect=AssertionError("unexpected network")))
 
+    def test_one_verb_for_installed_and_builtin_apps_with_spoken_pauses(self):
+        for lang, phrase, expected in (
+                ("ru", "Открой, пожалуйста, терминал и Брейв", ["launch", "app"]),
+                ("ru", "Пожалуйста, открой Брейв и терминал", ["app", "launch"]),
+                ("en", "Open Brave and terminal on workspace eight", ["workspace", "app", "launch"]),
+                ("en", "Please, open a terminal and Brave", ["launch", "app"])):
+            decision = session.route(phrase, profile(lang))
+            self.assertEqual([s["action"] for s in decision["steps"]], expected, phrase)
+        for phrase in ("Не открывай Брейв и терминал", "Открой терминал и не открывай Брейв"):
+            self.assertEqual(session.route(phrase, profile("ru"))["route"], "unknown")
+
     def test_command_routes_are_identical_for_real_recognizer_variants(self):
         for language, text, action, value in (
             ("en", "Switch to the next workspace", "workspace", "next"),
@@ -163,7 +174,7 @@ class VoiceRouting(unittest.TestCase):
             execute.assert_called_once_with(dict(route="command", action="workspace", value=3))
             answer.assert_called_once()
             self.assertEqual(answer.call_args.args[1], "Why is the sky blue?")
-            self.assertIn(call("listening", "listening", "Please repeat the command · Open mystery app.",
+            self.assertIn(call("listening", "listening", "Try saying “Help” · Open mystery app.",
                                source="Local"), ui.show.call_args_list)
             self.assertIn(call("speaking", "done", "Switch to workspace 3.", source="Local"), ui.show.call_args_list)
             self.assertIn(call("processing", "thinking", "Why is the sky blue?", source="Codex"), ui.show.call_args_list)

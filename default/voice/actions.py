@@ -286,10 +286,36 @@ def workspace_reply(text, language):
             return dict(route="command", action="workspace", value=number)
 
 
-def examples(language: str) -> list[str]:
-    rules = vocabulary(language)
-    *examples, stop = rules["examples"]
-    return [*examples, *rules["more_examples"], stop]
+def is_help(text, language):
+    key = _normalize(text)
+    return any(key == _normalize(phrase) for group in vocabulary(language)["examples"].values()
+               for phrase in group.get("help", ()))
+
+
+def example_groups(cfg):
+    """List usable phrases without running the router or inspecting the desktop."""
+    import automation
+    import tasks
+    from settings import provider
+
+    brain = provider(cfg)
+    ai = brain != "off"
+    local_input = not cfg["remote_stt"]
+    desktop = local_input and cfg["mode"] != "cloud"
+    project = tasks.agent_enabled(cfg)
+    apps = ai and automation.enabled(cfg, "window")
+    enabled = dict(stop=True, help=local_input, conversation=local_input, transcript=not local_input,
+                   desktop=desktop, hybrid=desktop and cfg["mode"] == "hybrid",
+                   questions=ai, answers=ai and local_input, assist=ai and desktop,
+                   vision=local_input and brain not in ("off", "builtin", "gemini"),
+                   project=project, apps=apps, browser=ai and automation.enabled(cfg, "browser"),
+                   tasks=project or apps)
+    groups = {}
+    for title, sections in vocabulary(cfg["language"])["examples"].items():
+        for feature, phrases in sections.items():
+            if enabled[feature]:
+                groups.setdefault(title, []).extend(phrases)
+    return groups
 
 
 def prepare(action: dict) -> list[str]:

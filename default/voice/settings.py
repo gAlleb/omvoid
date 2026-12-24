@@ -19,12 +19,14 @@ DEFAULT = dict(language="auto", reply_language="auto", profile="auto", profiles=
                mode="local", brain="off", model="", endpoint="", key_env="", effect="panel",
                idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
                smart_turn=False, interrupt=True, duck=False, speaker_interrupt=False,
-               router=False, voice_confirm=False, confirm_close=True,
+               router=False, confirmations=True, voice_confirm=False, confirm_close=True,
+               project_access="read",
                desktop_agent="ask", agent_desktop="private", agent_browser=True, agent_progress=True,
                speech_server="", remote_stt=False, server_voice="", tts_adapter="")
 CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
                mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
                desktop_agent=("ask", "off"), agent_desktop=("private", "window"),
+               project_access=("read", "edit"),
                effect=("panel", "edge", "halo", "ribbons"), brain=INTERNAL | EXTERNAL | {"off"})
 RANGES = dict(idle_timeout=(5, 600), silence_ms=(250, 2000), timeout=(1, 300), speed=(0.5, 2.0))
 
@@ -249,6 +251,9 @@ STRINGS = {
     "stopped": ("Microphone off", "Микрофон выключен", "Mikrofon aus", "Micrófono apagado"),
     "copied": ("Copied to clipboard", "Текст в буфере обмена", "Text kopiert", "Texto copiado"),
     "unknown": ("Please repeat the command", "Повтори команду", "Bitte Befehl wiederholen", "Repite el comando"),
+    "try_help": ("Try saying “Help”", "Скажи «Помощь» для примеров", "Sag „Hilfe“ für Beispiele", "Di «Ayuda» para ver ejemplos"),
+    "examples": ("Try saying “{}”. Say “Stop” to finish.", "Попробуй сказать «{}». Чтобы закончить, скажи «Стоп».",
+                 "Sag zum Beispiel „{}“. Zum Beenden sag „Stopp“.", "Prueba a decir «{}». Para terminar, di «Detente»."),
     "cancel": ("Cancel", "Отмена", "Abbrechen", "Cancelar"),
     "download": ("Download", "Скачать", "Herunterladen", "Descargar"),
     "offline_ai": ("Optional offline answers", "Ответы без интернета по желанию",

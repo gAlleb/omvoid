@@ -134,7 +134,8 @@ def web_url(step):
 
 
 def review_voice(cfg, speech, steps):
-    if not cfg.get("voice_confirm") or cfg["remote_stt"] or cfg["server_voice"] or cfg["tts_adapter"]:
+    if (cfg.get("confirmations") is False or not cfg.get("voice_confirm") or cfg["remote_stt"]
+            or cfg["server_voice"] or cfg["tts_adapter"]):
         return
     # Only fixed search destinations can share a query after spoken approval.
     if all(step["value"] in SEARCH for step in steps if step["action"] in ("control", "web")):
@@ -201,7 +202,11 @@ def run(cfg, decision, text, *, speech=None):
         return done
     if op == "models":
         import menu
-        menu.dialog(menu.labels(cfg), "OMVOID Voice", menu.model_rows(cfg, menu.labels(cfg)))
+        t = menu.labels(cfg)
+        rows = menu.model_rows(cfg, t)
+        if not cfg["confirmations"]:
+            return "\n".join(rows.values()).replace("\t", " · ")
+        menu.dialog(t, "OMVOID Voice", rows)
         return done
     if op == "timers":
         import timers
@@ -224,8 +229,7 @@ def run(cfg, decision, text, *, speech=None):
             return
         if op == "monitor" and not shutil.which("wdisplays"):
             outputs = subprocess.check_output(["wlr-randr"], text=True, timeout=3)
-            review.review(cfg, "Mango · wlr-randr", text, outputs)
-            return done
+            return review.show(cfg, "Mango · wlr-randr", text, outputs, done)
     if op in ("play", "stop", "bar", "dnd", "clear", "balanced", "saver", "performance"):
         subprocess.run(argv, check=True, timeout=5)
     else:

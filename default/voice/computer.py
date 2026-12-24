@@ -322,7 +322,7 @@ def _paste(cfg, text, dest, i, confirm_terminal):
         raise RuntimeError(_LABELS["one_line"][i])
     # Ctrl+Shift+V sends a control byte in Alacritty on a Russian keyboard.
     if app.casefold() == "alacritty":
-        if confirm_terminal is None or confirm_terminal(text) is not True:
+        if cfg.get("confirmations", True) and (confirm_terminal is None or confirm_terminal(text) is not True):
             return None
         shortcut, keys, options = "Shift+Insert", [42, 110], ["--primary"]
     else:
@@ -365,7 +365,7 @@ def after_type(cfg, dest, text):
 
 
 def press_enter(cfg, pending, window, *, confirm=None):
-    """Only Brave's verified native address bar can skip the separate confirmation."""
+    """Validate the last insertion even when the user has disabled confirmations."""
     import session
     i = LANGUAGES.index(cfg["language"])
     if not pending:
@@ -406,7 +406,7 @@ def press_enter(cfg, pending, window, *, confirm=None):
         except error:
             raise RuntimeError(_LABELS["changed"][i]) from None
 
-    if not check():
+    if not check() and cfg.get("confirmations", True):
         if confirm is None or confirm() is not True:
             return None
         check()
@@ -609,14 +609,12 @@ def run(cfg, task, text, target, *, confirm_terminal=None):
         agent = task == "computer" and re.match(_AGENT[i] + r"\b", text.strip(), re.I)
         goal = text.strip()[agent.end():].lstrip(" ,.:–—") if agent else text.strip()
         steps = [] if task == "computer" else [(task, "", text)]
-        if task == "computer" and (m := re.fullmatch(_OPEN[i], goal, re.I)):
-            literal = re.fullmatch(_TYPE[i] + r"[\s,:]+(.+)", m[2], re.I)
+        launch = re.fullmatch(_OPEN[i], goal, re.I) if task == "computer" else None
+        if launch:
+            literal = re.fullmatch(_TYPE[i] + r"[\s,:]+(.+)", launch[2], re.I)
             if not literal and not agent:
                 raise RuntimeError(label("missing"))
-            target = _launch(cfg, m[1], target, api)
-            if target is None:
-                return None
-            goal = m[2]
+            goal = launch[2]
             if literal:
                 steps = [("type", "", literal[1])]
         parts = []
@@ -626,10 +624,17 @@ def run(cfg, task, text, target, *, confirm_terminal=None):
             if not all(steps):
                 if not agent or not goal or _SECRET.search(goal):
                     raise RuntimeError(label("missing"))
+                if cfg.get("desktop_agent") == "off":
+                    import automation
+                    raise RuntimeError(automation.label(cfg, "off"))
                 if len(parts) == 1:
                     steps = []
         if len(steps) > 6:
             raise RuntimeError(label("stopped"))
+        if launch:
+            target = _launch(cfg, launch[1], target, api)
+            if target is None:
+                return None
         completed = []
         result = None
         for index in range(6):
@@ -654,7 +659,8 @@ def run(cfg, task, text, target, *, confirm_terminal=None):
                             if title and query in title.casefold()]
                 if not rows:
                     raise RuntimeError(label("missing"))
-                review.review(cfg, label("read" if op == "read" else "list"), target[0][2], "\n".join(rows)[:16000])
+                result = review.show(cfg, label("read" if op == "read" else "list"), target[0][2],
+                                     "\n".join(rows)[:16000], result)
             elif not act(controls, step):
                 return None
             elif op == "click":

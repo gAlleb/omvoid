@@ -110,7 +110,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
                 return
             if ai:
                 patch.update(brain="builtin", model="4b" if ai == 2 else "")
-    elif pending and not yes:
+    elif pending and not yes and cfg["confirmations"]:
         if set(pending) <= set(models.TURN_ASSETS):
             label = "Smart Turn 3.2"
         elif pending == [models.voice(cfg)]:
@@ -120,7 +120,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
         option = f"{tr(cfg, 'download')}  ·  {models.megabytes(pending):.1f} MB"
         if choose(cfg, "OMVOID Voice", label, [tr(cfg, "cancel"), option], gui) != 1:
             return
-    if not yes and ai_size(cfg, upgrade=True):
+    if not yes and cfg["confirmations"] and ai_size(cfg, upgrade=True):
         import local_ai
         choice = local_ai.choice(cfg) if provider(cfg) == "builtin" else (
             "qwen4" if local_ai.installed_model(cfg) == "4b" else "builtin")
@@ -189,7 +189,9 @@ def doctor(cfg):
     local_name = local_ai.NAMES["qwen4" if model == "4b" else "builtin"] if model is not None else None
     return dict(hardware=models.hardware(), recommended=dict(recognition=speech, answers=ai),
                 router=cfg["router"], local_model=local_name, remote_stt=cfg["remote_stt"],
-                voice_confirm=cfg["voice_confirm"], confirm_close=cfg["confirm_close"],
+                confirmations=cfg["confirmations"], project_access=cfg["project_access"],
+                voice_confirm=cfg["confirmations"] and cfg["voice_confirm"],
+                confirm_close=cfg["confirmations"] and cfg["confirm_close"],
                 desktop_agent=cfg["desktop_agent"], agent_desktop=cfg["agent_desktop"],
                 agent_browser=cfg["agent_browser"], agent_progress=cfg["agent_progress"],
                 idle_timeout=cfg["idle_timeout"], **sound,
@@ -237,8 +239,8 @@ def screen_region(cfg, gui=False):
         raise RuntimeError(tr(cfg, "choose"))
     if selected in ("gemini", "builtin"):
         raise RuntimeError(f"{selected} does not support screen input")
-    if choose(cfg, "OMVOID Voice", tr(cfg, "region").format(selected),
-              [tr(cfg, "cancel"), tr(cfg, "select")], gui) != 1:
+    if cfg["confirmations"] and choose(cfg, "OMVOID Voice", tr(cfg, "region").format(selected),
+                                       [tr(cfg, "cancel"), tr(cfg, "select")], gui) != 1:
         return None
     if session.locked():
         raise RuntimeError("The session is locked")
@@ -305,7 +307,7 @@ def select_brain(args):
 
 
 _SWITCHES = ("smart-turn", "interrupt", "duck", "speaker-interrupt", "router",
-             "voice-confirm", "confirm-close", "remote-stt")
+             "confirmations", "voice-confirm", "confirm-close", "remote-stt")
 
 
 def parser():
@@ -316,13 +318,13 @@ def parser():
         if name in ("start", "once", "toggle"):
             q.add_argument("--voice", choices=[v for pack in models.VOICES.values() for v in pack])
             q.add_argument("--language", choices=LANGUAGES)
-    commands.add_parser("type", help="dictate into the focused field or confirm a terminal paste by voice")
+    commands.add_parser("type", help="dictate into the focused field or terminal")
     commands.add_parser("computer", help="inspect or operate the active accessible window locally")
     commands.add_parser("project", help="ask about files in a folder you select")
     commands.add_parser("agent", help="start a project conversation with Codex or Claude").add_argument(
         "folder", nargs="?", help="project folder, otherwise open the folder chooser")
-    commands.add_parser("code", help="review proposed edits before applying them")
-    commands.add_parser("plan", help="review a plan of desktop actions before running it")
+    commands.add_parser("code", help="apply validated edits to a selected project")
+    commands.add_parser("plan", help="run a sequence of validated desktop actions")
     commands.add_parser("models", help="list local models and missing downloads without changing settings")
     q = commands.add_parser("setup", help="download local speech models and exit with the microphone off")
     q.add_argument("--yes", action="store_true", help="download the configured profile without prompts")
@@ -331,7 +333,8 @@ def parser():
         commands.add_parser(key.replace("_", "-")).add_argument("value", choices=settings.CHOICES[key])
     commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
     for name in _SWITCHES:
-        commands.add_parser(name).add_argument("value", choices=("on", "off"))
+        hint = "Off skips all Voice approvals, including actions and sharing data with AI." if name == "confirmations" else None
+        commands.add_parser(name, help=hint, description=hint).add_argument("value", choices=("on", "off"))
     for name in ("speech-server", "server-voice", "tts-adapter"):
         commands.add_parser(name).add_argument("value", help="explicit selection or off")
     commands.add_parser("server-voices", help="list voices on the configured HTTPS server")
@@ -389,10 +392,9 @@ def main(*argv, gui=False):
         output = doctor(cfg) if cmd == "doctor" else session.active() or {"state": "idle"}
         print(json.dumps(output, indent=2, ensure_ascii=False))
     elif cmd == "examples":
-        if cfg["mode"] != "cloud" and not cfg["remote_stt"]:
-            for phrase in session.routines.names():
-                print(phrase)
-        print(*actions.examples(cfg["language"]), sep="\n")
+        import menu
+        for title, phrases in menu.examples(cfg).items():
+            print(title, *("  " + phrase for phrase in phrases), "", sep="\n")
     elif cmd == "models":
         import menu
         print(menu.recommendation(cfg, menu.labels(cfg)))
@@ -448,7 +450,8 @@ def main(*argv, gui=False):
         else:
             patch = {cmd: args.value}
         new = save(patch)
-        print(new["effect"] if cmd == "effect" else
+        print(f"confirmations {args.value}" if cmd == "confirmations" else
+              new["effect"] if cmd == "effect" else
               f"{new['language']} · {new['mode']} · {provider(new)} · {models.profile(new)}")
 
 
