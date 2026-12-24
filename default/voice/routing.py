@@ -72,7 +72,7 @@ def decide(text, cfg):
     try:
         answer = local_ai.ask([dict(role="system", content=prompt), dict(role="user", content=text)],
                               min(cfg.get("timeout", 60), 8), large=model == "4b",
-                              runtime=cfg.get("_local_ai"), grammar=grammar)
+                              runtime=cfg.get("_local_ai"), grammar=grammar, tokens=12)
     except RuntimeError:
         return unknown
     if answer not in steps:

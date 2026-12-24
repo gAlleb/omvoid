@@ -14,11 +14,11 @@ Use your voice to switch workspaces, type in a focused field, set a timer or ask
 | **[Getting started](#choose-a-setup)** | [What works offline](#what-works-offline) · [First run](#first-run) · [Controls](#controls) · [How it works](#how-a-phrase-becomes-an-action) |
 | **[Voice commands](#voice-commands)** | [Workspaces](#workspaces-and-focus) · [Apps and windows](#opening-and-arranging-apps) · [Audio and brightness](#sound-brightness-and-playback) · [Timers](#timers-and-local-answers) · [OMVOID](#omvoid-settings-and-tools) · [Search](#websites-searches-and-research) · [Browser research](#browser-research-with-sources) · [Sequences](#combining-actions) · [Personal routines](#personal-routines) |
 | **[Dictation and editing](#dictation-and-editing)** | [Writing a draft](#write-a-draft-first) · [Brave, Codex Desktop and Alacritty](#brave-codex-desktop-and-alacritty) · [Selected text and replies](#selected-text-and-replies) · [Conversations](#conversations) |
-| **[Screen, apps and projects](#screen-apps-and-projects)** | [Screenshots](#ask-about-an-image) · [Explain an error](#diagnose-an-error) · [Buttons and fields](#work-with-the-focused-app) · [Pages and tabs](#browser-pages-and-tabs) · [Agent desktop](#temporary-agent-desktop) · [Code and files](#ask-about-a-project-or-edit-it) · [Project agent](#project-agent) · [Freefall and Skydive](#freefall-and-skydive) |
+| **[Screen, apps and projects](#screen-apps-and-projects)** | [Screenshots](#ask-about-an-image) · [Explain an error](#diagnose-an-error) · [Buttons and fields](#work-with-the-focused-app) · [Agent settings](#app-control-and-permissions) · [App tasks](#give-the-agent-a-task) · [Screenshots and gestures](#screenshots-and-gestures) · [Agent browser](#agent-browser) · [Pages and tabs](#browser-pages-and-tabs) · [Agent desktop](#temporary-agent-desktop) · [Code and files](#ask-about-a-project-or-edit-it) · [Project agent](#project-agent) · [Freefall and Skydive](#freefall-and-skydive) |
 | **[Speech and audio](#speech-and-audio)** | [Languages](#input-language-and-reply-language) · [Recognition](#choose-a-recognizer) · [Downloads and voices](#downloads-voices-and-disk-space) · [Pauses and interruptions](#pauses-interruptions-and-media) · [Microphone](#microphone-and-timing) · [Appearance](#appearance) |
 | **[Modes and AI models](#modes-and-ai-models)** | [Routing](#what-happens-to-a-phrase) · [Qwen](#built-in-qwen) · [Command suggestions from Qwen](#command-suggestions-from-qwen) · [Providers](#choose-a-provider) · [Keys and privacy](#keys-and-returning-to-local-use) |
 | **[Optional servers and voices](#optional-servers-and-voices)** | [Recognition or playback](#recognition-or-playback) · [Voice plug-ins](#voice-plug-ins) |
-| **[Command line and files](#command-line-and-files)** | [Offline test](#test-one-stage-at-a-time) · [Installation and storage](#installation-and-storage) · [Running a checkout](#running-a-checkout) |
+| **[Command line and files](#command-line-and-files)** | [Agent CLI](#agent-commands-in-a-terminal) · [Offline test](#test-one-stage-at-a-time) · [Installation and storage](#installation-and-storage) · [Running a checkout](#running-a-checkout) |
 | **[Troubleshooting](#troubleshooting)** | [Checking ydotoold](#checking-ydotoold) |
 
 ## Try it out
@@ -31,6 +31,7 @@ After [first run](#first-run), use local recognition, set the input language to 
 | Prepare a message for [Codex Desktop](#write-a-draft-first) | “Start a draft” → describe the problem → “Finish dictation” → “Show draft”. Close the preview. For an optional edit by your answering model, say “Turn this into a task for Codex” and review the request. When the draft is ready, click in the message box, say “Insert here” and confirm the paste. Send the message yourself. |
 | Understand a [terminal error](#diagnose-an-error) | Choose a model that accepts images. Keep the terminal focused. “What is this error?” → review the screenshot → “Why?”. To request a change, say “Can you fix it?”. Check the diagnosis, project folder and agent permissions. |
 | Give a task to a [project agent](#project-agent) | In **Hybrid** with Codex CLI or Claude CLI, say “Agent”. Choose a folder and **Read only**. “Agent, where are the tests?” → “How do I run them?” → “Leave project”. This starts a separate CLI conversation. Your open Codex Desktop chat stays untouched. |
+| Ask the [app agent](#give-the-agent-a-task) to inspect a window | Open a calculator, focus it and say “Agent, in this window, which buttons can I use to clear the display?” Review the window title and controls before sharing them with your model. |
 | Explore an [open page](#browser-pages-and-tabs) | Scroll to the passage you want. “Read this page” extracts text locally. For an explanation, say “Explain this page” and review the excerpt before sharing it with the model. “Show links” lists available destinations. |
 
 ### Choose a search method
@@ -40,6 +41,7 @@ After [first run](#first-run), use local recognition, set the input language to 
 | A tab of results | “Search the web for Mango documentation” | The [search engine](#websites-searches-and-research) in your browser. No answering model required. |
 | An explanation from Codex | “Find Mango documentation and explain how to switch windows” | In Hybrid with Codex, review the phrase and allow web search for this answer. |
 | An answer with excerpts you can check | “Research Mango documentation in the browser” | In Hybrid, a [temporary browser](#browser-research-with-sources) opens DuckDuckGo. Your chosen model receives the question and excerpts after review. Say “Show last answer” for the links. |
+| A task across several pages | “Agent, in the browser, find the Python tutorial and explain how a loop works.” | The [agent browser](#agent-browser) uses a separate profile. You review each destination. The model can choose a link, scroll or return to an earlier page. |
 
 ### What Voice remembers
 
@@ -109,7 +111,7 @@ The automatic profile with the default voice downloads about **190 MB for Englis
 | **Ctrl+Super+V** or **Dictate to clipboard** | Capture a single phrase for manual pasting. |
 | **What can I say?** | View examples for the current input language. Selecting an example does not run it. |
 | **Screen, projects and apps** | One-shot tasks and project conversations. Available after setup when Voice is idle and recognition is local. The agent entry requires Hybrid with Codex CLI or Claude CLI. |
-| **Settings** | Select languages, mode, provider, models, sound and appearance. **Diagnostics** is here too. |
+| **Settings** | Select languages, mode, provider, [agent permissions](#app-control-and-permissions), models, sound and appearance. **Diagnostics** is here too. |
 
 The first menu differs from the one you see after setup. During a conversation the home menu shows **Stop listening**. Most setting changes end the current conversation so old privacy settings cannot persist. Start listening again after saving. Appearance can change live.
 
@@ -441,6 +443,47 @@ In **Control the active window**, say “List controls”. In a conversation, pr
 
 Explicit control sequences work locally. For less structured goals a local model can choose among exposed controls one step at a time. A successful click means the press was sent. Check the result in the app. For **Plan desktop actions**, see [Combining actions](#combining-actions). A model-assisted plan asks separately before sharing the request and available actions, then again before running the proposed steps.
 
+### App control and permissions
+
+Start with **Super+Shift+V → Settings → Agent and permissions**. Use **Private** or **Hybrid** with local speech recognition. Choose **AI for tasks and answers**. This changes the model for ordinary questions too. Choose a model that can follow structured instructions. An external provider may charge for each step. For multi-step tasks try Codex in Hybrid or a capable local model. Qwen3 0.6B is limited to text and can choose the wrong action even for a short request. For predictable results use a [direct command](#work-with-the-focused-app) when you know the button name.
+
+| Setting | Default and effect |
+| --- | --- |
+| **App control** (`desktop_agent`) | **Ask every time** (`ask`). Choose **Off** to block agent tasks in apps. Direct [local commands](#work-with-the-focused-app) and [project permissions](#project-agent) are separate. |
+| **Where to work** (`agent_desktop`) | **Separate Mango desktop** (`private`). Choose **Window focused when you start speaking** (`window`) to make “Agent, on my computer…” target that window. Naming a specific destination overrides this default. |
+| **Browser with a separate profile** (`agent_browser`) | On. Turn it off to prevent the app agent from opening websites or searching in its browser. |
+| **Show progress** (`agent_progress`) | On. Shows the current step on the Voice panel. Switch it off to see a general activity indicator instead of the step number. |
+
+### Give the agent a task
+
+Start a conversation with **Super+Alt+V**. Say “Agent”, the destination and the goal **in one phrase**. “Agent” alone opens the [project workflow](#project-agent) when available.
+
+| Try saying | Where the agent can work |
+| --- | --- |
+| “Agent, in this window, find the font size setting.” | The window focused at the start of the phrase. Keep it focused. Voice can read accessible labels, press a named button or replace a field. |
+| “Agent, on your desktop, open the calculator and work out 27 times 6.” | A [temporary desktop](#temporary-agent-desktop). The agent can list and focus its windows, launch the calculator, file manager or terminal, and inspect the result. |
+| “Agent, in the browser, open docs.python.org and find the tutorial.” | A [separate browser](#agent-browser). The agent can follow links and return to pages it visited during this task. |
+
+1. **Check the goal, destination and model.** Approval covers the task and later observations, including window titles, visible text, control labels and recent steps. The model can receive updated text after each step without another preview. Close sensitive material first. The temporary desktop runs apps under your user account.
+2. **Check each proposed change.** Launching an app, pressing a button, replacing a field, sending a screenshot and opening a URL require manual confirmation. Check the target and any replacement text. A field takes one line of up to 500 characters. **Esc** declines the request. Check the result in the app.
+3. **Follow progress or stop.** Voice allows up to eight model turns including clarifications and the final reply. It stops on an invalid action or a repeated step with unchanged state. Only one app or project task runs at a time. If the agent asks a question, answer with your next phrase within 30 seconds or say “Skip question”.
+
+Say **“Task status”** for an update or **“Cancel agent task”** to stop the task and keep listening. **“Stop listening”** or **Super+Alt+V** ends Voice and closes the temporary desktop. Canceling cannot undo earlier actions.
+
+### Screenshots and gestures
+
+A model with image support can request a screenshot if the labels are insufficient. Built-in Qwen and Gemini CLI only get text. **Review the image before sending it.** A screenshot can reveal private text even when Voice skips a field. For the focused app, Voice uses `grim -T` to capture that window. Actions there use accessible controls.
+
+For gestures, leave **one window** open on the temporary desktop. Voice brings that desktop into view before capture. Keep it visible. The preview covers that whole desktop. After a screenshot, the model can propose a click, drag, scroll, **Tab**, **Escape** or an arrow key. The cyan ring marks the click or the start of a drag. A yellow ring marks the destination. Check the preview and confirm each gesture. If the window, image or position changes, Voice refuses the gesture. These controls use the temporary Mango session only. Keyboard actions need `xkbcli`.
+
+### Agent browser
+
+The app agent launches Chromium, Brave or Chrome with a temporary profile and a private control pipe. This browser starts without your everyday tabs or saved logins. If Brave asks for setup, Voice shows the agent desktop. Complete setup in Brave, then return to the Voice dialog and approve the pending URL. If setup is still in progress when you approve it, repeat your request once you finish. The profile lasts until you close the agent desktop or stop Voice.
+
+**Check each address**, including a Google search query or a return to a previous page. Even in Private mode, the browser contacts the websites you approve. Voice accepts public HTTPS names and rejects local names, literal IP addresses, embedded credentials and nonstandard ports. The address check does not verify where a domain resolves.
+
+The reader collects up to 4,000 characters and 15 links from the visible part of the page. The model receives link labels, page addresses and an excerpt of up to 2,600 characters, or up to 600 with built-in Qwen. It can scroll up or down. Form fields, editable text and sign-in actions are outside this workflow. Keep passwords, payments and private accounts out of the task. Say **“Show last answer”** to see the addresses visited. For a search where you review the excerpts before sending them, choose [browser research with sources](#browser-research-with-sources).
+
 ### Browser pages and tabs
 
 Focus Brave, Firefox, Chromium or Chrome. These commands use the browser’s AT-SPI interface. If the page is unavailable, try the [agent desktop](#temporary-agent-desktop) or [select a screen region](#ask-about-an-image).
@@ -493,7 +536,7 @@ Use **Hybrid**, local speech recognition and a [signed-in Codex CLI or Claude CL
 2. Choose a project folder. Voice rejects your entire home folder and `/`. Check the path in the Codex or Claude dialog. **Open the “Read only” drop-down directly above the buttons** and choose a level from the table below. Click **Work with an agent**. Voice asks for access when you open a project, including from the terminal.
 3. Try “Agent, where are the tests?” and then “Now explain how to run them”. Voice resumes the same CLI conversation. Ordinary follow-up questions go to the agent while the project is active. Known desktop commands still work locally.
 
-**For desktop control**, Voice has no global setting that hands your computer to Codex. The permissions below govern project files. Say “In this window, show controls” to [inspect the focused app](#work-with-the-focused-app), “On the agent desktop, open the browser” to use a [separate desktop](#temporary-agent-desktop), or [“Open Freefall”](#freefall-and-skydive) for Skydive.
+The permissions below govern project files. For an app task, use [Settings → Agent and permissions](#app-control-and-permissions) and [name a destination](#give-the-agent-a-task). For Skydive, say [“Open Freefall”](#freefall-and-skydive).
 
 | Access for this conversation | What it permits |
 | --- | --- |
@@ -848,6 +891,35 @@ Run these commands in a terminal as your desktop user. If you use a separate che
 | `omvoid-voice agent [folder]` | Start a [project agent](#project-agent). Omit the optional path to choose a folder in a dialog. |
 | `omvoid-voice waybar` | Stream status updates for the bar. Press Ctrl+C to stop the stream. |
 
+### Agent commands in a terminal
+
+Run `omvoid-agent` in Mango with [App control → Ask every time](#app-control-and-permissions). The same mode and recognition restrictions apply. These commands do not start the microphone. Only `run` needs an answering model. For the other commands, review the action or the data returned to the calling program. Lists and text use JSON.
+
+The direct computer commands below use the **currently focused window** except for `windows`, which lists all windows. A terminal can easily be that window. To give yourself time to switch, run `sleep 3 && omvoid-agent computer controls`, then focus the target app.
+
+| Command | What it does |
+| --- | --- |
+| `omvoid-agent computer windows` | List Mango windows. |
+| `omvoid-agent computer controls` | List available controls and their current IDs. |
+| `omvoid-agent computer read` | Read accessible text in the focused window. |
+| `omvoid-agent computer screenshot > window.png` | Review the focused window image and save it as a PNG. Redirection is required. Choose a new filename to avoid overwriting a file before approval. |
+| `omvoid-agent computer press 3` | Review a press on button 3. |
+| `omvoid-agent computer fill 2 "Anna"` | Review replacing the entire contents of field 2. |
+
+Use the IDs from the latest list. They can change when a dialog opens. Review the target in the confirmation window. When chaining calls, pass the `revision` returned by `controls` to `press` or `fill` with `--revision VALUE`. This stops the command if the target or controls changed. Avoid secrets in commands because your shell can save them in history.
+
+Try one command at a time. `computer run` follows **Where to work**. Add `--window` to force the focused app. `browser open` and `browser search` return the visible page or Google results as JSON. `browser run` lets the model choose the next step. Each CLI invocation closes its temporary desktop and browser profile on exit.
+
+```bash
+omvoid-agent computer run "Open the calculator and work out 27 times 6"
+omvoid-agent computer run "Find the font size setting" --window
+omvoid-agent browser open https://docs.python.org/3/
+omvoid-agent browser search "Python tutorial"
+omvoid-agent browser run "Find the Python tutorial and explain loops"
+```
+
+With **Show progress** enabled, progress goes to standard error. Type any requested clarification in the terminal. **Ctrl+C** stops the CLI task. If the browser needs first-run setup, try a [Voice conversation](#agent-browser) so the same profile stays open across requests.
+
 ### Test one stage at a time
 
 With local speech, English input and the Lessac voice installed, try this in an empty folder. The optional test uses `ffmpeg` to convert the voice output to the format required by the recognizer.
@@ -910,6 +982,7 @@ Start with **Settings → Diagnostics** or `omvoid-voice doctor`. Look at `confi
 | A review window appears or the microphone is busy | Check the listed steps. Approve the intended plan or cancel it with Esc before the next phrase. Use [explicit dictation](#dictation-and-editing) for a simple insertion. |
 | “Insert here” brought back older text | Say “Show draft”. If you need the agent’s reply, check it with “Show last answer” and say “Insert last answer”. |
 | The agent lost track of the task | Check the project name on the panel and say “Task status”. If the clarification prompt has gone, start with “Agent” and restate the task with your answer. To change permissions, say “Leave project” and select the folder again. |
+| App tasks are missing or the agent cannot press a control | Check [Agent and permissions](#app-control-and-permissions), local recognition, the answering model and the active window. Try “In this window, list controls”. If the app exposes no labels, try a [reviewed screenshot](#screenshots-and-gestures) with an image-capable model. |
 | Browser research found no readable pages | Say “Show the agent desktop”. Complete browser setup or the DuckDuckGo check. For a JavaScript-only site, open the relevant page, scroll to the text and say “On the agent desktop, explain this page”. |
 | The indicator is missing or shows the wallpaper | Check `hud`, the GTK packages and the Mango layer rule in [Appearance](#appearance). |
 

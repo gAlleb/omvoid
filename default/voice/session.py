@@ -14,6 +14,7 @@ import threading
 import time
 
 import actions
+import automation
 import brains
 import computer
 import controls
@@ -39,7 +40,8 @@ STATE = RUNTIME / "status.json"
 LOCK = RUNTIME / "session.lock"
 
 
-def route(text, cfg, *, screen=False, dictate=False, classify=False, project=False, waiting=False, observed=False):
+def route(text, cfg, *, screen=False, dictate=False, classify=False, project=False, waiting=False,
+          observed=False, desktop_reply=False):
     language = cfg["language"]
     if not transcript(text, language):
         return {"route": "unknown"}
@@ -76,11 +78,13 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False, project=Fal
                    "отмени все ответы|отмени задачи|отмени фоновые задачи",
                    "alle antworten abbrechen|aufgaben abbrechen", "cancela todas las respuestas|cancela las tareas")[i].split("|"):
             return {"route": "command", "action": "cancel_all"}
-        if project and waiting and key in ("cancel|never mind|skip question", "отмена|отмени|пропусти вопрос|неважно",
-                                           "abbrechen|frage überspringen", "cancela|omite la pregunta")[i].split("|"):
+        if waiting and key in ("cancel|never mind|skip question", "отмена|отмени|пропусти вопрос|неважно",
+                                "abbrechen|frage überspringen", "cancela|omite la pregunta")[i].split("|"):
             return dict(route="command", action="cancel_agent")
         if actions.is_cancel_answer(text, language):
             return {"route": "command", "action": "cancel_answer"}
+        if decision := automation.request(text, cfg):
+            return decision
         if cfg["mode"] != "cloud":
             if decision := tasks.session_command(key, language) or workspace.request(text, language):
                 return decision
@@ -101,7 +105,7 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False, project=Fal
                 return {"route": "answer", "provider": "codex", "topic": "research"}
             return {"route": "info", "text": tr(cfg, "research_mode", reply=True)}
         if topic := tasks.topic(key, language):
-            if project and topic in ("project", "files", "edit", "refresh"):
+            if project and not desktop_reply and topic in ("project", "files", "edit", "refresh"):
                 return dict(route="answer", provider=provider(cfg), topic="agent", clarification=waiting)
             if topic == "edit":
                 if cfg["mode"] == "cloud":
@@ -127,6 +131,8 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False, project=Fal
             if planner.repeated_launch(text, steps, language):
                 return {"route": "command", **steps[0]}
             return {"route": "plan", "steps": steps}
+        if desktop_reply:
+            return dict(route="answer", provider=provider(cfg), topic="automation", clarification=True)
         if project and waiting and tasks.agent_enabled(cfg):
             return dict(route="answer", provider=provider(cfg), topic="agent", clarification=True)
         if decision := tasks.agent_request(key, cfg, project):
@@ -373,9 +379,9 @@ def worker():
         finally:
             signal.alarm(0)
         # Bounded IPC even if a provider ignores the spoken brevity request.
-        if data["settings"].get("_rewrite"):
+        if data["settings"].get("_rewrite") or data["settings"].get("_automation"):
             if len(answer.encode()) > 24580:
-                raise RuntimeError("Edited text is too long")
+                raise RuntimeError("The model response is too long")
             result = {"answer": answer}
         else:
             result = {"answer": answer[:900]}
@@ -480,6 +486,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
     desk = workspace.Desktop()
     last_answer = draft_text = ""
     observation = None
+    requested = None
     current = None
     question_until = 0
 
@@ -539,9 +546,25 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 workspace_until = 0
                 # Never send a reply to an agent after another result replaced its question.
                 question_until = 0
+                requested = None
                 try:
                     answer = job.result()
                     asked = False
+                    if job.topic == "automation":
+                        display.send(state="hidden")
+                        step = job.automation
+                        answer = step.advance(answer)
+                        if isinstance(answer, tuple):
+                            prompt, picture, rules = answer
+                            job.close()
+                            job.start(step.model, prompt, [], picture, task=rules)
+                            job.progress = step.progress()
+                            pending, source = job.progress, job.source
+                            display.show("processing", "thinking", pending, source=source)
+                            continue
+                        if step.question:
+                            requested = step
+                            asked = True
                     if job.topic == "webread":
                         if answer is None or locked():
                             cancel(job)
@@ -630,7 +653,10 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         question_until = time.monotonic() + 30
                     if partial:
                         continue
-                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                except automation.Cancelled as error:
+                    pending, source = str(error), local
+                    display.show("speaking", "cancelled", pending, source=source)
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                     pending, source = str(error), job.source
                     display.show("error", "error", pending, source=source)
                     time.sleep(3)
@@ -656,9 +682,10 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             if turn is None and not clause:
                 if question_until and time.monotonic() >= question_until:
                     question_until = 0
+                    requested = None
                     pending = tr(cfg, "agent_ready")
                     continue
-                if ready_job() or (not locked() and any(j.topic in ("agent", "webread") for j in jobs)):
+                if ready_job() or (not locked() and any(j.topic in ("agent", "automation", "webread") for j in jobs)):
                     continue
                 break
             display.show("processing", "processing")
@@ -697,9 +724,11 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     time.sleep(1.5)
                 break
             decision = actions.workspace_reply(text, cfg["language"]) if followup else None
+            waiting = bool(question_until and (answering or now < question_until))
+            resume, requested = requested if waiting else None, None
             if not decision:
                 decision = route(text, turn_cfg, screen=image is not None, dictate=dictate, classify=True,
-                                 project=project is not None, waiting=bool(question_until and (answering or now < question_until)),
+                                 project=project is not None, waiting=waiting, desktop_reply=resume is not None,
                                  observed=observation is not None)
             question_until = 0
             # Wait once before submitting a cut-off question, so the provider
@@ -770,12 +799,14 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 display.send(state="hidden")
                 try:
                     searching = decision["value"] == "research"
+                    if decision["value"] in ("research", "run") and any(j.topic == "automation" for j in jobs):
+                        raise RuntimeError(tr(cfg, "agent_busy"))
                     if searching and (len(jobs) >= 3 or any(j.topic == "webread" for j in jobs)):
                         raise RuntimeError(tr(cfg, "busy"))
                     result = desk.run(cfg, decision)
                     if decision["value"] == "close" and result:
                         for job in jobs[:]:
-                            if job.topic == "webread":
+                            if job.topic in ("webread", "automation"):
                                 cancel(job)
                     if searching and result:
                         reader = result
@@ -805,10 +836,21 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     plan = None
                     if decision["provider"] == "off":
                         raise RuntimeError(tr(cfg, "choose"))
-                    if topic == "agent":
-                        if any(j.topic == "agent" for j in jobs):
-                            pending = tr(cfg, "agent_busy")
-                            continue
+                    if topic in ("agent", "automation") and any(j.topic in ("agent", "automation") for j in jobs):
+                        pending = tr(cfg, "agent_busy")
+                        continue
+                    if topic == "automation":
+                        if any(j.topic == "webread" for j in jobs):
+                            raise RuntimeError(tr(cfg, "busy"))
+                        display.send(state="hidden")
+                        if decision.get("clarification"):
+                            step = resume
+                            request, picture, instructions = step.reply(text)
+                        else:
+                            step = automation.Task(turn_cfg, desk, decision["scope"], decision["prompt"], window)
+                            request, picture, instructions = step.begin()
+                        reply = step.model
+                    elif topic == "agent":
                         request = decision.get("prompt", text)
                         diagnosis = decision.get("diagnosis")
                         if diagnosis:
@@ -928,13 +970,20 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         job = Answer(reply, request, history, picture, task=instructions)
                     job.plan, job.topic = plan, topic
                     job.progress = tr(cfg, "agent_busy")
+                    if topic == "automation":
+                        job.automation, job.progress = step, step.progress()
                     if topic == "rewrite":
                         job.selection = proposal[2]
                     job.speaker = speaker
                     job.history = history if remember else None
                     job.question, job.source, job.spoken = text, source, ""
                     jobs.append(job)
-                    pending = tr(cfg, "thinking") + " · " + text
+                    pending = job.progress if topic == "automation" else tr(cfg, "thinking") + " · " + text
+                except automation.Cancelled as error:
+                    pending, source = str(error), local
+                    display.show("speaking", "cancelled", pending, source=local)
+                    if once:
+                        break
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     display.pending = len(jobs)
                     pending = str(error)
@@ -976,7 +1025,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             project = None
                         pending = tr(cfg, "forgot" if action == "forget" else "cancelled")
                     elif action in ("leave_project", "cancel_agent", "agent_status"):
-                        running = next((j for j in jobs if j.topic == "agent"), None)
+                        running = next((j for j in jobs if j.topic == "agent" or
+                                        (action != "leave_project" and j.topic == "automation")), None)
                         if action == "agent_status":
                             pending = running.progress if running else tr(cfg, "agent_ready" if project else "no_context")
                             read_aloud = cfg["speak"]

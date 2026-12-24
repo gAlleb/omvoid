@@ -1,0 +1,111 @@
+#!/usr/bin/python3 -IB
+"""Use the same reviewed actions as OMVOID Voice without opening the microphone."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "default/voice"))
+import automation
+import brains
+import gui
+import local_ai
+import settings
+import windows
+import workspace
+
+
+def parse(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    tools = parser.add_subparsers(dest="tool", required=True)
+    for tool in ("computer", "browser"):
+        commands = tools.add_parser(tool).add_subparsers(dest="op", required=True)
+        run = commands.add_parser("run", help="Ask the selected Voice model to complete one reviewed task")
+        run.add_argument("goal")
+        if tool == "browser":
+            commands.add_parser("open", help="Read a public HTTPS page").add_argument("url")
+            commands.add_parser("search", help="Read a Google results page").add_argument("query")
+        else:
+            run.add_argument("--window", action="store_true", help="Work in the currently focused window")
+            for op in ("windows", "read", "controls", "screenshot", "press", "fill"):
+                p = commands.add_parser(op)
+                if op in ("press", "fill"):
+                    p.add_argument("id", type=int)
+                    p.add_argument("--revision", help="Require the window and controls returned by controls")
+                if op == "fill":
+                    p.add_argument("text")
+    return parser.parse_args(argv)
+
+
+def run(task):
+    with local_ai.runtime(task.model):
+        turn = task.begin()
+        while isinstance(turn, tuple):
+            prompt, image, rules = turn
+            if task.cfg["agent_progress"]:
+                print(task.progress(), file=sys.stderr)
+            answer = brains.ask(prompt, dict(task.model, language=task.cfg["reply_language"]), [], image, task=rules)
+            turn = task.advance(answer)
+            if task.question and sys.stdin.isatty():
+                print(turn, file=sys.stderr)
+                turn = task.reply(input())
+        return turn
+
+
+def main(argv):
+    args = parse(argv)
+    cfg = settings.load()
+    scope = "browser" if args.tool == "browser" else "window"
+    if args.tool == "computer" and args.op == "run" and not args.window:
+        scope = cfg["agent_desktop"]
+    if not automation.enabled(cfg, scope):
+        raise RuntimeError(automation.label(cfg, "off"))
+    window = windows.identity(windows.focused()) if scope == "window" else None
+    settings.RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with closing(workspace.Desktop()) as desk:
+        task = automation.Task(cfg, desk, scope, getattr(args, "goal", args.op), window)
+        task.check()
+        output = automation.label(cfg, "output")
+        if args.op == "run":
+            print(run(task))
+            return
+        if scope == "browser":
+            task.navigate(args.op, args.url if args.op == "open" else args.query)
+            result = task.state
+        elif args.op == "windows":
+            result = [dict(app=w["window"][2], title=w["title"], focused=w["focused"]) for w in gui.list_windows()]
+        elif args.op == "screenshot":
+            if sys.stdout.isatty():
+                raise ValueError("Redirect standard output to a PNG file")
+            image = gui.screenshot(window)
+            task.confirm(output, "PNG", image)
+            sys.stdout.buffer.write(image)
+            return
+        else:
+            task.state = gui.snapshot(cfg, window)
+            if args.op in ("press", "fill"):
+                if args.revision is not None and task.state["_revision"] != args.revision:
+                    raise RuntimeError(settings.tr(cfg, "focus_changed"))
+                task.control(args.op, args.id, getattr(args, "text", ""))
+                print('{"ok":true}')
+                return
+            key = "text" if args.op == "read" else "controls"
+            result = {"title": task.state["title"], key: task.state[key]}
+            if key == "controls":
+                result["revision"] = task.state["_revision"]
+        data = json.dumps(result, indent=2, ensure_ascii=False)
+        task.confirm(output, data)
+        print(data)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        main(sys.argv[1:])
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(130)
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

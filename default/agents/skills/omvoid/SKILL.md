@@ -78,6 +78,16 @@ the session lock. Use temporary projects and simulated CLI events for tests.
 The temporary Mango desktop uses a fresh browser profile but runs as the same
 user. Personal phrases live in `voice-routines.json` next to `voice.json`.
 
+For app tasks use `omvoid-agent computer --help` or `omvoid-agent browser --help`.
+These commands share Voice's **Settings → Agent and permissions**. Direct reads
+and actions need local review. A control ID belongs to one focused window and
+one snapshot. Pass its `revision` as `--revision VALUE` to `press` or `fill`.
+Recheck the result after each change. Never automate the review.
+`computer run "goal"` uses the configured desktop. The `--window` flag pins the
+focused window. `browser run "goal"` uses a temporary Chromium profile via a
+private pipe. No form filling in that browser. GUI requests never inherit
+project permissions. Test with synthetic windows and pages, never personal tabs.
+
 ## Conventions that apply everywhere
 
 **Every executable is `bin/omvoid-<verb>-<noun>`**, no extension, `chmod +x`.

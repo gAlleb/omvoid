@@ -37,7 +37,7 @@ _EDITS = {
 }
 _THEN = (r"(?:and )?then", r"(?:а )?(?:затем|потом)", r"(?:und )?dann", r"(?:y )?(?:luego|después)")
 _NUMBER = ("number", "номер", "nummer", "número")
-_SECRET = re.compile(r"pass(?:word|phrase|code|wd|wort)|\b(?:pin|otp|cvc|cvv|2fa|tan|secret|token)\b|one.time|"
+_SECRET = re.compile(r"pass(?:word|phrase|code|wd|wort)|\b(?:pin|otp|cvc|cvv|2fa|tan|secret|token)\b|one.time|api[ _-]?key|"
                      r"(?:verification|security|auth|sicherheits) ?code|card number|kartennummer|"
                      r"парол|пин.код|код (?:подтверждения|безопасности)|номер карты|одноразов|"
                      r"contraseña|código (?:de seguridad|de verificación)|número de tarjeta", re.I)
@@ -179,7 +179,7 @@ def _api():
         raise RuntimeError("Voice needs at-spi2-core and python3-gobject") from None
 
 
-def _frame(api, *, initial=False, browser=False):
+def _frame(api, *, initial=False, browser=False, title=None):
     import session
     if session.locked():
         raise RuntimeError("The session is locked")
@@ -190,6 +190,15 @@ def _frame(api, *, initial=False, browser=False):
     desktop.clear_cache()
     candidates = [frame for app in _children(desktop) if app.get_process_id() == window[1] for frame in _children(app)]
     frames = [frame for frame in candidates if frame.get_state_set().contains(api.StateType.ACTIVE)]
+    if title is not None and len(candidates) > 1 and len(frames) == 1 and frames[0].get_name() != title:
+        raise RuntimeError("The accessibility focus is stale")
+    # A headless Mango seat may have compositor focus without keyboard focus.
+    # Never infer the target from an app name or PID alone.
+    if (title and not frames and len(candidates) == 1 and candidates[0].get_name() == title
+            and candidates[0].get_state_set().contains(api.StateType.SHOWING)):
+        clients = windows._mmsg("get", "all-clients").get("clients", [])
+        if [windows.identity(c) for c in clients if c.get("pid") == window[1]] == [window]:
+            frames = candidates
     # Chromium on Wayland can mark a child focused without marking its frame active.
     if browser and not frames and len(candidates) == 1:
         stack, deadline = candidates.copy(), time.monotonic() + 2
@@ -209,8 +218,8 @@ def _frame(api, *, initial=False, browser=False):
     return window, frames[0]
 
 
-def _snapshot(api, *, initial=False, editable=False):
-    window, frame = _frame(api, initial=initial)
+def _snapshot(api, *, initial=False, editable=False, title=None):
+    window, frame = _frame(api, initial=initial, title=title)
     if frame is None:
         return (window, None, None, ()), [], []
     stack, focus, controls, labels = [frame], [], [], []
@@ -235,9 +244,11 @@ def _snapshot(api, *, initial=False, editable=False):
             continue
         if role in ("text", "entry", "document-text", "editbar", "paragraph"):
             attrs = node.get_attributes()
-            name = node.get_name() or attrs.get("placeholder-text", "")
-            if (_SECRET.search(name) or any(str(attrs.get(k)).casefold() in ("password", "one-time-code", "cc-number", "cc-csc")
-                                           for k in ("text-input-type", "html-input-type", "type", "autocomplete"))):
+            placeholder = attrs.get("placeholder-text") or ""
+            name = node.get_name() or placeholder
+            if (_SECRET.search(name) or _SECRET.search(placeholder)
+                    or any(re.search(r"password|one-time-code|cc-(number|csc|exp)", str(attrs.get(k)), re.I)
+                           for k in ("text-input-type", "html-input-type", "type", "autocomplete"))):
                 continue
             if states(api.StateType.EDITABLE):
                 controls.append(("field", name, node))
@@ -251,6 +262,17 @@ def _snapshot(api, *, initial=False, editable=False):
     if stack or window != windows.identity(windows.focused()):
         raise RuntimeError("Window changed or too many controls")
     return (window, frame.app.bus_name, frame.path, tuple(focus)), controls, labels
+
+
+def _usable(api, kind, node):
+    states = node.get_state_set().contains
+    # GTK 4 reports SENSITIVE without ENABLED, including in GNOME Calculator.
+    if not (states(api.StateType.ENABLED) or
+            node.get_attributes().get("toolkit") == "GTK" and states(api.StateType.SENSITIVE)):
+        return False
+    if kind == "button":
+        return node.get_action_iface() and node.get_n_actions() == 1
+    return kind == "field" and node.get_editable_text_iface() and node.get_text_iface()
 
 
 def _field(api, snapshot, controls, i, *, allow_paste=False):
@@ -518,12 +540,7 @@ def run(cfg, task, text, target, *, confirm_terminal=None):
         if len(matches) != 1:
             raise RuntimeError(label("missing"))
         n, title, node = matches[0]
-        if not node.get_state_set().contains(api.StateType.ENABLED):
-            raise RuntimeError(label("missing"))
-        if op == "click":
-            if not node.get_action_iface() or node.get_n_actions() != 1:
-                raise RuntimeError(label("missing"))
-        elif not node.get_editable_text_iface() or not node.get_text_iface():
+        if not _usable(api, kind, node):
             raise RuntimeError(label("missing"))
         return n, title, node, 0, 0
 

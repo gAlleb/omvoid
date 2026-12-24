@@ -48,6 +48,46 @@ class Conversations(unittest.TestCase):
         self.speech.listen.side_effect = audio()
         session.conversation(self.cfg, self.ui, False, None)
 
+    def test_app_agent_reobserves_between_steps_and_only_speaks_the_result(self):
+        self.cfg.update(speak=True, interrupt=False)
+        self.speech.say.return_value = None
+        job = Mock()
+        job.result.side_effect = ['{"press":1}', '{"done":"It is on."}']
+        self.answer.side_effect = [job]
+        frame = dict(window=[4, 12, "demo", "token"], title="Form", text="Off",
+                     controls=[dict(id=1, name="Switch", kind="button")], _revision="id")
+        focus = dict(id=4, pid=12, appid="demo", foreign_toplevel_id="token")
+
+        def capture():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Agent, in this window turn it on", False)})
+
+        with patch("windows.focused", return_value=focus), patch("review.review", return_value=True), \
+                patch("gui.perform") as perform, patch("gui.snapshot", side_effect=[frame, dict(frame, text="On")]):
+            self.converse(capture, "Stop")
+        perform.assert_called_once()
+        self.assertIn("Off", self.answer.call_args.args[1])
+        self.assertFalse(job.start.call_args.args[0]["speak"])
+        self.assertIn("On", job.start.call_args.args[1])
+        self.assertEqual(job.start.call_args.args[2], [])
+        self.speech.say.assert_called_once_with("It is on.")
+        self.assertEqual(job.close.call_count, 2)
+
+    def test_browser_clarification_does_not_authorize_project_or_start_new_task(self):
+        first, next_job = Mock(), Mock()
+        first.result.return_value = '{"question":"Which language?"}'
+        next_job.ready.return_value = False
+        self.answer.side_effect = [first, next_job]
+        with patch("review.review", return_value=True) as review, patch("tasks.open_agent") as project:
+            self.converse("Agent, in the browser find documentation", "Python", "Task status",
+                          "Cancel agent task", "Stop")
+        project.assert_not_called()
+        review.assert_called_once()
+        self.assertIn("Python", self.answer.call_args.args[1])
+        self.assertNotIn("_agent", self.answer.call_args.args[0])
+        next_job.close.assert_called_once()
+        self.assertFalse(self.ui.pending)
+
     def test_project_turns_resume_after_local_commands_and_end_on_leave(self):
         self.cfg.update(language="ru")
         work = dict(root=str(self.home), access="ask", session_id=None)

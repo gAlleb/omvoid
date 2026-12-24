@@ -421,15 +421,16 @@ def ask(text: str, settings: dict, history: list[dict], image: bytes | None = No
             if image is not None:
                 raise RuntimeError("Qwen3 supports text only")
             import local_ai
-            answer = local_ai.ask(messages, timeout, large=model == "4b", emit=emit, runtime=settings.get("_local_ai"))
+            answer = local_ai.ask(messages, timeout, large=model == "4b", emit=emit,
+                                  runtime=settings.get("_local_ai"), grammar=settings.get("_grammar"))
         else:
             call = _cli if brain in _CLI else _http
             answer = call(brain, model, settings, messages, image, timeout, emit=emit)
         if not isinstance(answer, str) or not answer.strip():
             raise RuntimeError("The model returned no text")
         if task:
-            # Some providers wrap an otherwise exact JSON array in one Markdown fence.
-            fence = re.fullmatch(r"```(?:json)?\s*(\[.*\])\s*```", answer.strip(), re.S | re.I)
+            # Some providers wrap an otherwise exact JSON result in one Markdown fence.
+            fence = re.fullmatch(r"```(?:json)?\s*(\[.*\]|\{.*\})\s*```", answer.strip(), re.S | re.I)
             if fence:
                 return fence[1]
         return answer.strip()

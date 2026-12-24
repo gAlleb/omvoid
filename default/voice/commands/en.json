@@ -87,6 +87,8 @@
     "paragraph": "new paragraph"
   },
   "more_examples": [
+    "Agent, in this window list the buttons", "Agent, on your desktop open the calculator",
+    "Agent, in the browser find and summarize the Python documentation",
     "Agent, check for changes in this project", "Run the tests", "Task status",
     "Cancel agent task", "Leave project",
     "Type hello", "Press Enter", "Insert the last answer", "Shorten the selected text",

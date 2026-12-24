@@ -12,7 +12,7 @@ import brains
 import local_ai
 import models
 import session
-from settings import CHOICES, EXTERNAL, INTERNAL, language_profile, load, provider, tr, user_effects
+from settings import CHOICES, EXTERNAL, INTERNAL, language_profile, load, provider, source_name, tr, user_effects
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +35,24 @@ LABELS = {
     "dictate": ("Dictate to clipboard", "Диктовать в буфер обмена",
                 "In die Zwischenablage diktieren", "Dictar al portapapeles"),
     "settings": ("Settings", "Настройки", "Einstellungen", "Ajustes"),
+    "permissions": ("Agent and permissions", "Агент и разрешения", "Agent und Berechtigungen", "Agente y permisos"),
+    "agent_model": ("AI for tasks and answers", "ИИ для задач и ответов",
+                    "KI für Aufgaben und Antworten", "IA para tareas y respuestas"),
+    "desktop_agent": ("App control", "Управление приложениями", "App-Steuerung", "Control de aplicaciones"),
+    "ask": ("Ask every time", "Спрашивать каждый раз", "Jedes Mal fragen", "Preguntar siempre"),
+    "agent_desktop": ("Where to work", "Где выполнять задачи", "Arbeitsbereich", "Dónde trabajar"),
+    "private": ("Separate Mango desktop", "Отдельный стол Mango", "Eigener Mango-Desktop", "Escritorio Mango aparte"),
+    "window": ("Window focused when you start speaking", "Активное окно в начале фразы",
+               "Aktives Fenster zu Beginn der Anfrage", "Ventana activa al empezar a hablar"),
+    "agent_browser": ("Browser with a separate profile", "Браузер с отдельным профилем",
+                      "Browser mit eigenem Profil", "Navegador con perfil independiente"),
+    "agent_progress": ("Show progress", "Показывать ход работы", "Fortschritt anzeigen", "Mostrar progreso"),
+    "open_project": ("Open project and choose permissions…", "Открыть проект и выбрать права…",
+                     "Projekt öffnen und Rechte wählen…", "Abrir proyecto y elegir permisos…"),
+    "permissions_hint": ("Voice asks before controlling your window or opening a browser.\nChoose file permissions when opening a project.",
+                         "Подтверждай доступ к окну и запуск браузера каждый раз.\nПрава на файлы выбираешь при открытии проекта.",
+                         "Aktives Fenster und Browserstart jedes Mal bestätigen.\nDateirechte beim Öffnen des Projekts wählen.",
+                         "Confirma cada uso de la ventana activa o inicio del navegador.\nElige permisos de archivo al abrir un proyecto."),
     "advanced": ("Advanced", "Дополнительно", "Erweitert", "Avanzado"),
     "router": ("Command suggestions from Qwen", "Подсказки Qwen для команд",
                "Befehlsvorschläge von Qwen", "Sugerencias de comandos de Qwen"),
@@ -569,6 +587,7 @@ def home(cfg, t, names, freefall):
 
 def menu(cfg, save, run):
     page, selected = "home", None
+    settings_pages = ("speech", "models", "permissions", "advanced")
     custom = {name: path.stem for name, path in user_effects().items()}
     while True:
         language = cfg["language"]
@@ -599,10 +618,25 @@ def menu(cfg, save, run):
                         "effect": t["effect"] + "\t" + t[cfg["effect"]],
                         "mode": t["mode"] + "\t" + t[cfg["mode"]],
                         "brain": t["brain"] + "\t" + names[answer_key(cfg)],
+                        "permissions": t["permissions"] + "…",
                         "models": t["models"] + "…", "advanced": t["advanced"] + "…", "doctor": t["doctor"]}
                 hint = t[cfg["mode"] + "_info"]
                 if cfg["server_voice"] or cfg["remote_stt"]:
                     hint = tr(cfg, "remote_input" if cfg["remote_stt"] else "remote_output")
+            elif page == "permissions":
+                model = source_name(cfg) if provider(cfg) != "off" else t["off"]
+                rows = {"brain": t["agent_model"] + "\t" + model}
+                if cfg["remote_stt"] or cfg["mode"] == "cloud":
+                    hint = t["remote_warning" if cfg["remote_stt"] else "cloud_info"]
+                else:
+                    hint = t["permissions_hint"]
+                    for option in ("desktop_agent", "agent_desktop"):
+                        rows[option] = t[option] + "\t" + t[cfg[option]]
+                    for option in ("agent_browser", "agent_progress"):
+                        rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
+                    if session.tasks.agent_enabled(cfg) and models.installed("silero") and not session.active():
+                        rows["agent"] = t["open_project"]
+                hint += "\nSuper+Alt+V — " + t["stop"]
             elif page == "advanced":
                 import speech_io
                 rows = {}
@@ -640,9 +674,9 @@ def menu(cfg, save, run):
             rows["back"] = t["previous"]
             key = dialog(t, t[page], rows, hint, selected=selected)
         if not key or key == "back":
-            page, selected = ("settings", page) if page in ("speech", "models", "advanced") else ("home", None)
+            page, selected = ("settings", page) if page in settings_pages else ("home", None)
             continue
-        if key in ("tasks", "settings", "speech", "models", "advanced"):
+        if key in ("tasks", "settings", *settings_pages):
             page, selected = key, None
             continue
         selected = key
@@ -716,7 +750,7 @@ def menu(cfg, save, run):
                 continue
             patch = dict(remote_stt=not cfg[key], server_voice="", tts_adapter="")
         elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn", "router",
-                     "voice_confirm", "confirm_close"):
+                     "voice_confirm", "confirm_close", "agent_browser", "agent_progress"):
             patch = {key: not cfg[key]}
         else:
             inputs = {}
@@ -725,6 +759,8 @@ def menu(cfg, save, run):
                 inputs[code] = name + " · " + models.RECOGNIZERS[model]
             choices = {"language": inputs, "reply_language": {"auto": t["auto"], **LANGUAGES},
                        "profile": profiles, "voice": voices,
+                       "desktop_agent": {v: t[v] for v in CHOICES["desktop_agent"]},
+                       "agent_desktop": {v: t[v] for v in CHOICES["agent_desktop"]},
                        "effect": {effect: t[effect] for effect in (*CHOICES["effect"], *custom)},
                        "mode": {mode: t[mode] + " · " + t[mode + "_info"]
                                 for mode in ("local", "hybrid", "cloud")}}
@@ -736,7 +772,7 @@ def menu(cfg, save, run):
                 for voice in models.VOICES[cfg["reply_language"]]:
                     voices[voice] += "\t" + model_status(cfg, t, voice)
             value = dialog(t, t[key], choices[key], selected=cfg[key])
-            if not value or (key == "mode" and value == cfg[key]):
+            if not value or (key in ("mode", "desktop_agent", "agent_desktop") and value == cfg[key]):
                 continue
             patch = choose_voice(cfg, t, value) if key == "voice" and value != "auto" else {key: value}
             if key == "voice" and value == "auto":

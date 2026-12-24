@@ -57,7 +57,7 @@ class Rewrite(unittest.TestCase):
     def test_review_only_selection_and_replace_only_approved_range(self):
         _, value, selected = self.prepare()
         self.assertEqual(value, "bad")
-        self.assertNotIn("private", str(self.review.call_args))
+        self.assertNotIn("private", str((self.review.call_args.args[1:], self.review.call_args.kwargs)))
         self.assertIn("Russian", self.review.call_args.kwargs["details"])
         self.assertTrue(rewrite.apply(self.cfg, selected, '["плохо"]'))
         self.assertEqual(self.review.call_count, 2)

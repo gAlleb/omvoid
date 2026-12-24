@@ -240,9 +240,9 @@ def runtime(cfg):
                     proc.wait()
 
 
-def _completion(path, prompt, timeout, emit, grammar):
+def _completion(path, prompt, timeout, emit, grammar, tokens):
     payload = dict(prompt=prompt, stream=bool(emit), cache_prompt=True, seed=42,
-                   temperature=0 if grammar else 0.2, n_predict=12 if grammar else 128)
+                   temperature=0 if grammar else 0.2, n_predict=tokens)
     if grammar:
         payload["grammar"] = grammar
     deadline = time.monotonic() + timeout
@@ -296,7 +296,7 @@ def _prompt(messages):
     return system + "".join(reversed(turns)) + "<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
 
-def ask(messages: list[dict], timeout: int, *, large=False, emit=None, runtime=None, grammar=None) -> str:
+def ask(messages: list[dict], timeout: int, *, large=False, emit=None, runtime=None, grammar=None, tokens=128) -> str:
     """Use the existing conversation when available, otherwise one bounded offline run."""
     from brains import _run
 
@@ -307,14 +307,14 @@ def ask(messages: list[dict], timeout: int, *, large=False, emit=None, runtime=N
     args = [str(_BIN / "llama-completion"), "--offline", "--model", str(weights(large)[0]),
             "--file", "/dev/stdin", "--no-conversation", "--no-escape", "--no-display-prompt",
             "--no-warmup", "--simple-io", "--no-perf", "--color", "off",
-            "--ctx-size", "4096", "--n-predict", "128", "--threads", str(min(4, len(os.sched_getaffinity(0)))),
+            "--ctx-size", "4096", "--n-predict", str(tokens), "--threads", str(min(4, len(os.sched_getaffinity(0)))),
             "--temp", "0.2", "--seed", "42"]
     prompt = _prompt(messages)
     if grammar:
-        args += ["--grammar", grammar, "--temp", "0", "--n-predict", "12"]
+        args += ["--grammar", grammar, "--temp", "0"]
     try:
         if runtime and runtime[0] == ("4b" if large else ""):
-            answer = _completion(runtime[1], prompt, timeout, emit, grammar)
+            answer = _completion(runtime[1], prompt, timeout, emit, grammar, tokens)
         else:
             answer = _run(args, prompt, _BIN, _ENV, timeout, emit=emit)
     except (subprocess.TimeoutExpired, TimeoutError):

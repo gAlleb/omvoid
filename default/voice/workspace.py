@@ -57,6 +57,7 @@ def request(text, language):
 class Desktop:
     proc = None
     tmp = None
+    browser = None
 
     def start(self):
         if not os.getenv("WAYLAND_DISPLAY") or not os.getenv("XDG_RUNTIME_DIR"):
@@ -102,8 +103,19 @@ class Desktop:
             raise RuntimeError("Agent desktop changed")
         if show or current.get("is_minimized") is False:
             windows.dispatch("focusid" if show else "minimized", f"client,{ident}")
+        if show and not current.get("is_visible"):
+            # A hidden Wayland output cannot supply a frame until Mango has mapped it again.
+            for _ in range(20):
+                time.sleep(.05)
+                current = windows._mmsg("get", "client", str(ident))
+                if current.get("is_visible") and windows.identity(current) == self.window:
+                    return
+            raise RuntimeError("Cannot show the agent desktop")
 
     def close(self):
+        if self.browser is not None:
+            self.browser.close()
+            self.browser = None
         if self.proc:
             for proc in [*self.apps, self.proc]:
                 if proc.poll() is None:
@@ -118,6 +130,23 @@ class Desktop:
         if self.tmp:
             self.tmp.cleanup()
             self.tmp = None
+
+    def ensure(self, *, show=False):
+        if self.proc and self.proc.poll() is not None:
+            self.close()
+        if not self.proc:
+            try:
+                self.start()
+                if not show:
+                    self.visible(False)
+            except BaseException:
+                self.close()
+                raise
+
+    def launch(self, argv):
+        self.apps = [p for p in self.apps if p.poll() is None]
+        self.apps.append(subprocess.Popen(argv, env=self.env, cwd=self.tmp.name, start_new_session=True,
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     def run(self, cfg, decision):
         import session
@@ -143,13 +172,7 @@ class Desktop:
                 return
             if session.locked():
                 return
-            try:
-                self.start()
-                if op != "show":
-                    self.visible(False)
-            except BaseException:
-                self.close()
-                raise
+            self.ensure(show=op == "show")
         if op in ("run", "research"):
             if op == "research":
                 step, url = {}, webread.search_url(decision["query"])
@@ -159,14 +182,8 @@ class Desktop:
             if step.get("action") == "launch" or url:
                 app = "browser" if url else step["value"]
                 if app == "browser":
-                    names = ("chromium", "brave-browser", "brave", "brave-origin-nightly", "google-chrome-stable")
-                    binary = next((n for n in names if shutil.which(n, path=self.env["PATH"])), None)
-                    if not binary:
-                        raise RuntimeError("Chromium or Brave required")
-                    argv = [binary, "--ozone-platform=wayland", "--no-first-run", "--no-default-browser-check",
-                            "--disable-sync", "--incognito", "--password-store=basic", "--force-renderer-accessibility",
-                            "--user-data-dir=" + self.tmp.name + "/browser",
-                            url or "about:blank"]
+                    from browser import command
+                    argv = command(self.tmp.name + "/browser") + ["--force-renderer-accessibility", url or "about:blank"]
                 elif app in ("calculator", "terminal", "files"):
                     argv = actions.prepare(step)
                 else:
@@ -175,9 +192,7 @@ class Desktop:
                 content = decision["query"] + "\n\n" + url if op == "research" else url
                 if (url and not review.review(cfg, tr(cfg, "desk"), message, content, tr(cfg, "execute"))) or session.locked():
                     return
-                self.apps = [p for p in self.apps if p.poll() is None]
-                self.apps.append(subprocess.Popen(argv, env=self.env, cwd=self.tmp.name, start_new_session=True,
-                                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                self.launch(argv)
                 if op == "research":
                     # Keep the browser under Desktop.close(). Only the reader belongs to the answer queue.
                     info = {key: cfg[key] for key in ("mode", "language", "reply_language", "brain")}

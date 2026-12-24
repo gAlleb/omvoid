@@ -29,7 +29,7 @@ class VoiceActions(unittest.TestCase):
                         seen.add((decision.get("topic") or decision.get("action"), decision.get("value")))
                         if decision.get("topic"):
                             self.assertIn(decision["topic"], ("screen", "image", "project", "files", "agent",
-                                                              "page", "rewrite", "focus", "draft"))
+                                                              "page", "rewrite", "focus", "draft", "automation"))
                             self.assertEqual(decision["provider"], "codex")
                             self.assertEqual(decision["route"], "answer")
                         elif decision["route"] == "plan":
@@ -41,7 +41,7 @@ class VoiceActions(unittest.TestCase):
                     action = actions.parse(text, lang)
                     if action["action"] not in ("cancel_answer", "voice"):
                         self.assertTrue(actions.prepare(action))
-            self.assertLessEqual({("focus", None), ("draft", "start"), ("draft", "agent"),
+            self.assertLessEqual({("focus", None), ("automation", None), ("draft", "start"), ("draft", "agent"),
                                   ("draft", "insert"), ("desk", "research")}, seen, lang)
 
     def test_exact_levels_spoken_and_numeric(self):

@@ -94,6 +94,51 @@ class VoiceMenu(unittest.TestCase):
             if installed:
                 self.assertIn("Codex CLI", root.args[3])
 
+    def test_agent_permissions_are_scoped_and_validated(self):
+        with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop") as stop:
+            cfg = settings.load({"language": "ru", "confirm_close": False})
+            defaults = dict(desktop_agent="ask", agent_desktop="private", agent_browser=True, agent_progress=True)
+            self.assertEqual({key: cfg[key] for key in defaults}, defaults)
+            choices = ["settings", "permissions", "agent_desktop", "window", "agent_browser", "agent_progress",
+                       "desktop_agent", "off", "desktop_agent", "off", "agent_desktop", None, "back", None, None]
+            with patch("menu.dialog", side_effect=choices) as dialog:
+                menu.menu(cfg, main.menu_save, Mock())
+            self.assertEqual(stop.call_count, 4)
+            self.assertEqual(settings.load(), dict(cfg, desktop_agent="off", agent_desktop="window",
+                                                   agent_browser=False, agent_progress=False))
+            self.assertEqual(tuple(dialog.call_args_list[3].args[2]), ("private", "window"))
+            self.assertEqual(tuple(dialog.call_args_list[7].args[2]), ("ask", "off"))
+            self.assertEqual(dialog.call_args_list[-2].kwargs["selected"], "permissions")
+            for key, value in (("desktop_agent", "always"), ("agent_desktop", "screen"),
+                               ("agent_browser", 1), ("agent_progress", "off")):
+                with self.assertRaises(ValueError):
+                    settings.load({key: value})
+
+    def test_agent_menu_reuses_provider_and_project_choices(self):
+        self.enterContext(patch("models.installed", return_value=True))
+        active = self.enterContext(patch("session.active", return_value={}))
+        for language in settings.LANGUAGES:
+            cfg = settings.resolve(dict(language=language, mode="hybrid", brain="codex"))
+            run, save = Mock(return_value=None), Mock()
+            with patch("menu.provider_settings", return_value=None) as choose, \
+                    patch("menu.dialog", side_effect=["settings", "permissions", "brain", "agent"]) as dialog:
+                menu.menu(cfg, save, run)
+            _, options, page, _ = dialog.call_args_list
+            self.assertIn(page.args[1], options.args[2]["permissions"])
+            self.assertIn("Super+Alt+V", page.args[3])
+            self.assertIn("Codex", page.args[2]["brain"])
+            self.assertIn("agent", page.args[2])
+            choose.assert_called_once()
+            run.assert_called_once_with("agent")
+            save.assert_not_called()
+        for change in ({"mode": "cloud"}, {"remote_stt": True}, {}):
+            active.return_value = {} if change else {"state": "listening"}
+            with patch("menu.dialog", side_effect=["settings", "permissions", None, None, None]) as dialog:
+                menu.menu(dict(cfg, **change), save, run)
+            rows = dialog.call_args_list[2].args[2]
+            self.assertNotIn("agent", rows)
+            self.assertEqual("desktop_agent" in rows, not change)
+
     def test_silence_menu_preserves_custom_values_and_distinguishes_zero_from_escape(self):
         with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop") as stop:
             cfg = settings.load({"language": "ru", "idle_timeout": 90})

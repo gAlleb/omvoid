@@ -84,7 +84,7 @@ def _fill(view, content, diff):
 
 
 def review(cfg, title: str, message: str, content: str, accept: str | None = None, *,
-           diff=False, speech=None, details=None, choices=None, image=None) -> bool | str:
+           diff=False, speech=None, details=None, choices=None, image=None, points=None) -> bool | str:
     Gdk, Gtk, Pango = _gtk()
     dialog = Gtk.Dialog(title="OMVOID Voice", modal=True, resizable=False)
     try:
@@ -148,6 +148,22 @@ def review(cfg, title: str, message: str, content: str, accept: str | None = Non
             w, h = frame.get_width(), frame.get_height()
             scale = min(1, 660 / w, 300 / h)
             preview = frame.scale_simple(max(1, int(w * scale)), max(1, int(h * scale)), GdkPixbuf.InterpType.BILINEAR)
+            if points:
+                # Annotate only the scaled preview. The input check needs the original pixels.
+                import cairo
+                surface = Gdk.cairo_surface_create_from_pixbuf(preview, 1, None)
+                pen = cairo.Context(surface)
+                for i, (x, y) in enumerate(zip(points[::2], points[1::2])):
+                    if not (type(x) is type(y) is int and 0 <= x < w and 0 <= y < h):
+                        raise ValueError("Invalid pointer location")
+                    pen.arc(x * scale, y * scale, 8, 0, 6.284)
+                    pen.set_source_rgb(0, 0, 0)
+                    pen.set_line_width(5)
+                    pen.stroke_preserve()
+                    pen.set_source_rgb(*((1, .75, .1) if i else (0, 1, 1)))
+                    pen.set_line_width(3)
+                    pen.stroke()
+                preview = Gdk.pixbuf_get_from_surface(surface, 0, 0, preview.get_width(), preview.get_height())
             buf = view.get_buffer()
             buf.insert_pixbuf(buf.get_end_iter(), preview)
         if speech:

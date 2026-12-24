@@ -190,6 +190,8 @@ def doctor(cfg):
     return dict(hardware=models.hardware(), recommended=dict(recognition=speech, answers=ai),
                 router=cfg["router"], local_model=local_name, remote_stt=cfg["remote_stt"],
                 voice_confirm=cfg["voice_confirm"], confirm_close=cfg["confirm_close"],
+                desktop_agent=cfg["desktop_agent"], agent_desktop=cfg["agent_desktop"],
+                agent_browser=cfg["agent_browser"], agent_progress=cfg["agent_progress"],
                 idle_timeout=cfg["idle_timeout"], **sound,
                 at_spi=accessibility, duck=cfg["duck"], speaker_interrupt=cfg["speaker_interrupt"],
                 language=cfg["language"], reply_language=cfg["reply_language"],

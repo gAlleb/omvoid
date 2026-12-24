@@ -20,9 +20,11 @@ DEFAULT = dict(language="auto", reply_language="auto", profile="auto", profiles=
                idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
                smart_turn=False, interrupt=True, duck=False, speaker_interrupt=False,
                router=False, voice_confirm=False, confirm_close=True,
+               desktop_agent="ask", agent_desktop="private", agent_browser=True, agent_progress=True,
                speech_server="", remote_stt=False, server_voice="", tts_adapter="")
 CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
                mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
+               desktop_agent=("ask", "off"), agent_desktop=("private", "window"),
                effect=("panel", "edge", "halo", "ribbons"), brain=INTERNAL | EXTERNAL | {"off"})
 RANGES = dict(idle_timeout=(5, 600), silence_ms=(250, 2000), timeout=(1, 300), speed=(0.5, 2.0))
 
