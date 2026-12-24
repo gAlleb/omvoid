@@ -9,7 +9,7 @@ from urllib.parse import quote_plus
 
 import actions
 import review
-from settings import LANGUAGES, tr
+from settings import LANGUAGES, requires_confirmation, tr
 
 # Fixed commands only. An optional tool can be missing on a minimal installation.
 _TOOLS = {
@@ -147,9 +147,9 @@ def run(cfg, decision, text, *, speech=None):
     op, query = decision["value"], decision.get("query", "")
     done = tr(cfg, "done", reply=True)
 
-    def approved(details):
+    def approved(details, kind):
         voice = review_voice(cfg, speech, [decision])
-        accepted = review.review(cfg, "OMVOID Voice", text, details, tr(cfg, "execute"), speech=voice)
+        accepted = review.review(cfg, "OMVOID Voice", text, details, tr(cfg, "execute"), kind=kind, speech=voice)
         return accepted and not session.locked()
 
     if op == "track":
@@ -204,7 +204,7 @@ def run(cfg, decision, text, *, speech=None):
         import menu
         t = menu.labels(cfg)
         rows = menu.model_rows(cfg, t)
-        if not cfg["confirmations"]:
+        if not requires_confirmation(cfg, "preview"):
             return "\n".join(rows.values()).replace("\t", " · ")
         menu.dialog(t, "OMVOID Voice", rows)
         return done
@@ -214,7 +214,7 @@ def run(cfg, decision, text, *, speech=None):
         return f"⏱ {len(names)}  " + ", ".join(names[:12])
     if op in _WEB or op in ("site", "private_site"):
         url = web_url(decision)
-        if not approved(url):
+        if not approved(url, "search" if op in SEARCH else "link"):
             return
         argv = ["omvoid-launch-browser", "--private", url] if op == "private_site" else ["omvoid-launch-browser", url]
     elif op == "theme":
@@ -225,7 +225,8 @@ def run(cfg, decision, text, *, speech=None):
         argv = ["omvoid-theme-set", names[0]]
     else:
         argv = _TOOLS[op].split()
-        if op in ("record", "clear", "awake", "agents", "lock", "screensaver") and not approved(text):
+        if op in ("record", "clear", "awake", "agents", "lock", "screensaver") and not approved(
+                text, "lock" if op == "screensaver" else op):
             return
         if op == "monitor" and not shutil.which("wdisplays"):
             outputs = subprocess.check_output(["wlr-randr"], text=True, timeout=3)

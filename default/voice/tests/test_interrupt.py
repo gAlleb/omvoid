@@ -165,6 +165,18 @@ class Interrupt(unittest.TestCase):
         self.assertFalse(interrupt.is_echo("Stop listening", "Try saying Switch to Brave."))
         self.assertFalse(interrupt.is_echo("Перейди на восьмой стол", "Текущий заряд 80 процентов."))
 
+    def test_explicit_stop_beats_echo_during_playback_in_both_languages(self):
+        for language, reply, stop in (("ru", "Скажи стоп, чтобы закончить.", "Стоп!"),
+                                      ("en", "You can say stop listening.", "Stop listening.")):
+            with self.subTest(language=language):
+                self.speech.cfg.update(language=language)
+                self.speech.listen = Mock(return_value=Mock())
+                interrupt.speak(self.speech, reply, Mock())
+                accept = self.speech.listen.call_args.kwargs["accept"]
+                self.assertFalse(accept(reply))
+                self.assertTrue(interrupt.is_echo(stop, reply))
+                self.assertTrue(accept(stop))
+
     def test_delayed_echo_is_bounded_to_the_current_conversation(self):
         with patch("interrupt.time.monotonic", return_value=1) as now, interrupt.audio_session({}):
             interrupt.remember("Try saying Open the browser.")

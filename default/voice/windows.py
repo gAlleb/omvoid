@@ -7,7 +7,7 @@ import subprocess
 
 from actions import _normalize
 from desktop import SPOKEN_NAMES
-from settings import LANGUAGES, tr
+from settings import LANGUAGES, requires_confirmation, tr
 
 
 _PREFIXES = {
@@ -33,8 +33,8 @@ _ALIASES = {
 }
 _APP_ID = re.compile(r"[\w][\w.+-]{0,127}")
 _RESERVED = set("""
-    workspace desktop window windows left right up down next previous above below
-    стол экран окно окна влево вправо вверх вниз налево направо слева справа следующий предыдущий
+    workspace desktop window windows left right up down next previous above below it
+    стол экран окно окна влево вправо вверх вниз налево направо слева справа следующий предыдущий его
     arbeitsfläche arbeitsbereich fenster links rechts oben unten nächste vorherige
     escritorio ventana ventanas izquierda derecha arriba abajo siguiente anterior
 """.split())
@@ -160,7 +160,9 @@ def command(text, language):
 
 
 def _targets(decision):
-    if decision["value"] == "close":
+    if "location" in decision:
+        matches = [placed_window(decision["target"], *decision["location"])]
+    elif decision["value"] == "close":
         matches = [focused()]
     else:
         name, scope = decision.get("name"), decision.get("scope")
@@ -178,6 +180,14 @@ def _targets(decision):
     return sorted(targets)
 
 
+def placed_window(target, monitor, tag):
+    """Revalidate a spoken reference without focusing the window or falling back to another."""
+    client = _mmsg("get", "client", str(target[0]))
+    if identity(client) != target or client.get("monitor") != monitor or client.get("tags") != [tag]:
+        raise RuntimeError("The selected window changed")
+    return client
+
+
 def manage(decision, cfg, *, speech=None):
     import controls
     import review
@@ -191,7 +201,7 @@ def manage(decision, cfg, *, speech=None):
         targets = _targets(decision)
         if "target" in decision and targets[0][0] != decision["target"]:
             raise RuntimeError(tr(cfg, "focus_changed"))
-        if cfg.get("confirmations", True) and cfg.get("confirm_close", True):
+        if requires_confirmation(cfg, "close_group" if len(targets) > 1 else "close"):
             i = LANGUAGES.index(cfg["language"])
             title = ("Windows to close", "Окна для закрытия", "Fenster schließen", "Ventanas para cerrar")[i]
             accept = ("Close", "Закрыть", "Schließen", "Cerrar")[i]
@@ -208,6 +218,8 @@ def manage(decision, cfg, *, speech=None):
         dispatch("switch_layout" if op == "layout" else "restore_minimized")
         return tr(cfg, "done", reply=True)
     def original_window():
+        if "location" in decision:
+            return placed_window(decision["target"], *decision["location"])
         target = focused()
         if "target" in decision and identity(target) != decision["target"]:
             raise RuntimeError(tr(cfg, "focus_changed"))

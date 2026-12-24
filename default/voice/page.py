@@ -171,7 +171,7 @@ def run(cfg, decision, window):
         if op == "link":
             path, name, url, _ = node
             title = ("Open link", "Открыть ссылку", "Link öffnen", "Abrir enlace")[i]
-            if not review.review(cfg, title, name, url, title):
+            if not review.review(cfg, title, name, url, title, kind="link"):
                 return
             now, links = _view(api, cfg, window, kind)
             if now != doc or index >= len(links) or links[index][:3] != (path, name, url):
@@ -200,7 +200,7 @@ def context(cfg, window, text):
         payload = json.dumps({"question": text, "page": content}, ensure_ascii=False)
         details = brains.messages_for(payload, cfg["reply_language"], [], _TASK)
         if not review.review(cfg, tr(cfg, "review"), text, content, tr(cfg, "send").format(source_name(cfg)),
-                             details=json.dumps(details, ensure_ascii=False, indent=2)):
+                             kind="page", details=json.dumps(details, ensure_ascii=False, indent=2)):
             return
         if (doc, content) != excerpt():
             raise RuntimeError(tr(cfg, "focus_changed"))

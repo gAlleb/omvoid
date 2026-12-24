@@ -34,7 +34,16 @@ _FOLLOW = (r"(?:and|then) (?:find out|explain|tell me|summari[sz]e)",
 def request(text, language):
     i = LANGUAGES.index(language)
     key = actions.request(text, language)
-    for action, verbs in (("show", ("show", "покажи", "zeige", "muestra")),
+    if key.startswith(("agent ", "агент ", "agent ", "agente ")[i]):
+        # Accept “Agent, show your desktop” without matching an ordinary request to show the host desktop.
+        own = ("your (?:own )?desktop", "(?:свой|твой) (?:рабочий )?стол", "dein(?:en)? desktop", "tu escritorio")[i]
+        key = re.sub(rf"\b{own}$", ("the agent desktop", "стол агента", "agenten-desktop", "el escritorio del agente")[i],
+                     key.split(" ", 1)[1])
+    if key in (("where is the agent desktop", "where's the agent desktop", "agent desktop status"),
+                ("где стол агента", "где рабочий стол агента", "где сейчас стол агента", "статус стола агента"),
+                ("wo ist der agenten-desktop", "wo ist agenten-desktop"), ("dónde está el escritorio del agente",))[i]:
+        return dict(route="command", action="desk", value="status")
+    for action, verbs in (("show", ("show|open", "покажи|открой", "zeige|öffne", "muestra|abre")),
                           ("hide", ("hide", "скрой|спрячь", "verstecke", "oculta")),
                           ("close", ("close", "закрой", "schlie(?:ss|ß)e", "cierra"))):
         if re.fullmatch(rf"(?:{verbs[i]}) (?:the |el |den )?{_DESK[i]}", key):
@@ -44,6 +53,9 @@ def request(text, language):
     if research := re.fullmatch(_RESEARCH[i], task.strip(" .!?¡¿…"), re.I):
         query = next(filter(None, research.groups()))
     elif match:
+        import automation
+        if app := automation.local_launch("private", task, language):
+            return dict(route="command", action="desk", value="launch", app=app, text=task)
         found = re.match(rf"(?:{_SEARCH[i]}) (.+?) +{_FOLLOW[i]}\b", task, re.I)
         if not found or re.match(r"(?:в |на |en )", found[1], re.I):
             return dict(route="command", action="desk", value="run", text=task)
@@ -96,21 +108,32 @@ class Desktop:
                     return
         raise RuntimeError("Cannot start a nested Mango desktop")
 
-    def visible(self, show):
-        ident = self.window[0]
-        current = windows._mmsg("get", "client", str(ident))
-        if windows.identity(current) != self.window:
+    def _client(self):
+        client = windows._mmsg("get", "client", str(self.window[0]))
+        if windows.identity(client) != self.window:
             raise RuntimeError("Agent desktop changed")
-        if show or current.get("is_minimized") is False:
-            windows.dispatch("focusid" if show else "minimized", f"client,{ident}")
-        if show and not current.get("is_visible"):
-            # A hidden Wayland output cannot supply a frame until Mango has mapped it again.
-            for _ in range(20):
-                time.sleep(.05)
-                current = windows._mmsg("get", "client", str(ident))
-                if current.get("is_visible") and windows.identity(current) == self.window:
-                    return
-            raise RuntimeError("Cannot show the agent desktop")
+        return client
+
+    def status(self, cfg):
+        if not self.proc or self.proc.poll() is not None:
+            return tr(cfg, "desk_closed")
+        return tr(cfg, "desk_open" if self._client().get("is_visible") else "desk_hidden")
+
+    def visible(self, show):
+        def ready(client):
+            if show:
+                return client.get("is_visible") and client.get("is_focused")
+            return client.get("is_minimized")
+
+        if ready(self._client()):
+            return
+        windows.dispatch("focusid" if show else "minimized", f"client,{self.window[0]}")
+        # Mango maps the nested Wayland output asynchronously after a restore.
+        for _ in range(20):
+            if ready(self._client()):
+                return
+            time.sleep(.05)
+        raise RuntimeError("Cannot change agent desktop visibility")
 
     def close(self):
         if self.browser is not None:
@@ -137,11 +160,12 @@ class Desktop:
         if not self.proc:
             try:
                 self.start()
-                if not show:
-                    self.visible(False)
+                self.visible(show)
             except BaseException:
                 self.close()
                 raise
+        elif show:
+            self.visible(True)
 
     def launch(self, argv):
         self.apps = [p for p in self.apps if p.poll() is None]
@@ -162,57 +186,67 @@ class Desktop:
                 raise RuntimeError(webread.TOOLS[i])
         if self.proc and self.proc.poll() is not None:
             self.close()
+        if op == "status" or (op in ("hide", "close") and not self.proc):
+            return self.status(cfg)
         if op == "close":
-            if self.proc and review.review(cfg, tr(cfg, "desk"), "", tr(cfg, "desk_close"), tr(cfg, "execute")):
-                self.close()
-                return tr(cfg, "done")
-            return
-        if not self.proc:
-            if op == "hide" or not review.review(cfg, tr(cfg, "desk"), text, tr(cfg, "desk_hint"), tr(cfg, "execute")):
+            if not review.review(cfg, tr(cfg, "desk"), "", tr(cfg, "desk_close"),
+                                 tr(cfg, "execute"), kind="desk_close") or session.locked():
+                return
+            self.close()
+            return tr(cfg, "desk_closed")
+        if op == "hide":
+            self.visible(False)
+            return self.status(cfg)
+        if op == "show":
+            if not self.proc and not review.review(cfg, tr(cfg, "desk"), text, tr(cfg, "desk_hint"),
+                                                    tr(cfg, "execute"), kind="desk"):
                 return
             if session.locked():
                 return
-            self.ensure(show=op == "show")
-        if op in ("run", "research"):
-            if op == "research":
-                step, url = {}, webread.search_url(decision["query"])
-            else:
-                step = actions.parse(text, cfg["language"], fixed_only=True) or controls.parse(text, cfg["language"], browser=True) or {}
-                url = controls.web_url(step) if step.get("action") == "control" and step["value"] in (*controls.SEARCH, "site") else ""
-            if step.get("action") == "launch" or url:
-                app = "browser" if url else step["value"]
-                if app == "browser":
-                    from browser import command
-                    argv = command(self.tmp.name + "/browser") + ["--force-renderer-accessibility", url or "about:blank"]
-                elif app in ("calculator", "terminal", "files"):
-                    argv = actions.prepare(step)
-                else:
-                    raise RuntimeError(tr(cfg, "unknown"))
-                message = webread.NOTICE[LANGUAGES.index(cfg["language"])] if op == "research" else text
-                content = decision["query"] + "\n\n" + url if op == "research" else url
-                if (url and not review.review(cfg, tr(cfg, "desk"), message, content, tr(cfg, "execute"))) or session.locked():
-                    return
-                self.launch(argv)
-                if op == "research":
-                    # Keep the browser under Desktop.close(). Only the reader belongs to the answer queue.
-                    info = {key: cfg[key] for key in ("mode", "language", "reply_language", "brain", "confirmations")}
-                    payload = json.dumps([info, text, decision["query"], source_name(cfg)])
-                    return subprocess.Popen([sys.executable, "-IB", __file__], cwd=self.tmp.name, text=True,
-                                            env=dict(self.env, VOICE_OUTER_DISPLAY=self.outer, VOICE_SEARCH=payload),
-                                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                            start_new_session=True)
-            else:
-                # A fresh process attaches AT-SPI to the nested bus only. Approvals stay on the host.
-                env = dict(self.env, VOICE_OUTER_DISPLAY=self.outer)
-                answer = subprocess.check_output([sys.executable, "-IB", __file__], env=env, text=True,
-                                                 input=json.dumps([cfg, text]), timeout=90)
-                result = json.loads(answer)
-                if isinstance(result, dict) and "error" in result:
-                    raise RuntimeError(result["error"])
-                return result
+            self.ensure(show=True)
+            return self.status(cfg)
+
+        if op == "research":
+            step, url = {}, webread.search_url(decision["query"])
         else:
-            self.visible(op == "show")
-        return tr(cfg, "done")
+            lang = cfg["language"]
+            step = actions.parse(text, lang, fixed_only=True) or controls.parse(text, lang, browser=True) or {}
+            url = controls.web_url(step) if step.get("action") == "control" and step["value"] in (*controls.SEARCH, "site") else ""
+        if step.get("action") != "launch" and not url:
+            if not self.proc:
+                return tr(cfg, "desk_closed")
+            # A fresh process attaches AT-SPI to the nested bus only. Approvals stay on the host.
+            env = dict(self.env, VOICE_OUTER_DISPLAY=self.outer)
+            answer = subprocess.check_output([sys.executable, "-IB", __file__], env=env, text=True,
+                                             input=json.dumps([cfg, text]), timeout=90)
+            result = json.loads(answer)
+            if isinstance(result, dict) and "error" in result:
+                raise RuntimeError(result["error"])
+            return result
+
+        app = "browser" if url else step["value"]
+        if app != "browser":
+            raise RuntimeError(tr(cfg, "unknown"))
+        message = webread.NOTICE[LANGUAGES.index(cfg["language"])] if op == "research" else text
+        content = decision["query"] + "\n\n" + url if op == "research" else url
+        kind = "browser" if url else "launch"
+        if not self.proc:
+            kind = ("desk", kind)
+            content = (tr(cfg, "desk_hint") + "\n\n" + content).strip()
+        if not review.review(cfg, tr(cfg, "desk"), message, content, tr(cfg, "execute"), kind=kind) or session.locked():
+            return
+        self.ensure(show=op == "run")
+        from browser import command
+        self.launch(command(self.tmp.name + "/browser") + ["--force-renderer-accessibility", url or "about:blank"])
+        if op != "research":
+            return self.status(cfg)
+        # Keep the browser under Desktop.close(). Only the reader belongs to the answer queue.
+        info = {key: cfg[key] for key in ("mode", "language", "reply_language", "brain", "confirmations", "confirm_page")}
+        payload = json.dumps([info, text, decision["query"], source_name(cfg)])
+        return subprocess.Popen([sys.executable, "-IB", __file__], cwd=self.tmp.name, text=True,
+                                env=dict(self.env, VOICE_OUTER_DISPLAY=self.outer, VOICE_SEARCH=payload),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
 
 
 def control(cfg, text):

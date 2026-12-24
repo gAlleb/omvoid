@@ -219,6 +219,23 @@ class Controls(unittest.TestCase):
         confirm.assert_not_called()
 
     @patch("subprocess.run")
+    @patch("computer._clipboard", return_value="hello")
+    def test_terminal_paste_and_brave_enter_are_independent(self, clipboard, run):
+        self.api.get_desktop.return_value = node("desktop")
+        for terminal in (True, False):
+            cfg = dict(self.cfg, confirm_terminal=terminal, confirm_enter=not terminal)
+            confirm = Mock(return_value=False)
+            self.window.update(appid="Alacritty")
+            dest = computer.target(editable=True)
+            typed = computer.run(cfg, "type", "hello", dest, confirm_terminal=confirm)
+            self.assertEqual(bool(typed), not terminal)
+            self.window.update(appid="brave")
+            dest = computer.target(editable=True)
+            pending = computer.after_type(cfg, dest, "hello")
+            self.assertEqual(bool(computer.press_enter(cfg, pending, dest[0], confirm=confirm)), terminal)
+            confirm.assert_called_once()
+
+    @patch("subprocess.run")
     def test_terminal_cancel_newline_focus_and_clipboard_change_never_send_keys(self, run):
         self.window.update(appid="Alacritty")
         self.api.get_desktop.return_value = node("desktop")
@@ -277,7 +294,7 @@ class Controls(unittest.TestCase):
         self.entry.value = "слово Привет! затем"
         self.entry.get_caret_offset.return_value = 13
         action = computer.edit_request("Delete last word", "en")
-        self.review.side_effect = lambda *args: setattr(self.entry, "value", "слово Другое! затем") or True
+        self.review.side_effect = lambda *args, **kwargs: setattr(self.entry, "value", "слово Другое! затем") or True
         with self.assertRaisesRegex(RuntimeError, "changed"):
             computer.edit(self.cfg, action, computer.target(editable=True))
         self.entry.delete_text.assert_not_called()
@@ -358,7 +375,7 @@ class Controls(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             computer.run(self.cfg, "computer", "Click Save", self.target)
         self.items[-1] = self.label
-        self.review.side_effect = lambda *a: self.items.__setitem__(1, node("button", "Save")) or True
+        self.review.side_effect = lambda *a, **kwargs: self.items.__setitem__(1, node("button", "Save")) or True
         with self.assertRaises(RuntimeError):
             computer.run(self.cfg, "computer", "Click Save", self.target)
         self.button.do_action.assert_not_called()

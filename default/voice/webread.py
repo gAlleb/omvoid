@@ -141,5 +141,5 @@ def read(cfg, question, query, name):
     details = brains.messages_for(payload, cfg["reply_language"], [], _TASK)
     preview = "\n\n".join(f"[{n}] {s['url']}\n{s['excerpt']}" for n, s in enumerate(sources, 1))
     if review.review(cfg, tr(cfg, "review"), question, preview, tr(cfg, "send").format(name),
-                     details=json.dumps(details, ensure_ascii=False, indent=2)) and not session.locked():
+                     kind="page", details=json.dumps(details, ensure_ascii=False, indent=2)) and not session.locked():
         return dict(task=_TASK, request=payload, sources=[s["url"] for s in sources])

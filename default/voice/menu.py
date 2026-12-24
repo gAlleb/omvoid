@@ -12,7 +12,8 @@ import brains
 import local_ai
 import models
 import session
-from settings import CHOICES, EXTERNAL, INTERNAL, language_profile, load, provider, source_name, tr, user_effects
+from settings import (CHOICES, CONFIRM_GROUPS, EXTERNAL, INTERNAL, language_profile, load,
+                      provider, requires_confirmation, source_name, tr, user_effects)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,9 +47,9 @@ LABELS = {
     "agent_model": ("AI for tasks and answers", "ИИ для задач и ответов",
                     "KI für Aufgaben und Antworten", "IA para tareas y respuestas"),
     "desktop_agent": ("App control", "Управление приложениями", "App-Steuerung", "Control de aplicaciones"),
-    "ask": ("Ask every time", "Спрашивать каждый раз", "Jedes Mal fragen", "Preguntar siempre"),
     "agent_desktop": ("Where to work", "Где выполнять задачи", "Arbeitsbereich", "Dónde trabajar"),
-    "private": ("Separate Mango desktop", "Отдельный стол Mango", "Eigener Mango-Desktop", "Escritorio Mango aparte"),
+    "private": ("Agent desktop in a separate window", "Стол агента в отдельном окне",
+                "Agenten-Desktop im eigenen Fenster", "Escritorio del agente en otra ventana"),
     "window": ("Window focused when you start speaking", "Активное окно в начале фразы",
                "Aktives Fenster zu Beginn der Anfrage", "Ventana activa al empezar a hablar"),
     "agent_browser": ("Browser with a separate profile", "Браузер с отдельным профилем",
@@ -56,17 +57,85 @@ LABELS = {
     "agent_progress": ("Show progress", "Показывать ход работы", "Fortschritt anzeigen", "Mostrar progreso"),
     "open_project": ("Open project and choose permissions…", "Открыть проект и выбрать права…",
                      "Projekt öffnen und Rechte wählen…", "Abrir proyecto y elegir permisos…"),
-    "permissions_hint": ("Voice asks before controlling your window or opening a browser.\nChoose file permissions when opening a project.",
-                         "Подтверждай доступ к окну и запуск браузера каждый раз.\nПрава на файлы выбираешь при открытии проекта.",
-                         "Aktives Fenster und Browserstart jedes Mal bestätigen.\nDateirechte beim Öffnen des Projekts wählen.",
-                         "Confirma cada uso de la ventana activa o inicio del navegador.\nElige permisos de archivo al abrir un proyecto."),
+    "permissions_hint": ("Choose where the agent can work. Set prompts in Confirmations.",
+                         "Выбери, где агент может работать. Запросы настраиваются в «Подтверждениях».",
+                         "Arbeitsbereich wählen. Abfragen unter Bestätigungen einstellen.",
+                         "Elige dónde puede trabajar el agente. Ajusta los avisos en Confirmaciones."),
     "advanced": ("Advanced", "Дополнительно", "Erweitert", "Avanzado"),
     "router": ("Command suggestions from Qwen", "Подсказки Qwen для команд",
                "Befehlsvorschläge von Qwen", "Sugerencias de comandos de Qwen"),
-    "voice_confirm": ("Confirm actions by voice", "Подтверждать действия голосом",
-                      "Aktionen per Sprache bestätigen", "Confirmar acciones por voz"),
-    "confirm_close": ("Confirm window closing", "Подтверждать закрытие окон",
-                      "Schließen von Fenstern bestätigen", "Confirmar el cierre de ventanas"),
+    "confirm_enable": ("Turn confirmations on", "Включить подтверждения", "Bestätigungen einschalten", "Activar confirmaciones"),
+    "confirm_disable": ("Turn all confirmations off", "Отключить все подтверждения",
+                        "Alle Bestätigungen ausschalten", "Desactivar todas las confirmaciones"),
+    "rules": ("When to ask", "Когда спрашивать", "Wann nachfragen", "Cuándo preguntar"),
+    "rules_saved": ("Set up before enabling", "Настроить заранее", "Vorab einrichten", "Configurar antes de activar"),
+    "rules_on": ("On. Voice asks before the actions you choose.", "Включены. Voice спрашивает перед выбранными действиями.",
+                 "Aktiv. Voice fragt vor den gewählten Aktionen.", "Activas. Voice pregunta antes de las acciones elegidas."),
+    "rules_off": ("Off. Voice acts without asking. Your choices are saved.",
+                  "Выключены. Voice действует без вопросов. Твой выбор сохранён.",
+                  "Aus. Voice fragt nicht nach. Deine Auswahl bleibt gespeichert.",
+                  "Desactivadas. Voice no pregunta. Tu selección se conserva."),
+    "rules_later": ("These choices apply only after you turn confirmations on.",
+                    "Эти правила начнут действовать после включения подтверждений.",
+                    "Diese Regeln gelten erst nach dem Einschalten.", "Estas reglas se aplican al activar las confirmaciones."),
+    "rules_detail": ("Select an action to change its rule.", "Выбери действие, чтобы изменить правило.",
+                     "Aktion wählen, um die Regel zu ändern.", "Elige una acción para cambiar su regla."),
+    "ask_first": ("Ask first", "Спросить", "Nachfragen", "Preguntar"),
+    "skip": ("Skip prompt", "Без запроса", "Ohne Rückfrage", "Sin preguntar"),
+    "voice_confirm": ("How to confirm", "Как отвечать", "Wie bestätigen", "Cómo confirmar"),
+    "button_only": ("Button", "Кнопкой", "Schaltfläche", "Con botón"),
+    "button_voice": ("Button or voice", "Кнопкой или голосом", "Schaltfläche oder Sprache", "Con botón o voz"),
+    "voice_scope": ("Plans, web searches and closing windows. When the mic appears, say “Yes, confirm”.",
+                    "Для планов, поиска и закрытия окон. Когда появится микрофон, скажи «Да, подтверждаю».",
+                    "Für Pläne, Suchen und das Schließen von Fenstern. Bei Mikrofon „Ja, bestätigen“ sagen.",
+                    "Para planes, búsquedas y cierre de ventanas. Con el micrófono, di «Sí, confirmo»."),
+    "rules_desktop": ("Desktop and web", "Рабочий стол и интернет", "Desktop und Web", "Escritorio e internet"),
+    "rules_input": ("Text and input", "Текст и ввод", "Text und Eingabe", "Texto y escritura"),
+    "rules_agent": ("Apps and agent", "Приложения и агент", "Apps und Agent", "Aplicaciones y agente"),
+    "rules_sharing": ("Send to AI", "Отправка данных ИИ", "An KI senden", "Enviar a la IA"),
+    "rules_projects": ("Projects and files", "Проекты и файлы", "Projekte und Dateien", "Proyectos y archivos"),
+    "rules_services": ("Models and services", "Модели и сервисы", "Modelle und Dienste", "Modelos y servicios"),
+    "confirm_close": ("Close one window", "Закрытие одного окна", "Ein Fenster schließen", "Cerrar una ventana"),
+    "confirm_close_group": ("Close several windows", "Закрытие нескольких окон", "Mehrere Fenster schließen", "Cerrar varias ventanas"),
+    "confirm_plan": ("Run plans and suggestions", "Выполнение планов и подсказок", "Pläne und Vorschläge ausführen", "Ejecutar planes y sugerencias"),
+    "confirm_search": ("Web searches", "Поиск в интернете", "Websuche", "Búsquedas en internet"),
+    "confirm_link": ("Open links and sites", "Открытие ссылок и сайтов", "Links und Seiten öffnen", "Abrir enlaces y sitios"),
+    "confirm_record": ("Screen recording", "Запись экрана", "Bildschirm aufnehmen", "Grabar pantalla"),
+    "confirm_lock": ("Lock screen or start screensaver", "Блокировка экрана и заставка", "Sperren und Bildschirmschoner", "Bloqueo y salvapantallas"),
+    "confirm_awake": ("Prevent sleep", "Отключение сна", "Ruhezustand verhindern", "Evitar suspensión"),
+    "confirm_clear": ("Dismiss notifications", "Очистка уведомлений", "Meldungen schließen", "Descartar avisos"),
+    "confirm_freefall": ("Switch to Freefall", "Переход в Freefall", "Zu Freefall wechseln", "Cambiar a Freefall"),
+    "confirm_terminal": ("Paste in terminal", "Вставка в терминал", "Im Terminal einfügen", "Pegar en terminal"),
+    "confirm_enter": ("Enter in Brave", "Нажатие Enter в Brave", "Eingabetaste in Brave", "Pulsar Intro en Brave"),
+    "confirm_input": ("Edit the current field", "Правка текущего поля", "Aktuelles Feld bearbeiten", "Editar el campo actual"),
+    "confirm_insert": ("Insert a draft or answer", "Вставка черновика или ответа", "Entwurf oder Antwort einfügen", "Insertar borrador o respuesta"),
+    "confirm_replace": ("Replace selected text", "Замена выделенного текста", "Auswahl ersetzen", "Reemplazar selección"),
+    "confirm_preview": ("Show results", "Где показывать результат", "Ergebnisanzeige", "Mostrar resultados"),
+    "result_window": ("Dialog", "Отдельное окно", "Dialog", "Ventana"),
+    "confirm_agent_context": ("Share task and visible controls", "Передача задачи и элементов окна", "Aufgabe und Fensterinhalt teilen", "Compartir tarea y controles"),
+    "confirm_launch": ("Launch apps in a task", "Запуск приложений в задаче", "Apps in Aufgaben starten", "Abrir aplicaciones en tareas"),
+    "confirm_press": ("Press buttons", "Нажатие кнопок", "Schaltflächen drücken", "Pulsar botones"),
+    "confirm_fill": ("Fill named fields", "Заполнение полей по названию", "Felder ausfüllen", "Rellenar campos"),
+    "confirm_gesture": ("Mouse and keys on agent desktop", "Мышь и клавиши на столе агента", "Maus und Tasten beim Agenten", "Ratón y teclas del agente"),
+    "confirm_browser": ("Agent browser navigation", "Переходы в браузере агента", "Navigation im Agentenbrowser", "Navegación del agente"),
+    "confirm_desk": ("Open agent desktop", "Открытие стола агента", "Agenten-Desktop öffnen", "Abrir escritorio del agente"),
+    "confirm_desk_close": ("Close agent desktop", "Закрытие стола агента", "Agenten-Desktop schließen", "Cerrar escritorio del agente"),
+    "confirm_export": ("Return data to omvoid-agent", "Выдача данных через omvoid-agent", "Daten an omvoid-agent geben", "Devolver datos a omvoid-agent"),
+    "confirm_screen": ("Screenshots", "Снимки экрана", "Bildschirmfotos", "Capturas de pantalla"),
+    "confirm_page": ("Page text and sources", "Текст страниц и источники", "Seitentext und Quellen", "Texto de páginas y fuentes"),
+    "confirm_text": ("Selection or draft", "Выделение или черновик", "Auswahl oder Entwurf", "Selección o borrador"),
+    "confirm_planning": ("Request a plan from AI", "Запрос плана у ИИ", "Plan von KI anfordern", "Pedir un plan a la IA"),
+    "confirm_research": ("Web research with Codex", "Поиск через Codex", "Webrecherche mit Codex", "Investigar con Codex"),
+    "confirm_project": ("Choose access when opening", "Выбор прав при открытии", "Zugriff beim Öffnen wählen", "Elegir permisos al abrir"),
+    "confirm_files": ("Share file names and contents", "Отправка имён и содержимого файлов", "Dateinamen und Inhalte teilen", "Compartir nombres y archivos"),
+    "confirm_edits": ("Apply file changes", "Применение правок к файлам", "Dateiänderungen anwenden", "Aplicar cambios en archivos"),
+    "confirm_diagnosis": ("Share diagnosis with project agent", "Передача разбора ошибки агенту", "Diagnose an Projektagenten senden", "Compartir diagnóstico con el agente"),
+    "confirm_provider": ("Select an external AI", "Выбор внешнего ИИ", "Externe KI wählen", "Elegir una IA externa"),
+    "confirm_agents": ("Open agent picker", "Запуск выбора агента", "Agentenauswahl öffnen", "Abrir selector de agente"),
+    "confirm_remote_stt": ("Send speech to a server", "Отправка голоса на сервер", "Sprache an Server senden", "Enviar voz al servidor"),
+    "confirm_server_voice": ("Speak answers via server", "Озвучка ответов на сервере", "Antworten vom Server vorlesen", "Leer respuestas en el servidor"),
+    "confirm_download": ("Download models", "Загрузка моделей", "Modelle herunterladen", "Descargar modelos"),
+    "confirm_remove": ("Remove models", "Удаление моделей", "Modelle entfernen", "Eliminar modelos"),
     "advanced_hint": ("Qwen suggests one action. Your chosen AI answers questions and makes plans.",
                       "Qwen подсказывает одно действие. Выбранный ИИ отвечает и составляет планы.",
                       "Qwen schlägt eine Aktion vor. Die gewählte KI antwortet und plant.",
@@ -287,8 +356,54 @@ def dialog(t, title, options=None, message="", *, selected=None):
         return list(options)[int(value)]
 
 
-def confirm(cfg, t, title, accept, message=""):
-    return not cfg["confirmations"] or dialog(t, title, {False: t["cancel"], True: accept}, message)
+def confirm(cfg, t, title, accept, message="", *, kind):
+    return not requires_confirmation(cfg, kind) or dialog(t, title, {False: t["cancel"], True: accept}, message)
+
+
+def confirmation_menu(cfg, t, save):
+    page = selected = None
+    while True:
+        enabled = cfg["confirmations"]
+        if page is None:
+            title = t["confirmations"]
+            hint = t["rules_on" if enabled else "rules_off"]
+            rows = {"confirmations": t["confirm_disable" if enabled else "confirm_enable"],
+                    "rules": t["rules" if enabled else "rules_saved"] + "…"}
+            if enabled and not (cfg["remote_stt"] or cfg["tts_adapter"] or cfg["server_voice"] or cfg["mode"] == "cloud"):
+                method = t["button_voice" if cfg["voice_confirm"] else "button_only"]
+                rows["voice_confirm"] = t["voice_confirm"] + "…\t" + method
+        elif page == "rules":
+            title = t["rules" if enabled else "rules_saved"]
+            hint = t["rules_on" if enabled else "rules_later"]
+            rows = {}
+            for name, kinds in CONFIRM_GROUPS.items():
+                count = sum(cfg["confirm_" + k] for k in kinds)
+                rows[name] = t["rules_" + name] + f"…\t{t['ask_first']} {count}/{len(kinds)}"
+        else:
+            title = t["rules_" + page]
+            hint = t["rules_detail" if enabled else "rules_later"]
+            rows = {}
+            for kind in CONFIRM_GROUPS[page]:
+                key = "confirm_" + kind
+                yes, no = ("result_window", "panel") if kind == "preview" else ("ask_first", "skip")
+                rows[key] = t[key] + "\t" + t[yes if cfg[key] else no]
+        rows["back"] = t["previous"]
+        key = dialog(t, title, rows, hint, selected=selected)
+        if not key or key == "back":
+            if page is None:
+                return cfg
+            selected, page = page, None if page == "rules" else "rules"
+        elif key == "rules" or key in CONFIRM_GROUPS:
+            page, selected = key, None
+        elif key == "voice_confirm":
+            method = dialog(t, t[key], {False: t["button_only"], True: t["button_voice"]},
+                            t["voice_scope"], selected=cfg[key])
+            if method is not None and method != cfg[key]:
+                cfg = save({key: method})
+            selected = key
+        else:
+            cfg = save({key: not cfg[key]})
+            selected = "rules" if key == "confirmations" else key
 
 
 def error(cfg, message):
@@ -304,7 +419,7 @@ def consent(cfg, t, mode, names, settings):
     if settings["brain"] == "custom":
         provider = urlsplit(settings["endpoint"]).netloc
     message = t["ask_" + mode].format(escape(provider))
-    return confirm(cfg, t, t[mode], t["allow"], message)
+    return confirm(cfg, t, t[mode], t["allow"], message, kind="provider")
 
 
 _CREDENTIALS = {
@@ -357,7 +472,7 @@ def provider_settings(t, names, cfg, *, mode=None):
     if brain in ("codex", "claude", "gemini") and brain not in found:
         error(cfg, t["missing"])
         return
-    if brain in ("codex", "claude") and cfg["confirmations"]:
+    if brain in ("codex", "claude") and requires_confirmation(cfg, "provider"):
         pick = dialog(t, names[brain], {"check": c["check"], "skip": c["skip"]})
         if not pick:
             return
@@ -516,11 +631,11 @@ def storage_menu(cfg, t):
     rows = {}
     for key, paths in groups.items():
         name = labels.get(key, "Piper · " + key)
-        mark = "✓ " if key in active else "" if cfg["confirmations"] else t["remove"] + " · "
+        mark = "✓ " if key in active else "" if requires_confirmation(cfg, "remove") else t["remove"] + " · "
         rows[key] = f"{mark}{name}\t{models.disk_mb(paths):.1f} {t['mb']}"
     key = dialog(t, t["storage"], {**rows, "back": t["previous"]}, t["inactive"])
     if key in groups and key not in active and not session.active():
-        if confirm(cfg, t, t["remove"], t["remove"], rows[key].replace("\t", " · ")):
+        if confirm(cfg, t, t["remove"], t["remove"], rows[key].replace("\t", " · "), kind="remove"):
             models.remove(key)
 
 
@@ -540,7 +655,7 @@ def ensure_voice(cfg, patch):
     if keys:
         t = labels(cfg)
         option = f"{tr(cfg, 'download')} · {models.megabytes(keys):.1f} {t['mb']}"
-        if not confirm(cfg, t, "Piper · " + patch["voice"], option):
+        if not confirm(cfg, t, "Piper · " + patch["voice"], option, kind="download"):
             return False
         models.install(candidate, keys=keys)
     return True
@@ -620,9 +735,8 @@ def menu(cfg, save, run):
         language = cfg["language"]
         t = labels(cfg)
         t.update(custom)
-        if not cfg["confirmations"]:
-            t["ask"] = t["on"]
-        confirmations = t["confirmations"] + "\t" + t["on" if cfg["confirmations"] else "off"]
+        t["ask"] = t["on"]
+        confirmations = t["confirmations"] + "…\t" + t["on" if cfg["confirmations"] else "off"]
         access = {"read": tr(cfg, "agent_read"), "edit": t["project_edit"]}
         names = dict(PROVIDERS, off=t["off"], custom=t["custom"])
         profiles = profile_names(cfg)
@@ -655,7 +769,8 @@ def menu(cfg, save, run):
                 hint = t[cfg["mode"] + "_info"]
                 if cfg["server_voice"] or cfg["remote_stt"]:
                     hint = tr(cfg, "remote_input" if cfg["remote_stt"] else "remote_output")
-                hint += "\n" + t["confirmations_hint"]
+                if not cfg["confirmations"]:
+                    hint += "\n" + t["confirmations_hint"]
             elif page == "permissions":
                 model = source_name(cfg) if provider(cfg) != "off" else t["off"]
                 rows = {"brain": t["agent_model"] + "\t" + model, "confirmations": confirmations}
@@ -668,10 +783,11 @@ def menu(cfg, save, run):
                     for option in ("agent_browser", "agent_progress"):
                         rows[option] = t[option] + "\t" + t["on" if cfg[option] else "off"]
                     if session.tasks.agent_enabled(cfg):
-                        if not cfg["confirmations"]:
+                        ask = requires_confirmation(cfg, "project")
+                        if not ask:
                             rows["project_access"] = t["project_access"] + "\t" + access[cfg["project_access"]]
                         if models.installed("silero") and not session.active():
-                            rows["agent"] = t["open_project"] if cfg["confirmations"] else tr(cfg, "agent") + "…"
+                            rows["agent"] = t["open_project"] if ask else tr(cfg, "agent") + "…"
                 hint += "\nSuper+Alt+V — " + t["stop"]
             elif page == "advanced":
                 import speech_io
@@ -681,10 +797,6 @@ def menu(cfg, save, run):
                     hint = t["cloud_info" if cfg["mode"] == "cloud" else "advanced_hint"]
                     if cfg["mode"] != "cloud":
                         rows["router"] = t["router"] + "\t" + t["on" if cfg["router"] else "off"]
-                        if cfg["confirmations"]:
-                            rows["confirm_close"] = t["confirm_close"] + "\t" + t["on" if cfg["confirm_close"] else "off"]
-                            if not (cfg["tts_adapter"] or cfg["server_voice"]):
-                                rows["voice_confirm"] = t["voice_confirm"] + "\t" + t["on" if cfg["voice_confirm"] else "off"]
                     if cfg["tts_adapter"] or speech_io.adapters(cfg["reply_language"]):
                         rows["tts_adapter"] = t["tts_adapter"] + "\t" + (cfg["tts_adapter"] or t["off"])
                 rows["speech_server"] = t["speech_server"] + "\t" + (urlsplit(cfg["speech_server"]).hostname or t["off"])
@@ -717,6 +829,9 @@ def menu(cfg, save, run):
             page, selected = key, None
             continue
         selected = key
+        if key == "confirmations":
+            cfg = confirmation_menu(cfg, t, save)
+            continue
         if page == "models":
             if key == "storage":
                 storage_menu(cfg, t)
@@ -778,16 +893,16 @@ def menu(cfg, save, run):
             value = dialog(t, t[key], {"": t["off"], **{v: v for v in available}}, selected=cfg[key])
             if value is None:
                 continue
-            if value and key == "server_voice" and not confirm(cfg, t, t[key], value, t["send_replies"]):
+            if value and key == "server_voice" and not confirm(cfg, t, t[key], value, t["send_replies"], kind="server_voice"):
                 continue
             patch = dict(tts_adapter="", server_voice="", speak=True)
             patch[key] = value
         elif key == "remote_stt":
-            if not cfg[key] and not confirm(cfg, t, t[key], cfg["speech_server"], t["remote_warning"]):
+            if not cfg[key] and not confirm(cfg, t, t[key], cfg["speech_server"], t["remote_warning"], kind="remote_stt"):
                 continue
             patch = dict(remote_stt=not cfg[key], server_voice="", tts_adapter="")
         elif key in ("speak", "interrupt", "speaker_interrupt", "duck", "smart_turn", "router",
-                     "confirmations", "voice_confirm", "confirm_close", "agent_browser", "agent_progress"):
+                     "agent_browser", "agent_progress"):
             patch = {key: not cfg[key]}
         else:
             inputs = {}

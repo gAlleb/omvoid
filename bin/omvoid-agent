@@ -81,7 +81,7 @@ def main(argv):
             if sys.stdout.isatty():
                 raise ValueError("Redirect standard output to a PNG file")
             image = gui.screenshot(window)
-            task.confirm(output, "PNG", image)
+            task.confirm(output, "PNG", image, kind="export")
             sys.stdout.buffer.write(image)
             return
         else:
@@ -97,7 +97,7 @@ def main(argv):
             if key == "controls":
                 result["revision"] = task.state["_revision"]
         data = json.dumps(result, indent=2, ensure_ascii=False)
-        task.confirm(output, data)
+        task.confirm(output, data, kind="export")
         print(data)
 
 

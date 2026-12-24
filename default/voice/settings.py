@@ -15,14 +15,37 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or HOME / ".local/state") / "om
 LANGUAGES = ("en", "ru", "de", "es")
 INTERNAL = {"local", "ollama", "builtin"}
 EXTERNAL = {"codex", "claude", "gemini", "openai", "openrouter", "custom"}
+CONFIRM_GROUPS = {
+    "desktop": ("close", "close_group", "plan", "search", "link", "record", "lock", "awake", "clear"),
+    "input": ("terminal", "enter", "input", "insert", "replace", "preview"),
+    "agent": ("agent_context", "launch", "press", "fill", "gesture", "browser", "desk", "desk_close", "export"),
+    "sharing": ("screen", "page", "text", "planning", "research"),
+    "projects": ("project", "files", "edits", "diagnosis"),
+    "services": ("provider", "agents", "freefall", "remote_stt", "server_voice", "download", "remove"),
+}
+CONFIRM_KINDS = tuple(k for group in CONFIRM_GROUPS.values() for k in group)
+
+
+def requires_confirmation(cfg, kind):
+    if kind is None:
+        return cfg.get("confirmations", True)
+    if isinstance(kind, tuple):
+        return any(requires_confirmation(cfg, k) for k in kind)
+    if kind not in CONFIRM_KINDS:
+        raise ValueError(f"Unknown confirmation: {kind}")
+    default = cfg.get("confirm_close", True) if kind == "close_group" else True
+    return cfg.get("confirmations", True) and cfg.get("confirm_" + kind, default)
+
+
 DEFAULT = dict(language="auto", reply_language="auto", profile="auto", profiles={}, speak=True, voice="auto",
                mode="local", brain="off", model="", endpoint="", key_env="", effect="panel",
                idle_timeout=45, silence_ms=550, timeout=60, speed=1.0, microphone="",
                smart_turn=False, interrupt=True, duck=False, speaker_interrupt=False,
-               router=False, confirmations=True, voice_confirm=False, confirm_close=True,
+               router=False, confirmations=True, voice_confirm=False,
                project_access="read",
                desktop_agent="ask", agent_desktop="private", agent_browser=True, agent_progress=True,
                speech_server="", remote_stt=False, server_voice="", tts_adapter="")
+DEFAULT.update({"confirm_" + kind: True for kind in CONFIRM_KINDS})
 CHOICES = dict(language=(*LANGUAGES, "auto"), reply_language=(*LANGUAGES, "auto"),
                mode=("local", "hybrid", "cloud"), profile=("auto", "tiny", "parakeet"),
                desktop_agent=("ask", "off"), agent_desktop=("private", "window"),
@@ -65,6 +88,9 @@ def resolve(raw):
     if not isinstance(raw, dict) or raw.keys() - DEFAULT.keys():
         raise ValueError(f"Invalid preference in {CONFIG}")
     cfg = {**DEFAULT, **raw}
+    # Older profiles used the same preference for one window and an entire group.
+    if "confirm_close_group" not in raw:
+        cfg["confirm_close_group"] = cfg["confirm_close"]
     for key, value in cfg.items():
         if key in RANGES:
             lo, hi = RANGES[key]
@@ -120,6 +146,7 @@ def load(patch=None, *, persist=True):
             raw["profile"] = language_profile(current, lang)
             if current["profile"] != "parakeet":
                 raw["profiles"] = {**current["profiles"], current["language"]: current["profile"]}
+        raw.setdefault("confirm_close_group", raw.get("confirm_close", True))
         raw.update(patch)
         if patch.keys() & {"language", "reply_language"} and "voice" not in patch:
             reply = resolve({**raw, "voice": "auto"})["reply_language"]
@@ -181,6 +208,8 @@ STRINGS = {
                    "Elige Codex o Claude en modo híbrido con reconocimiento local."),
     "agent_read": ("Read only", "Только чтение", "Nur lesen", "Solo lectura"),
     "agent_ask": ("Confirm changes", "Подтверждать изменения", "Änderungen bestätigen", "Confirmar cambios"),
+    "agent_auto": ("Apply validated edits immediately", "Применять проверенные правки сразу",
+                   "Geprüfte Änderungen sofort anwenden", "Aplicar cambios validados de inmediato"),
     "agent_permissions": ("Read only by default. Review shows a diff before writing. Trust allows direct edits. Codex can run commands at any level with the chosen file permissions. The CLI may retain the conversation.",
                           "По умолчанию доступно чтение. С подтверждением ты увидишь разницу перед записью. Доверие разрешает прямые правки. Codex может выполнять команды с выбранными правами на файлы. CLI может сохранить разговор.",
                           "Standard ist Lesen. Bei Bestätigung siehst du vorab die Änderungen. Vertrauen erlaubt direkte Änderungen. Codex kann Befehle mit den gewählten Dateirechten ausführen. Die CLI kann den Verlauf speichern.",
@@ -202,6 +231,17 @@ STRINGS = {
               "Eingabe drücken? Das kann ein Formular abschicken.", "¿Pulsar Intro? Puede enviar un formulario."),
     "freefall": ("Open Freefall", "Открыть Freefall", "Freefall öffnen", "Abrir Freefall"),
     "desk": ("Agent desktop", "Стол агента", "Agenten-Desktop", "Escritorio del agente"),
+    "desk_open": ("Agent desktop open in a separate window", "Стол агента открыт в отдельном окне",
+                  "Agenten-Desktop im eigenen Fenster geöffnet", "Escritorio del agente en otra ventana"),
+    "desk_hidden": ("Agent desktop hidden. Say “Show the agent desktop”.",
+                    "Стол агента свёрнут. Скажи «Покажи стол агента».",
+                    "Agenten-Desktop minimiert. Sage „Zeige den Agenten-Desktop“.",
+                    "Escritorio del agente oculto. Di «Muestra el escritorio del agente»."),
+    "desk_closed": ("Agent desktop closed", "Стол агента закрыт", "Agenten-Desktop geschlossen", "Escritorio del agente cerrado"),
+    "desk_once": ("Start a conversation with Super+Alt+V to keep the agent desktop open.",
+                  "Для стола агента начни разговор через Super+Alt+V. После разовой команды стол закроется.",
+                  "Für den Agenten-Desktop ein Gespräch mit Super+Alt+V starten.",
+                  "Inicia una conversación con Super+Alt+V para mantener abierto el escritorio del agente."),
     "desk_hint": ("Apps run as your user on a temporary Mango desktop. Voice deletes this profile when it stops. Say “Show the agent desktop” to complete browser setup.",
                   "Приложения работают от твоего имени. При остановке Voice окна закроются, а временный профиль удалится. Для первой настройки браузера скажи «Покажи стол агента».",
                   "Temporärer Mango-Desktop mit neuem Profil, keine Sicherheits-Sandbox. Beim Beenden werden Apps geschlossen und das Profil gelöscht.",

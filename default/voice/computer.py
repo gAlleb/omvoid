@@ -10,7 +10,7 @@ import actions
 import desktop
 import review
 import windows
-from settings import LANGUAGES, tr
+from settings import LANGUAGES, requires_confirmation, tr
 
 
 _PREFIX = ("in this window", "в этом окне", "in diesem fenster", "en esta ventana")
@@ -322,7 +322,7 @@ def _paste(cfg, text, dest, i, confirm_terminal):
         raise RuntimeError(_LABELS["one_line"][i])
     # Ctrl+Shift+V sends a control byte in Alacritty on a Russian keyboard.
     if app.casefold() == "alacritty":
-        if cfg.get("confirmations", True) and (confirm_terminal is None or confirm_terminal(text) is not True):
+        if requires_confirmation(cfg, "terminal") and (confirm_terminal is None or confirm_terminal(text) is not True):
             return None
         shortcut, keys, options = "Shift+Insert", [42, 110], ["--primary"]
     else:
@@ -406,7 +406,7 @@ def press_enter(cfg, pending, window, *, confirm=None):
         except error:
             raise RuntimeError(_LABELS["changed"][i]) from None
 
-    if not check() and cfg.get("confirmations", True):
+    if not check() and requires_confirmation(cfg, "enter"):
         if confirm is None or confirm() is not True:
             return None
         check()
@@ -425,7 +425,7 @@ def _launch(cfg, command, source, api):
         raise RuntimeError(_LABELS["missing"][i])
     expected = app["value"].removesuffix(".desktop").casefold()
     title = _LABELS["open"][i]
-    if not review.review(cfg, title, app["name"], app["value"], title):
+    if not review.review(cfg, title, app["name"], app["value"], title, kind="launch"):
         return
     if session.locked() or windows.identity(windows.focused()) != source[0]:
         raise RuntimeError(_LABELS["changed"][i])
@@ -562,7 +562,8 @@ def run(cfg, task, text, target, *, confirm_terminal=None):
         # Only explicit dictation skips review. A multi-step task may also contain "type".
         if task != "type":
             preview = "\n".join([f"#{n}  {' '.join(title.split()) or label('field')}", *values])
-            if not review.review(cfg, label(op), target[0][2], preview, label(op)):
+            if not review.review(cfg, label(op), target[0][2], preview, label(op),
+                                 kind={"click": "press", "fill": "fill"}.get(op, "input")):
                 return False
         if select(current()[0], op, name) != selected:
             raise RuntimeError(label("changed"))

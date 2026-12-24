@@ -58,6 +58,7 @@ class VoiceTasks(unittest.TestCase):
         self.answer.side_effect = ['["main.py"]', "It prints one."]
         self.review.side_effect = [True, True, False]
         self.assertEqual(self.task("project", "What does main print?"), "It prints one.")
+        self.assertEqual([c.kwargs["kind"] for c in self.review.call_args_list], ["files", "files", "preview"])
         first, second = self.answer.call_args_list
         self.assertNotIn("print('one')", first.args[0])
         self.assertIn("main.py", json.loads(first.args[0])["paths"])
@@ -72,6 +73,7 @@ class VoiceTasks(unittest.TestCase):
         self.review.side_effect = [True, False, True, True]
         self.assertIsNone(self.task("code"))
         self.assertEqual(self.file.read_text(), "print('one')\n")
+        self.assertEqual([c.kwargs["kind"] for c in self.review.call_args_list], ["files", "edits"])
         self.assertTrue(self.review.call_args.kwargs["diff"])
         self.assertIn("+print('two')", self.review.call_args.args[3])
         self.assertEqual(self.task("code"), "Changes applied")

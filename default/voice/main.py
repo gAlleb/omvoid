@@ -110,7 +110,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
                 return
             if ai:
                 patch.update(brain="builtin", model="4b" if ai == 2 else "")
-    elif pending and not yes and cfg["confirmations"]:
+    elif pending and not yes and settings.requires_confirmation(cfg, "download"):
         if set(pending) <= set(models.TURN_ASSETS):
             label = "Smart Turn 3.2"
         elif pending == [models.voice(cfg)]:
@@ -120,7 +120,7 @@ def setup(cfg, yes=False, gui=False, dictate=False):
         option = f"{tr(cfg, 'download')}  ·  {models.megabytes(pending):.1f} MB"
         if choose(cfg, "OMVOID Voice", label, [tr(cfg, "cancel"), option], gui) != 1:
             return
-    if not yes and cfg["confirmations"] and ai_size(cfg, upgrade=True):
+    if not yes and settings.requires_confirmation(cfg, "download") and ai_size(cfg, upgrade=True):
         import local_ai
         choice = local_ai.choice(cfg) if provider(cfg) == "builtin" else (
             "qwen4" if local_ai.installed_model(cfg) == "4b" else "builtin")
@@ -191,7 +191,7 @@ def doctor(cfg):
                 router=cfg["router"], local_model=local_name, remote_stt=cfg["remote_stt"],
                 confirmations=cfg["confirmations"], project_access=cfg["project_access"],
                 voice_confirm=cfg["confirmations"] and cfg["voice_confirm"],
-                confirm_close=cfg["confirmations"] and cfg["confirm_close"],
+                **{"confirm_" + k: settings.requires_confirmation(cfg, k) for k in settings.CONFIRM_KINDS},
                 desktop_agent=cfg["desktop_agent"], agent_desktop=cfg["agent_desktop"],
                 agent_browser=cfg["agent_browser"], agent_progress=cfg["agent_progress"],
                 idle_timeout=cfg["idle_timeout"], **sound,
@@ -239,8 +239,8 @@ def screen_region(cfg, gui=False):
         raise RuntimeError(tr(cfg, "choose"))
     if selected in ("gemini", "builtin"):
         raise RuntimeError(f"{selected} does not support screen input")
-    if cfg["confirmations"] and choose(cfg, "OMVOID Voice", tr(cfg, "region").format(selected),
-                                       [tr(cfg, "cancel"), tr(cfg, "select")], gui) != 1:
+    if settings.requires_confirmation(cfg, "screen") and choose(
+            cfg, "OMVOID Voice", tr(cfg, "region").format(selected), [tr(cfg, "cancel"), tr(cfg, "select")], gui) != 1:
         return None
     if session.locked():
         raise RuntimeError("The session is locked")
@@ -334,7 +334,10 @@ def parser():
     commands.add_parser("voice").add_argument("value", help="on, off, auto or a voice ID")
     for name in _SWITCHES:
         hint = "Off skips all Voice approvals, including actions and sharing data with AI." if name == "confirmations" else None
-        commands.add_parser(name, help=hint, description=hint).add_argument("value", choices=("on", "off"))
+        q = commands.add_parser(name, help=hint, description=hint)
+        q.add_argument("value", choices=("on", "off"))
+        if name == "confirmations":
+            q.add_argument("kind", nargs="?", choices=settings.CONFIRM_KINDS, help="Omit to change the master switch")
     for name in ("speech-server", "server-voice", "tts-adapter"):
         commands.add_parser(name).add_argument("value", help="explicit selection or off")
     commands.add_parser("server-voices", help="list voices on the configured HTTPS server")
@@ -433,6 +436,10 @@ def main(*argv, gui=False):
             patch = {"speak": args.value != "off"}
             if args.value not in ("on", "off"):
                 patch.update(voice=args.value, server_voice="", tts_adapter="")
+        elif cmd == "confirmations" and args.kind:
+            patch = {"confirm_" + args.kind: args.value == "on"}
+        elif cmd == "confirm-close":
+            patch = dict(confirm_close=args.value == "on", confirm_close_group=args.value == "on")
         elif cmd in _SWITCHES:
             patch = {cmd.replace("-", "_"): args.value == "on"}
         elif cmd in ("speech-server", "tts-adapter", "server-voice"):
@@ -450,7 +457,7 @@ def main(*argv, gui=False):
         else:
             patch = {cmd: args.value}
         new = save(patch)
-        print(f"confirmations {args.value}" if cmd == "confirmations" else
+        print(f"confirmations {args.value} {args.kind or ''}".rstrip() if cmd == "confirmations" else
               new["effect"] if cmd == "effect" else
               f"{new['language']} · {new['mode']} · {provider(new)} · {models.profile(new)}")
 

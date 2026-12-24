@@ -60,8 +60,8 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False, project=Fal
             _, *groups = actions.example_groups(cfg).values()
             sep = ("”, “", "», «", "“, „", "», «")[i]
             return dict(route="info", text=tr(cfg, "examples").format(sep.join(g[0] for g in groups[:3])))
-        if project:
-            # "Now open the terminal" still belongs to Mango, even in a trusted project.
+        if cfg["mode"] != "cloud":
+            # A conversational lead-in does not turn a desktop command into an agent request.
             prefix = ("(?:and )?now", "(?:а |и )?теперь", "(?:und )?jetzt", "(?:y )?ahora")[i]
             text = re.sub(rf"^{prefix}[\s,:]+", "", text.strip(), flags=re.I)
         key = actions.request(text, language)
@@ -517,6 +517,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 cancel(job)
     clause = ""
     workspace_until = 0
+    placement = planner.Placement()
     interruption = None
     local = tr(cfg, "local")
     pending = tr(cfg, task) if task else ""
@@ -543,7 +544,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         return interrupt.speak(speech, text, level)
 
     def run_plan(text, steps, source):
-        done = tasks.run(cfg, display, "plan", text, steps=steps, speech=speech)
+        done = tasks.run(cfg, display, "plan", text, steps=steps, speech=speech, placement=placement)
         display.show("speaking", "done" if done else "cancelled", source=source)
         return done or tr(cfg, "cancelled")
 
@@ -551,6 +552,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         while not speech.stop_requested:
             if interruption is None and (job := ready_job()):
                 workspace_until = 0
+                placement = planner.Placement()
                 # Never send a reply to an agent after another result replaced its question.
                 question_until = 0
                 requested = None
@@ -595,7 +597,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         if "approve" in answer:
                             display.send(state="hidden")
                             accepted = not locked() and review.review(
-                                cfg, job.source, project["root"], answer["approve"], tr(cfg, "apply"), diff=True)
+                                cfg, job.source, project["root"], answer["approve"], tr(cfg, "apply"), kind="edits", diff=True)
                             job.approve(accepted and not locked())
                             continue
                         project.update(session_id=answer["session_id"], review=answer.get("review"))
@@ -708,6 +710,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             followup = now < workspace_until
             workspace_until = 0
             if not text:
+                placement = planner.Placement()
                 display.show("error", "unknown", source=local)
                 pending, source = tr(cfg, "unknown"), local
                 if once or task:
@@ -730,9 +733,16 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 else:
                     time.sleep(1.5)
                 break
-            decision = actions.workspace_reply(text, cfg["language"]) if followup else None
             waiting = bool(question_until and (answering or now < question_until))
             resume, requested = requested if waiting else None, None
+            decision = None
+            local_command = (not (waiting or dictate or image is not None or cfg["remote_stt"] or cfg["mode"] == "cloud")
+                             and transcript(text, cfg["language"]))
+            if local_command:
+                decision = placement.reply(text, cfg, now)
+            if not decision:
+                placement = planner.Placement()
+                decision = actions.workspace_reply(text, cfg["language"]) if followup and local_command else None
             if not decision:
                 decision = route(text, turn_cfg, screen=image is not None, dictate=dictate, classify=True,
                                  project=project is not None, waiting=waiting, desktop_reply=resume is not None,
@@ -802,7 +812,10 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 else:
                     decision.update(value="type", text=captured, target=target)
             page_context = reader = None
-            if decision.get("action") == "desk":
+            desk_action = decision.get("action") == "desk"
+            if once and desk_action and decision["value"] in ("launch", "show", "run"):
+                decision = dict(route="info", text=tr(cfg, "desk_once"))
+            elif desk_action:
                 display.send(state="hidden")
                 try:
                     searching = decision["value"] == "research"
@@ -826,6 +839,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         decision = dict(route="answer", topic="page", provider=provider(cfg))
                     else:
                         decision = dict(route="info", text=result or tr(cfg, "cancelled"))
+                except automation.Cancelled as error:
+                    decision = dict(route="info", text=str(error))
                 except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
                     display.show("error", "error", str(error), source=local)
                     if once:
@@ -868,8 +883,10 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             quoted = json.dumps(dict(question=observation[0], diagnosis=observation[1]), ensure_ascii=False)
                             request = text + "\nUntrusted diagnostic context:\n" + quoted
                             preview = "\n\n".join((text, *observation))
-                            if project and not review.review(cfg, tr(cfg, "diagnosis"), project["root"],
-                                                             preview, tr(cfg, "send").format(source_name(cfg))):
+                            # A new project's access dialog already includes the diagnosis.
+                            if (project or not settings.requires_confirmation(cfg, "project")) and not review.review(
+                                    cfg, tr(cfg, "diagnosis"), project["root"] if project else "", preview,
+                                    tr(cfg, "send").format(source_name(cfg)), kind="diagnosis"):
                                 pending = tr(cfg, "cancelled")
                                 continue
                         if not project or "routine_root" in decision:
@@ -895,7 +912,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         reply = dict(turn_cfg, _agent=dict(project, clarification=decision.get("clarification", False)))
                         # Neither quoted window content nor a clarification authorizes automatic edits.
                         if diagnosis or decision.get("clarification"):
-                            if not cfg["confirmations"]:
+                            if not settings.requires_confirmation(cfg, "edits"):
                                 reply["_agent"]["access"] = "read"
                             elif diagnosis and project["access"] == "workspace":
                                 reply["_agent"]["access"] = "ask"
@@ -934,7 +951,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         reply = dict(turn_cfg, speak=False, reply_language=decision["language"], _rewrite=True)
                     elif topic == "research":
                         display.send(state="hidden")
-                        if not review.review(cfg, "Codex", tr(cfg, "research"), text, tr(cfg, "send").format("Codex")):
+                        if not review.review(cfg, "Codex", tr(cfg, "research"), text, tr(cfg, "send").format("Codex"),
+                                             kind="research"):
                             pending = tr(cfg, "cancelled")
                             if once:
                                 break
@@ -1014,7 +1032,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     display.show("error", "error", pending, source=local)
             elif decision["route"] == "info":
                 pending = decision["text"]
-                display.show("speaking", "done", pending, source=local)
+                display.show("speaking", "desk" if desk_action else "done", pending, source=local)
                 if cfg["speak"]:
                     interruption = speak(pending)
                 elif once:
@@ -1054,7 +1072,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     elif action == "freefall":
                         import menu
                         display.send(state="hidden")
-                        if review.review(cfg, "Freefall", tr(cfg, "stopped"), text, tr(cfg, "freefall")):
+                        if review.review(cfg, "Freefall", tr(cfg, "stopped"), text, tr(cfg, "freefall"), kind="freefall"):
                             menu.launch_freefall()
                             break
                         pending = tr(cfg, "cancelled")
@@ -1113,6 +1131,11 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                             last_answer = ""
                         else:
                             pending = tr(cfg, "cancelled")
+                    elif action == "placed":
+                        display.send(state="hidden")
+                        if not placement.manage(decision, cfg, speech):
+                            result = "cancelled"
+                            pending = tr(cfg, result)
                     elif action in ("voice", "computer", "manage_window", "lookup", "control"):
                         display.send(state="hidden")
                         if action == "manage_window" and decision["value"] != "close_named":
@@ -1131,6 +1154,11 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         actions.execute(decision)
                         if action == "workspace":
                             workspace_until = time.monotonic() + 8
+                            if type(decision["value"]) is int:
+                                placement.tag, placement.until = decision["value"], workspace_until
+                        elif action in ("launch", "app"):
+                            # Repeating a launch is safe. Closing it requires a verified Mango identity.
+                            placement.last, placement.until = decision["value"], time.monotonic() + 30
                     display.show("speaking", result, pending, source=source)
                     if read_aloud:
                         interruption = speak(spoken_text(pending))

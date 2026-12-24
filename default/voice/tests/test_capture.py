@@ -15,6 +15,25 @@ from speech import CONFIRM, Speech, _amplify, samples, spoken_stop
 import speech_io
 
 
+class Replay(unittest.TestCase):
+    def test_scoring_preserves_plan_order_stop_priority_and_missed_audio(self):
+        from tests import replay
+        with tempfile.TemporaryDirectory() as folder, patch.object(replay, "Speech") as engine, \
+                patch.object(replay, "read_wav") as read, patch("builtins.print"):
+            manifest = Path(folder) / "commands.tsv"
+            manifest.write_text("ru\tstop.wav\tstop\tСкажи стоп.\n"
+                                "en\tplan.wav\tworkspace.3,launch.browser,volume.down\n"
+                                "en\techo.wav\techo\tOpen the terminal.\n")
+            engine.return_value.transcribe.side_effect = [
+                "Стоп!", "Go to workspace three, open the browser and lower the volume", "Open terminal"]
+            self.assertFalse(replay.replay(manifest, "auto"))
+            self.assertEqual(read.call_args.args[0], Path(folder) / "echo.wav")
+            # A missed recording must not count as a correctly rejected negative command.
+            manifest.write_text("en\tnegative.wav\tunknown\n")
+            engine.return_value.transcribe.side_effect = [""]
+            self.assertTrue(replay.replay(manifest, "auto"))
+
+
 class VoiceCapture(unittest.TestCase):
     def setUp(self):
         self.speech = Speech.__new__(Speech)

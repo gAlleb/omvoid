@@ -42,7 +42,8 @@ class Lookup(unittest.TestCase):
         self.approve.assert_not_called()
         self.approve.return_value = False
         self.assertIsNone(lookup.run(self.cfg, decision))
-        self.approve.assert_called_once_with(self.cfg, "https://news.google.com", "Отправить этот запрос?", "Void", "Найти")
+        self.approve.assert_called_once_with(self.cfg, "https://news.google.com", "Отправить этот запрос?", "Void", "Найти",
+                                             kind="search")
         self.https.assert_not_called()
 
     def test_wikipedia_extract_with_encoded_query(self):

@@ -212,6 +212,18 @@ class ManageWindow(unittest.TestCase):
         self.assertTrue(all(c.args[0] == "get" for c in self.ipc.call_args_list))
         self.review.assert_not_called()
 
+    def test_closing_one_window_and_a_group_have_independent_prompts(self):
+        cfg = dict(self.cfg, confirm_close=False, confirm_close_group=True)
+        self.review.return_value = False
+        group = [dict(self.target, id=n, foreign_toplevel_id=str(n)) for n in (1, 2)]
+        self.ipc.return_value = dict(clients=group)
+        self.assertIsNone(windows.manage(windows.command("Close both editor windows", "en"), cfg))
+        self.review.assert_called_once()
+        self.ipc.side_effect = [self.target, self.target, {"success": True}]
+        windows.manage(windows.command("Close this window", "en"), cfg)
+        self.review.assert_called_once()
+        self.ipc.assert_called_with("dispatch", "killclient", "client,9")
+
     def test_unconfirmed_close_still_checks_exact_targets_twice(self):
         cfg = dict(self.cfg, confirm_close=False, voice_confirm=True)
         group = [dict(self.target, id=n, foreign_toplevel_id=str(n)) for n in (1, 2, 3)]

@@ -119,10 +119,23 @@ The first menu differs from the one you see after setup. During a conversation t
 
 ### Confirmations
 
-Press **Super+Shift+V → Settings → Confirmations**. The same switch appears under **Agent and permissions**. Select the row once to switch between **On** and **Off**. It starts **On**. This guide describes that setup unless stated otherwise.
+Open **Super+Shift+V → Settings → Confirmations** or use the same menu under **Agent and permissions**. The message under the title shows the current state. **The first row turns all Voice approvals on or off.** They start on.
 
-- **Off** skips Voice’s approval dialogs and spoken “Yes, confirm” requests. This includes searches, action plans, window groups, terminal paste, Enter in Brave, screenshots, file changes and `omvoid-agent`. You still need to say “Press Enter” separately in Brave. Voice never presses Enter in a terminal.
-- **On** restores your previous **Confirm window closing** and **Confirm actions by voice** choices. Both options are hidden while confirmations are off.
+- Choose **Turn all confirmations off** to skip both dialogs and spoken requests. This also applies to `omvoid-agent`. Voice saves your individual rules.
+- If the first row says **Turn confirmations on**, prompts are already off. Use **Set up before enabling** to prepare rules. Go back one level and choose **Turn confirmations on** to apply them.
+- **When to ask** controls which actions need approval. For example, under **Desktop and web**, set **Close one window** to **Skip prompt** and **Close several windows** to **Ask first**. Select a row to change its value.
+- **How to confirm** only changes how you respond to prompts for plans, searches and closing windows. Choose **Button** or **Button or voice**. With the second option you can say “Yes, confirm” when the microphone appears. [Terminal paste and Enter in Brave](#brave-codex-desktop-and-alacritty) have separate rules.
+
+| Section | Independent settings |
+| --- | --- |
+| Desktop and web | Closing one or several windows, plans, searches, links, screen recording, locking, preventing sleep and dismissing notifications. |
+| Text and input | Terminal paste, Enter in Brave, editing the current field, inserting an answer or draft, replacing a selection and showing results in a dialog. |
+| Apps and agent | Sharing the task and controls, launching apps, buttons, fields, mouse and keys, browser navigation, opening and closing the agent desktop and returning data through `omvoid-agent`. |
+| Send to AI | Screenshots, page contents, a selection or draft, asking AI for a plan and web research with Codex. |
+| Projects and files | Choosing access on open, sharing files, applying edits and sending an error diagnosis to the agent. |
+| Models and services | Selecting an external AI, opening the agent picker, switching to Freefall, server recognition and speech output, downloading and removing models. |
+
+If one phrase combines switching workspaces and searching the web, Voice shows **one** plan if either **Run plans and suggestions** or **Web searches** is on. Sending a request to AI and running its proposed actions are separate settings. You still need to say “Press Enter” separately in Brave. Voice never presses Enter in a terminal.
 
 **Check the destination before switching off.** A misheard command or model error can close windows, submit a form or change files immediately. Your chosen provider can receive screenshots, page text or project files without a preview. External requests can use your account quota. The app-control switch, project access level, target checks and screen lock still apply. Switching providers, enabling a speech server, downloading a model or removing an unused model in Settings also skips the extra approval.
 
@@ -130,7 +143,7 @@ Press **Super+Shift+V → Settings → Confirmations**. The same switch appears 
 
 Voice still needs information only you can supply, such as a project folder, screen region or API key. Applications and the operating system can show their own prompts. **Super+Alt+V** stops Voice. It cannot undo completed actions.
 
-From a terminal, run `omvoid-voice confirmations off` to skip approvals or `omvoid-voice confirmations on` to restore them. Check `confirmations` in `omvoid-voice doctor`. While it is off, `voice_confirm` and `confirm_close` both show `false` even if you previously enabled them.
+Run `omvoid-voice confirmations off` to skip all prompts or `omvoid-voice confirmations on` to restore your choices. To close one window immediately and ask about groups, use `omvoid-voice confirmations off close` and `omvoid-voice confirmations on close_group`. Check the effective settings with `omvoid-voice doctor`. All `confirm_*` flags and `voice_confirm` show `false` while the main switch is off.
 
 ### How a phrase becomes an action
 
@@ -189,7 +202,19 @@ After a successful workspace switch, you have **eight seconds** to give a number
 | “Close window”, “Close this window” or “Close Brave” | Close the focused window or the only matching Brave window. |
 | “Close both terminal windows” or “Close all terminal windows” | *Both* requires exactly two windows. *All* accepts one to ten with the same application ID. |
 
-With [Confirmations](#confirmations) on, **Settings → Advanced → Confirm window closing** controls the prompt for close commands. It is on by default. Check the apps and titles, then click **Close** or press **Esc** to cancel. The separate **Confirm actions by voice** setting (`omvoid-voice voice-confirm on`) lets you say “Yes, confirm” within 10 seconds of the microphone appearing. Silence or a different reply cancels the action. If no microphone appears, use the button.
+**Continue in short phrases.** In one conversation, say each phrase after the previous action finishes.
+
+1. “Open a browser on desktop eight.”
+2. “Now open a terminal there.”
+3. “Move the browser to the ninth workspace.”
+4. “Take me back.”
+5. “Close it.”
+
+Here “it” means the browser you just moved. The terminal stays open. You have 30 seconds for each follow-up. Voice checks the identity of the window it opened in this sequence. If that window has disappeared or the reference is ambiguous, name the app explicitly. After launching an app you can also say “Another one” or “Do the same on desktop nine”. These follow-ups work in English and Russian.
+
+To move both windows, say “Move the terminal there” after step 3. “Move it back” returns the terminal to workspace eight. “Take me back” switches your own workspace. You can also say “Now move it to workspace six”. “There” needs a distinct, unambiguous destination.
+
+Under **Settings → Confirmations → When to ask → Desktop and web**, **Close one window** and **Close several windows** are both on by default. Check the apps and titles, then click **Close** or press **Esc** to cancel. The separate **How to confirm → Button or voice** setting (`omvoid-voice voice-confirm on`) lets you say “Yes, confirm” within 10 seconds of the microphone appearing. Silence or a different reply cancels the action. If no microphone appears, use the button.
 
 **To skip only the closing prompt**, use `omvoid-voice confirm-close off`. Explicit close commands then take effect immediately, even for groups. Voice skips both the dialog and spoken approval. The app may ask you to save, but you could lose unsaved work. Voice still rechecks the window count, IDs and titles and cancels if they change. Restore the prompt with `omvoid-voice confirm-close on`. Check `confirm_close` in `omvoid-voice doctor`.
 
@@ -311,7 +336,7 @@ For launches on a specific workspace, start with one active workspace on the mon
 
 Saying “Open terminal, open terminal” in one breath counts as one launch. To request two, say “Open terminal and then open terminal”.
 
-**To approve a plan by voice when available**, leave confirmations on and enable **Settings → Advanced → Confirm actions by voice**. This includes Google, GitHub and YouTube searches, even on a specific workspace. Check the steps, destination and query in the dialog. When the microphone appears, say “Yes, confirm” within 10 seconds. Any other reply, silence or **Esc** cancels the whole plan. The browser receives the query only after approval. Other links, weather and speed tests still require manual approval.
+**To approve a plan by voice when available**, enable the plan or search prompt and choose **Settings → Confirmations → How to confirm → Button or voice**. This includes Google, GitHub and YouTube searches, even on a specific workspace. Check the steps, destination and query in the dialog. When the microphone appears, say “Yes, confirm” within 10 seconds. Any other reply, silence or **Esc** cancels the whole plan. The browser receives the query only after approval. Other links, weather and speed tests still require manual approval.
 
 ### Personal routines
 
@@ -392,7 +417,7 @@ Voice rechecks the Mango window before insertion. When an app exposes no accessi
 
 With confirmations on, Voice skips the extra question only when it can verify the originally empty native address bar and the exact text. For a page field or an app exposing only the browser window, check where Enter will go and say **“Yes, confirm”** if prompted. With confirmations off, “Press Enter” works immediately after the same checks. Changing the window or a detectable change of field cancels the action. Enter can send a message or submit a form.
 
-With confirmations on, terminal paste and Enter prompts require local recognition and built-in speech support, independently of **Confirm actions by voice**. A server voice or voice plug-in cannot accept these spoken approvals. With confirmations off and local recognition, both actions can work even with an external voice. All target checks still apply.
+With confirmations on, terminal paste and Enter prompts require local recognition and built-in speech support, independently of **How to confirm**. A server voice or voice plug-in cannot accept these spoken approvals. With confirmations off and local recognition, both actions can work even with an external voice. All target checks still apply.
 
 ### Selected text and replies
 
@@ -468,10 +493,10 @@ Start with **Super+Shift+V → Settings → Agent and permissions**. Use **Priva
 
 | Setting | Default and effect |
 | --- | --- |
-| **[Confirmations](#confirmations)** (`confirmations`) | The same switch as in **Settings**. It controls approvals across Voice, including the agent CLI. |
-| **App control** (`desktop_agent`) | Enabled by default (`ask`). The menu shows **Ask every time** when confirmations are on and **On** when they are off. Choose **Off** to block agent tasks in apps. Direct [local commands](#work-with-the-focused-app) and [project permissions](#project-agent) are separate. |
-| **Project access** (`project_access`) | Appears with confirmations off in Hybrid with local recognition and Codex or Claude CLI. **Read only** (`read`) is the default. Choose **Edits through Voice** (`edit`) to apply validated replacements automatically. See [Project agent](#project-agent). |
-| **Where to work** (`agent_desktop`) | **Separate Mango desktop** (`private`). Choose **Window focused when you start speaking** (`window`) to make “Agent, on my computer…” target that window. Naming a specific destination overrides this default. |
+| **[Confirmations](#confirmations)** (`confirmations`) | The same master switch and individual action settings as in **Settings**. |
+| **App control** (`desktop_agent`) | Enabled by default (`ask`). Choose **Off** to block agent tasks in apps. Direct [local commands](#work-with-the-focused-app) and [project permissions](#project-agent) are separate. |
+| **Project access** (`project_access`) | Appears when **Choose access when opening** is off in Hybrid with local recognition and Codex or Claude CLI. **Read only** (`read`) is the default. Choose **Edits through Voice** (`edit`) to allow validated replacements. See [Project agent](#project-agent). |
+| **Where to work** (`agent_desktop`) | **Agent desktop in a separate window** (`private`). Choose **Window focused when you start speaking** (`window`) to make “Agent, on my computer…” target that window. Naming a specific destination overrides this default. |
 | **Browser with a separate profile** (`agent_browser`) | On. Turn it off to prevent the app agent from opening websites or searching in its browser. |
 | **Show progress** (`agent_progress`) | On. Shows the current step on the Voice panel. Switch it off to see a general activity indicator instead of the step number. |
 
@@ -481,7 +506,7 @@ Start a conversation with **Super+Alt+V**. Say “Agent”, the destination and 
 
 The destination you name takes priority over an open project. “Agent, please, in the browser find the Python documentation” goes to the browser agent even during a project conversation. If the agent browser is disabled, Voice points you to the permission setting and keeps the request out of the project.
 
-For a direct request like “Agent, on your desktop open the calculator”, Voice launches the app and verifies the new window in Mango locally. The same applies to the terminal and file manager. Adding a goal, such as multiplying two numbers, asks the selected model to choose the steps.
+Say “Agent, open the calculator on your desktop” or “Agent, on your desktop open the calculator”. With **Where to work** set to **Agent desktop in a separate window**, “Agent, open the calculator” is enough. Voice launches the app and checks the new window in Mango locally without a model or folder picker. This also works for the terminal and file manager. Adding a goal, such as multiplying two numbers, asks the selected model to choose the steps.
 
 | Try saying | Where the agent can work |
 | --- | --- |
@@ -526,11 +551,13 @@ Scroll to the relevant passage first. Voice skips form controls and editable fie
 
 ### Temporary agent desktop
 
-Use this for a separate browser profile during a conversation in **Private** or **Hybrid**. It works independently of the [project agent](#project-agent).
+Press **Super+Alt+V** in **Private** or **Hybrid** mode. The agent desktop appears as **a separate window running its own Mango session** alongside your regular windows. It has no separate workspace number in Waybar. It lives for the conversation and works independently of the [project agent](#project-agent). In **One command or question**, asking to open an app there gives you instructions for starting a conversation.
 
-1. Say “On the agent desktop, open the browser” and approve the temporary Mango session. Its window starts minimized. Say “Show the agent desktop” to see it. If Brave displays a first-run prompt, complete setup in that window.
-2. Say “On the agent desktop, search the web for MangoWC documentation”. Check the destination, wait for the page to load, then try “On the agent desktop, show links”. Repeat the prefix for each action inside this desktop.
-3. “Hide the agent desktop” leaves its apps running. “Close the agent desktop” closes them and deletes the temporary profile. **Stopping Voice or saying “Forget context” also removes the desktop.** Save anything you need elsewhere first.
+1. Say “Agent, open the calculator on your desktop”. Voice shows the desktop window, waits for the calculator and reports its title. For an app that stays open after the conversation, use a regular workspace by saying “Open the calculator”.
+2. Ask “Where is the agent desktop?” to check whether it is visible, hidden or closed without starting a session. “Hide the agent desktop” minimizes the window and leaves its apps running. “Show the agent desktop” or “Agent, show your desktop” restores the window or creates a new desktop if needed.
+3. Say “On the agent desktop, open the browser”. An explicit app launch also restores a hidden desktop. Background research can run with the window minimized. If Brave displays a first-run prompt, complete setup in that window.
+4. Say “On the agent desktop, search the web for MangoWC documentation”. Check the destination, wait for the page to load, then try “On the agent desktop, show links”. Repeat the prefix for each action inside this desktop.
+5. “Close the agent desktop” closes its apps and deletes the temporary profile. **This also happens when Voice stops, including after an idle timeout, or when you say “Forget context”.** Save anything you need outside the temporary profile first.
 
 The browser uses a fresh Chromium, Brave or Chrome profile. You can also open the calculator, files or a terminal and use supported page and window controls. Voice does not pass arbitrary keystrokes or shell commands to this desktop. **This provides no security sandbox.** Apps run as your user and websites receive network requests as usual.
 
@@ -560,12 +587,12 @@ Use **Hybrid**, local speech recognition and a [signed-in Codex CLI or Claude CL
 **Before choosing a folder**, check what you are comfortable sharing with the service. Even with read-only access, the agent picks files without a Voice preview. The previous section’s filters for hidden and ignored files do not apply. To review the exact selection first, turn on confirmations and [ask about selected files](#ask-about-a-project-or-edit-it). If you enable an external voice, the speech server or plug-in also receives the text to be spoken.
 
 1. Say “Agent” to choose a project before sending a task. You can also start with “Agent, how does this project start?” When Voice is idle, choose **Screen, projects and apps → Work with an agent** or run `omvoid-voice agent`. To use the current directory, run `omvoid-voice agent .` inside the project.
-2. Choose a project folder. Voice rejects your entire home folder and `/`. **With confirmations on**, check the path and open the **Read only** drop-down above the buttons. Choose an access level from the table below and click **Work with an agent**. **With confirmations off**, Voice uses [Project access](#app-control-and-permissions) without a dialog. This applies to voice, personal routines and `omvoid-voice agent [folder]`.
+2. Choose a project folder. Voice rejects your entire home folder and `/`. With **Confirmations → When to ask → Projects and files → Choose access when opening** on, check the path and open the **Read only** drop-down above the buttons. Choose an access level from the table below and click **Work with an agent**. With that prompt off, Voice uses [Project access](#app-control-and-permissions) without a dialog. This applies to voice, personal routines and `omvoid-voice agent [folder]`.
 3. Try “Agent, where are the tests?” and then “Now explain how to run them”. Voice resumes the same CLI conversation. Ordinary follow-up questions go to the agent while the project is active. Known desktop commands still work locally.
 
 The permissions below govern project files. For an app task, use [Settings → Agent and permissions](#app-control-and-permissions) and [name a destination](#give-the-agent-a-task). For Skydive, say [“Open Freefall”](#freefall-and-skydive).
 
-| Access with confirmations on | What it permits |
+| Access when prompted | What it permits |
 | --- | --- |
 | **Read only** (`read`, default) | Inspect the project without changing files. Start here to understand the code. |
 | **Confirm changes** (`ask`) | The agent reads files and proposes edits. Voice builds a diff and writes only after **Apply changes**. A change to the source during review invalidates the proposal. |
@@ -573,7 +600,9 @@ The permissions below govern project files. For an app task, use [Settings → A
 
 Codex can run commands with the selected file permissions. Try “Check the Git status” or “Run the tests”. Tests that create files may need `workspace`. Even then, Codex commands have no network access and web search is disabled. Install dependencies in advance. Claude gets file search and reading tools, plus editing tools in `workspace`. Voice gives Claude no shell.
 
-**With confirmations off**, set **Settings → Agent and permissions → Project access** before opening a project. **Read only** (`read`) is the default. **Edits through Voice** (`edit`) lets Voice apply validated replacements automatically. The CLI keeps read-only access in both cases. Direct workspace access requires confirmations to be on when choosing permissions.
+When **Choose access when opening** is off, set **Settings → Agent and permissions → Project access** in advance. **Read only** (`read`) is the default. **Edits through Voice** (`edit`) allows the agent to propose replacements for validation. The CLI keeps read-only access in both cases. To give the CLI direct write access, enable the access prompt and explicitly trust the project when opening it.
+
+**Apply file changes** controls whether you review a diff before Voice writes files. If you skip this prompt, Voice applies validated replacements immediately wherever edits are allowed. **Read only** still prevents edits.
 
 In `ask` and `edit` modes, each proposal can contain up to 12 replacements and the diff must fit within 24,000 bytes. For a larger task, ask the agent to change one function or file at a time.
 
@@ -713,6 +742,8 @@ as well.
 
 ### Microphone and timing
 
+**Test with recordings.** From the repository root, run `python3 -IB default/voice/tests/replay.py commands.tsv` with models already downloaded. The script leaves the microphone off, runs no commands and calls no external AI. In a headerless file, separate the language, WAV path (mono PCM16 at 16 kHz, up to 30 seconds) and expected result with tabs. For example, use `en`, `terminal.wav` and `launch.terminal`. To test echo, use `echo` and add the text Voice is speaking in a fourth column. Timing covers recognition and routing of a completed recording, excluding end-of-speech detection.
+
 If Voice stops while you type, open **Settings → Speech and voice → Stop after silence**. Typing does not reset the timer. Choose 30 or 45 seconds, or 1, 2, 5 or 10 minutes. **Until stopped** keeps the microphone open during silence. Say “Stop” or press **Super+Alt+V** to end the conversation. With this option, one-shot requests still wait up to 45 seconds for speech.
 
 Voice uses the default PipeWire input. To select a specific microphone,
@@ -790,7 +821,7 @@ omvoid-voice doctor
 
 Check `router` and `local_model` in the output. Command suggestions use the selected built-in Qwen when available. With another provider, Voice prefers an installed 0.6B, then 4B. If neither is present, setup offers 0.6B. Run `omvoid-voice router off` to disable these suggestions. Questions and requests for plans still use your chosen provider.
 
-With [Confirmations](#confirmations) on, **Advanced** offers **Confirm actions by voice**. It starts off. Run `omvoid-voice voice-confirm on` to approve [plans and browser searches](#combining-actions) by voice. This also works for [closing windows](#opening-and-arranging-apps) when **Confirm window closing** is on. Voice approval requires local recognition and built-in speech support. Sending plans to a model, applying reviewed diffs and clicking app controls still require manual approval. The [project agent](#project-agent) has its own access settings. [Terminal paste and Enter in Brave](#brave-codex-desktop-and-alacritty) have separate confirmation rules.
+With [Confirmations](#confirmations) on, open **How to confirm**. The default is **Button**. Run `omvoid-voice voice-confirm on` to approve [plans and browser searches](#combining-actions) by voice. This also works for [closing windows](#opening-and-arranging-apps) when the corresponding close prompt is enabled under **Desktop and web**. Voice approval requires local recognition and built-in speech support. Sending plans to a model, applying reviewed diffs and clicking app controls still require manual approval. The [project agent](#project-agent) has its own access settings. [Terminal paste and Enter in Brave](#brave-codex-desktop-and-alacritty) have separate confirmation rules.
 
 ### Choose a provider
 

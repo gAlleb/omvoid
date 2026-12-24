@@ -19,7 +19,7 @@ class DesktopTests(unittest.TestCase):
         self.spawn = self.enterContext(patch("subprocess.Popen"))
 
     def test_desktop_is_opt_in_and_uses_local_recognition(self):
-        for text in ("Покажи стол агента", "На столе агента открой браузер", "Скрой стол агента"):
+        for text in ("Покажи стол агента", "На столе агента открой браузер"):
             decision = session.route(text, self.cfg)
             self.assertEqual(decision["action"], "desk")
             self.assertIsNone(self.desk.run(self.cfg, decision))
@@ -30,6 +30,18 @@ class DesktopTests(unittest.TestCase):
                     self.desk.run(cfg, decision)
         self.spawn.assert_not_called()
         self.assertIsNone(workspace.request("Не показывай стол агента", "ru"))
+        for lang, phrase, op in (("ru", "Агент, покажи свой стол", "show"), ("ru", "Агент, где твой стол?", "status"),
+                                 ("en", "Agent, show your desktop", "show"), ("en", "Agent, hide your desktop", "hide")):
+            step = session.route(phrase, dict(self.cfg, language=lang))
+            self.assertEqual((step["action"], step["value"]), ("desk", op))
+        for text in ("Скрой стол агента", "Закрой стол агента"):
+            self.assertEqual(self.desk.run(self.cfg, session.route(text, self.cfg)), settings.tr(self.cfg, "desk_closed"))
+
+    def test_new_app_and_desktop_share_a_single_review_before_start(self):
+        self.desk.run(self.cfg, session.route("На столе агента открой браузер", self.cfg))
+        self.approve.assert_called_once()
+        self.assertEqual(self.approve.call_args.kwargs["kind"], ("desk", "launch"))
+        self.spawn.assert_not_called()
 
     @patch("shutil.which", return_value="/usr/bin/chromium")
     def test_only_reviewed_url_goes_to_private_browser(self, which):
@@ -38,16 +50,45 @@ class DesktopTests(unittest.TestCase):
         d.proc.poll.return_value = None
         d.tmp.name = "/tmp/test-voice"
         d.env = {"PATH": "/usr/bin", "HOME": d.tmp.name, "WAYLAND_DISPLAY": "nested"}
+        d.visible = Mock()
+        d.status = Mock(return_value=settings.tr(self.cfg, "desk_open"))
         step = session.route("На столе агента найди документацию по Mango", self.cfg)
         d.run(self.cfg, step)
         self.spawn.assert_not_called()
         self.approve.return_value = True
         d.run(self.cfg, step)
+        d.visible.assert_called_once_with(True)
         argv = self.spawn.call_args.args[0]
         self.assertEqual(self.spawn.call_args.kwargs["env"], d.env)
         self.assertIn("--user-data-dir=/tmp/test-voice/browser", argv)
         self.assertEqual(self.approve.call_args.args[3], argv[-1])
         self.assertTrue(argv[-1].startswith("https://www.google.com/search"))
+
+    def test_status_never_opens_or_focuses_a_desktop(self):
+        with patch("windows.dispatch") as dispatch:
+            for lang, phrase in (("ru", "Где стол агента?"), ("en", "Where is the agent desktop?"),
+                                 ("de", "Wo ist der Agenten-Desktop?"), ("es", "¿Dónde está el escritorio del agente?")):
+                cfg = dict(self.cfg, language=lang)
+                step = session.route(phrase, cfg)
+                self.assertEqual(step["value"], "status")
+                self.assertEqual(self.desk.run(cfg, step), settings.tr(cfg, "desk_closed"))
+            self.desk.proc = Mock()
+            self.desk.proc.poll.return_value = None
+            for visible, label in ((False, "desk_hidden"), (True, "desk_open")):
+                with patch.object(self.desk, "_client", return_value=dict(is_visible=visible)):
+                    self.assertEqual(self.desk.status(self.cfg), settings.tr(self.cfg, label))
+            self.spawn.assert_not_called()
+            self.approve.assert_not_called()
+            dispatch.assert_not_called()
+
+    def test_explicit_launch_restores_a_hidden_desktop_and_waits_for_focus(self):
+        self.desk.proc = Mock()
+        self.desk.proc.poll.return_value = None
+        self.desk.window = (8, 43, "wlroots", "mine")
+        with patch.object(self.desk, "_client", side_effect=[dict(is_minimized=True), dict(is_visible=True),
+                          dict(is_visible=True, is_focused=True)]), patch("windows.dispatch") as dispatch:
+            self.desk.ensure(show=True)
+        dispatch.assert_called_once_with("focusid", "client,8")
 
     @patch("windows._mmsg", return_value=dict(id=8, appid="wlroots", pid=43, foreign_toplevel_id="another"))
     @patch("windows.dispatch")

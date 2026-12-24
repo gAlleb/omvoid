@@ -54,7 +54,7 @@
     "terminal": ["terminal", "das terminal", "ein terminal"],
     "files": ["dateien", "dateimanager", "den dateimanager", "nautilus"],
     "editor": ["editor", "den editor", "texteditor"],
-    "calculator": ["taschenrechner", "den taschenrechner", "rechner"],
+    "calculator": ["taschenrechner", "den taschenrechner", "rechner", "den rechner"],
     "telegram": ["telegram"],
     "obsidian": ["obsidian"]
   },
@@ -157,13 +157,14 @@
       "In diesem Fenster, zeige Elemente", "In diesem Fenster, klicke Speichern",
       "Steuere meinen Computer, klicke Speichern"
     ]},
-    "Agent in Apps": {"apps": [
-      "Agent, in diesem Fenster zeige die Schaltflächen", "Agent, auf deinem Desktop öffne den Rechner"
-    ]},
+    "Agent in Apps": {
+      "apps": ["Agent, in diesem Fenster zeige die Schaltflächen"],
+      "direct": ["Agent, auf deinem Desktop öffne den Rechner"]
+    },
     "Agent im Browser": {"browser": ["Agent, im Browser finde die Python-Dokumentation und fasse sie zusammen"]},
     "Agentenaufgaben": {"tasks": ["Aufgabenstatus", "Agentenaufgabe abbrechen"]},
     "Agenten-Desktop": {
-      "desktop": ["Auf dem Agenten-Desktop öffne den Browser", "Zeige Agenten-Desktop"],
+      "desktop": ["Auf dem Agenten-Desktop öffne den Browser", "Wo ist der Agenten-Desktop?", "Zeige Agenten-Desktop", "Verstecke den Agenten-Desktop", "Schließe den Agenten-Desktop"],
       "hybrid": ["Recherchiere im Browser die MangoWC-Dokumentation"]
     },
     "Transkription": {"transcript": ["Der Zug kommt um sechs Uhr an."]}

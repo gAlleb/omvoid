@@ -157,13 +157,14 @@
       "En esta ventana, muestra los controles", "En esta ventana, pulsa Guardar",
       "Usa mi ordenador para pulsar Guardar"
     ]},
-    "Agente en aplicaciones": {"apps": [
-      "Agente, en esta ventana muestra los botones", "Agente, en tu escritorio abre la calculadora"
-    ]},
+    "Agente en aplicaciones": {
+      "apps": ["Agente, en esta ventana muestra los botones"],
+      "direct": ["Agente, en tu escritorio abre la calculadora"]
+    },
     "Agente en el navegador": {"browser": ["Agente, en el navegador busca y resume la documentación de Python"]},
     "Tareas del agente": {"tasks": ["Estado de la tarea", "Cancela la tarea del agente"]},
     "Escritorio del agente": {
-      "desktop": ["En el escritorio del agente abre el navegador", "Muestra el escritorio del agente"],
+      "desktop": ["En el escritorio del agente abre el navegador", "¿Dónde está el escritorio del agente?", "Muestra el escritorio del agente", "Oculta el escritorio del agente", "Cierra el escritorio del agente"],
       "hybrid": ["Investiga en el navegador cómo usar MangoWC"]
     },
     "Transcripción": {"transcript": ["El tren llega a las seis."]}

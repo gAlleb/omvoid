@@ -84,7 +84,7 @@ def run(cfg, decision):
         host = "news.google.com"
         locale = "en-US" if lang == "en" else lang
         path = "/rss/search?" + urlencode(dict(q=query, hl=locale, gl=country, ceid=f"{country}:{lang}"))
-    if not review.review(cfg, f"https://{host}", message, query, accept) or session.locked():
+    if not review.review(cfg, f"https://{host}", message, query, accept, kind="search") or session.locked():
         return None
     try:
         data = _fetch(host, path)

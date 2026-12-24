@@ -93,6 +93,15 @@ class Conversations(unittest.TestCase):
             with patch("session.locked", return_value=True):
                 self.assertIsNone(session.tasks.open_agent(cfg, root=self.home))
 
+    def test_independent_project_access_and_edit_prompts(self):
+        cfg = dict(self.cfg, confirm_project=False, project_access="read", confirm_edits=False)
+        with patch("brains.available", return_value=["codex"]), patch("review._gtk", side_effect=AssertionError):
+            self.assertEqual(session.tasks.open_agent(cfg, root=self.home)["access"], "read")
+        with patch("brains.available", return_value=["codex"]), patch("review.review", return_value="ask") as ask:
+            cfg.update(confirm_project=True)
+            self.assertEqual(session.tasks.open_agent(cfg, root=self.home)["access"], "ask")
+            self.assertEqual(ask.call_args.kwargs["choices"]["ask"], settings.tr(cfg, "agent_auto"))
+
     def test_no_prompts_for_a_plan_or_project_diff_and_no_writes_from_clarification(self):
         self.cfg.update(confirmations=False, voice_confirm=True, language="en")
         jobs = [Mock() for _ in range(2)]
@@ -111,14 +120,27 @@ class Conversations(unittest.TestCase):
         self.cfg.update(confirmations=False, mode="local", brain="off")
         window = [8, 77, "org.gnome.Calculator", "new"]
         rows = [[], [dict(window=window, focused=True)], dict(title="Calculator", window=window)]
-        phrase = "Agent, on your desktop open the calculator"
+        phrase = "Agent, open the calculator on your desktop"
         self.assertEqual(session.route(phrase, self.cfg)["route"], "command")
         with patch("workspace.Desktop") as desk, patch("automation.Task.gui", side_effect=rows), \
                 patch("review._gtk", side_effect=AssertionError):
+            desk.return_value.status.return_value = settings.tr(self.cfg, "desk_open")
             self.converse(phrase, "Stop")
+            desk.return_value.ensure.assert_called_once_with(show=True)
             desk.return_value.launch.assert_called_once_with(["gnome-calculator"])
         self.answer.assert_not_called()
-        self.assertIn("Done · Calculator", str(self.ui.show.call_args_list))
+        self.assertIn("Agent desktop open in a separate window · Calculator", str(self.ui.show.call_args_list))
+
+    def test_one_shot_does_not_flash_and_destroy_an_agent_app(self):
+        for phrase in ("Agent, open the calculator on your desktop", "On the agent desktop open the terminal",
+                       "Show the agent desktop"):
+            self.speech.listen.return_value.result.return_value = phrase, False
+            with patch("workspace.Desktop") as desk:
+                session.conversation(self.cfg, self.ui, True, None)
+                desk.return_value.ensure.assert_not_called()
+                desk.return_value.run.assert_not_called()
+            self.assertIn("Super+Alt+V", self.ui.show.call_args.args[2])
+        self.answer.assert_not_called()
 
     def test_browser_clarification_does_not_authorize_project_or_start_new_task(self):
         first, next_job = Mock(), Mock()
@@ -222,6 +244,16 @@ class Conversations(unittest.TestCase):
         self.assertIn("Missing library", c.args[1])
         self.assertEqual(c.args[0]["_agent"]["access"], "ask")
         self.assertEqual(c.args[2:], ([], None))
+
+    def test_skipping_project_access_does_not_skip_diagnosis_review(self):
+        self.cfg["confirm_project"] = False
+        with patch("tasks.observe", return_value=("rules", "error", b"png")), \
+                patch("tasks.open_agent") as choose, patch("review.review", return_value=False) as review:
+            self.converse("What is this error?", "Can you fix it?")
+        choose.assert_not_called()
+        review.assert_called_once()
+        self.assertEqual(review.call_args.kwargs["kind"], "diagnosis")
+        self.assertEqual(len(self.requests), 1)
 
     def test_window_review_can_decline_and_must_return_to_the_same_window(self):
         original = dict(id=1, pid=2, appid="Alacritty", foreign_toplevel_id="one")

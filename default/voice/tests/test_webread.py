@@ -74,9 +74,10 @@ class Reader(unittest.TestCase):
         self.assertEqual(worker.kwargs["stdout"], subprocess.PIPE)
         self.assertNotIn("key_env", worker.kwargs["env"]["VOICE_SEARCH"])
         for enabled in (False, True):
-            d.run(dict(self.cfg, confirmations=enabled), self.decision)
+            d.run(dict(self.cfg, confirmations=enabled, confirm_page=not enabled), self.decision)
             info, *_ = json.loads(self.spawn.call_args.kwargs["env"]["VOICE_SEARCH"])
             self.assertIs(info["confirmations"], enabled)
+            self.assertIs(info["confirm_page"], not enabled)
 
     def test_two_relevant_hosts_no_actions_or_literal_addresses(self):
         urls = ["http://bad.org/mango", "https://127.0.0.1/", "https://[::1]/", "https://docs.local/path",

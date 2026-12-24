@@ -11,7 +11,7 @@ import project
 import review
 import routing
 import windows
-from settings import LANGUAGES, provider, source_name, tr
+from settings import LANGUAGES, provider, requires_confirmation, source_name, tr
 
 
 def session_command(key, language):
@@ -68,8 +68,10 @@ def open_agent(cfg, text="", root=None):
     if provider(cfg) not in brains.available():
         raise RuntimeError(f"{source_name(cfg)} CLI is not installed")
     st = root.stat()
-    if cfg.get("confirmations", True):
+    if requires_confirmation(cfg, "project"):
         options = {k: tr(cfg, "agent_" + k) for k in ("read", "ask", "workspace")}
+        if not requires_confirmation(cfg, "edits"):
+            options["ask"] = tr(cfg, "agent_auto")
         prompt = "\n\n".join(filter(None, (text, tr(cfg, "agent_hint"), tr(cfg, "agent_permissions"))))
         access = review.review(cfg, source_name(cfg), str(root), prompt, tr(cfg, "agent"), choices=options)
     else:
@@ -143,7 +145,7 @@ def observe(cfg, window, text):
             return
     check()
     if not review.review(cfg, tr(cfg, "review"), window[2], text + "\n", tr(cfg, "send").format(source_name(cfg)),
-                         image=picture):
+                         image=picture, kind="screen"):
         return
     check()
     prompt = ("Diagnose the visible problem. Identify the specific error and a next step. "
@@ -213,7 +215,7 @@ def _array(raw, cfg):
     raise RuntimeError(tr(cfg, "invalid_plan"))
 
 
-def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None, root=None):
+def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None, root=None, placement=None):
     import session
     target = provider(cfg)
     if target == "off" and (task != "plan" or select_only):
@@ -223,12 +225,13 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
     language = cfg["reply_language"]
     send = tr(cfg, "send").format(source_name(cfg))
 
-    def show(title, content, button=None, *, diff=False, details=None):
+    def show(title, content, button=None, *, kind, diff=False, details=None):
         display.send(state="hidden")
         if session.locked():
             return False
         voice = controls.review_voice(cfg, speech, steps) if title == "planned" else None
-        accepted = review.review(cfg, tr(cfg, title), text, content, button, diff=diff, speech=voice, details=details)
+        accepted = review.review(cfg, tr(cfg, title), text, content, button, kind=kind,
+                                 diff=diff, speech=voice, details=details)
         return accepted and not session.locked()
 
     def request(instructions, payload):
@@ -249,9 +252,14 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
 
     if task == "plan":
         def confirm(content, *, apply, details=None):
-            if apply:
-                return show("planned", content, tr(cfg, "execute"))
-            return show("review", content, send, details=details)
+            if not apply:
+                return show("review", content, send, kind="planning", details=details)
+            # One preview covers the complete plan, including any external destinations.
+            kinds = ["search" if step["value"] in controls.SEARCH else "link"
+                     for step in steps if step["action"] == "web"]
+            if len(steps) > 1 or not kinds:
+                kinds.append("plan")
+            return show("planned", content, tr(cfg, "execute"), kind=tuple(kinds))
         lang = cfg["language"]
         if select_only:
             return planner.prepare(cfg, text, confirm)
@@ -270,7 +278,7 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
                 return None
             instructions, payload, choices = proposal
             steps = planner.resolve(request(instructions, payload), choices, text, lang)
-        if planner.execute(cfg, steps, confirm):
+        if planner.execute(cfg, steps, confirm, placement):
             return tr(cfg, "done", reply=True)
         return None
 
@@ -289,7 +297,7 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
     else:
         index = {"request": text, "paths": files}
         check_size(_SELECT, index)
-        if not show("files", "\n".join(files), send):
+        if not show("files", "\n".join(files), send, kind="files"):
             return None
         chosen = _array(request(_SELECT, index), cfg)
         if len(chosen) > 6 or not all(isinstance(f, str) and f in files for f in chosen):
@@ -306,18 +314,18 @@ def run(cfg, display, task, text, *, steps=None, select_only=False, speech=None,
                          "Use an empty old only to create a new file in an existing folder.")
     check_size(instructions, payload)
     preview = "\n\n".join(f"── {name} ──\n{source}" for name, source in originals.items())
-    if not show("review", preview or text, send):
+    if not show("review", preview or text, send, kind="files"):
         return None
     if select_only and task == "project":
         return root, originals
     raw = request(instructions, payload)
     if task == "project":
-        if cfg.get("confirmations", True):
-            show("project", raw)
+        if requires_confirmation(cfg, "preview"):
+            show("project", raw, kind="preview")
         return raw[:900]
     changes = project.edits(root, originals, _array(raw, cfg))
     patch = project.diff(originals, changes)
-    if not patch or not show("proposed", f"{root}\n\n{patch}", tr(cfg, "apply"), diff=True):
+    if not patch or not show("proposed", f"{root}\n\n{patch}", tr(cfg, "apply"), kind="edits", diff=True):
         return None
     project.apply(root, originals, changes)
     return tr(cfg, "applied", reply=True)

@@ -44,7 +44,8 @@ class Controls(unittest.TestCase):
             action = session.route(text, self.cfg)
             self.approve.return_value = False
             self.assertIsNone(controls.run(self.cfg, action, text))
-            self.approve.assert_called_with(self.cfg, "OMVOID Voice", text, url, "Run actions", speech=None)
+            self.approve.assert_called_with(self.cfg, "OMVOID Voice", text, url, "Run actions",
+                                            kind="search" if text.startswith("Search") else "link", speech=None)
             self.launch.assert_not_called()
             self.approve.return_value = True
             controls.run(self.cfg, action, text)

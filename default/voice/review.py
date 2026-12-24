@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from settings import LANGUAGES, tr
+from settings import LANGUAGES, requires_confirmation, tr
 
 
 def _gtk():
@@ -85,16 +85,16 @@ def _fill(view, content, diff):
 
 def show(cfg, title, message, content, default=""):
     """Without dialogs the caller displays the requested content on the Voice panel."""
-    if cfg.get("confirmations") is False:
+    if not requires_confirmation(cfg, "preview"):
         return content
     review(cfg, title, message, content)
     return default
 
 
 def review(cfg, title: str, message: str, content: str, accept: str | None = None, *,
-           diff=False, speech=None, details=None, choices=None, image=None, points=None) -> bool | str:
+           kind=None, diff=False, speech=None, details=None, choices=None, image=None, points=None) -> bool | str:
     # Never infer a permission level from a yes/no preference.
-    if cfg.get("confirmations") is False:
+    if not requires_confirmation(cfg, kind):
         return bool(accept) and not choices
     Gdk, Gtk, Pango = _gtk()
     dialog = Gtk.Dialog(title="OMVOID Voice", modal=True, resizable=False)

@@ -25,6 +25,25 @@ class ReviewDialogs(unittest.TestCase):
         speech.confirm.assert_not_called()
         gtk.assert_not_called()
 
+    def test_mixed_plan_shows_one_review_when_either_step_needs_it(self):
+        import tasks
+        cfg = settings.resolve(dict(language="en", confirm_plan=False, confirm_search=False))
+        steps = [dict(action="workspace", value=8), dict(action="web", value="google", query="Mango", on=8)]
+        gtk = MagicMock()
+        gtk.Dialog.return_value.run.return_value = gtk.ResponseType.CANCEL
+        with patch("review._gtk", return_value=(Mock(), gtk, Mock())), patch("session.locked", return_value=False), \
+                patch("planner._workspace", return_value=("DP", 1)), patch("planner._launch") as launch, \
+                patch("actions.execute") as dispatch:
+            for flag in ("confirm_plan", "confirm_search"):
+                self.assertIsNone(tasks.run({**cfg, flag: True}, Mock(), "plan", "Search", steps=steps))
+            self.assertEqual(gtk.Dialog.call_count, 2)
+            launch.assert_not_called()
+            dispatch.assert_not_called()
+            self.assertTrue(tasks.run(cfg, Mock(), "plan", "Search", steps=steps))
+            launch.assert_called_once()
+            dispatch.assert_called_once()
+            self.assertEqual(gtk.Dialog.call_count, 2)
+
     def test_close_reaches_compositor_before_return(self):
         cfg = settings.resolve({"language": "en"})
         gtk = MagicMock()
@@ -56,15 +75,15 @@ class VoiceMenu(unittest.TestCase):
             cfg = settings.load(dict(language="ru", mode="hybrid", brain="codex", voice_confirm=True,
                                      confirm_close=False, agent_browser=False))
             self.assertTrue(cfg["confirmations"])
-            keys = ["settings", "confirmations", "permissions", "project_access", "edit",
-                    "back", "advanced", "back", "confirmations", None, None]
+            keys = ["settings", "confirmations", "confirmations", "back", "permissions", "project_access", "edit",
+                    "back", "advanced", "back", "confirmations", "confirmations", "back", None, None]
             with patch("menu.dialog", side_effect=keys) as dialog:
                 menu.menu(cfg, main.menu_save, Mock())
             pages = [c.args[2] for c in dialog.call_args_list]
-            self.assertEqual(pages[2]["confirmations"], pages[3]["confirmations"])
-            self.assertIn(menu.labels(cfg)["on"], pages[3]["desktop_agent"])
-            self.assertEqual(pages[4].keys(), {"read", "edit"})
-            self.assertFalse({"voice_confirm", "confirm_close"} & pages[7].keys())
+            self.assertEqual(pages[4]["confirmations"], pages[5]["confirmations"])
+            self.assertIn(menu.labels(cfg)["on"], pages[5]["desktop_agent"])
+            self.assertEqual(pages[6].keys(), {"read", "edit"})
+            self.assertFalse({"voice_confirm", "confirm_close"} & pages[9].keys())
             self.assertEqual(settings.load(), dict(cfg, project_access="edit"))
             for value in ("off", "on"):
                 main.main("confirmations", value)
@@ -74,10 +93,68 @@ class VoiceMenu(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     settings.load(invalid)
 
+    def test_every_confirmation_can_be_changed_under_the_master_switch(self):
+        for language in settings.LANGUAGES:
+            cfg = settings.resolve(dict(language=language, confirmations=False))
+            labels = menu.labels(cfg)
+            for name, kinds in settings.CONFIRM_GROUPS.items():
+                keys = ["confirm_" + key for key in kinds]
+                with patch("menu.dialog", side_effect=["rules", name, *keys, "back", None, None]) as dialog:
+                    current = cfg.copy()
+                    def save(patch):
+                        current.update(patch)
+                        return current
+                    menu.confirmation_menu(current, labels, save)
+                self.assertEqual(list(dialog.call_args_list[2].args[2]), [*keys, "back"])
+                self.assertEqual(dialog.call_args_list[-2].kwargs["selected"], name)
+                self.assertFalse(current["confirmations"])
+                self.assertFalse(any(settings.requires_confirmation(current, k) for k in settings.CONFIRM_KINDS))
+                current["confirmations"] = True
+                self.assertEqual([k for k in settings.CONFIRM_KINDS if not settings.requires_confirmation(current, k)],
+                                 list(kinds))
+
+    def test_confirmation_menu_separates_global_state_rules_and_method(self):
+        for lang in settings.LANGUAGES:
+            cfg = settings.resolve(dict(language=lang, confirmations=False, confirm_search=False))
+            labels = menu.labels(cfg)
+            def save(change):
+                cfg.update(change)
+                return cfg
+            keys = ["confirmations", "voice_confirm", True, "confirmations", "confirmations", None]
+            with patch("menu.dialog", side_effect=keys) as dialog:
+                menu.confirmation_menu(cfg, labels, save)
+            off, on, method, voice, disabled, restored = [c.args[2] for c in dialog.call_args_list]
+            self.assertEqual(off, {"confirmations": labels["confirm_enable"], "rules": labels["rules_saved"] + "…",
+                                   "back": labels["previous"]})
+            self.assertEqual(on["confirmations"], labels["confirm_disable"])
+            self.assertEqual(method, {False: labels["button_only"], True: labels["button_voice"]})
+            self.assertIn(labels["button_voice"], voice["voice_confirm"])
+            self.assertEqual(disabled, off)
+            self.assertEqual(voice, restored)
+            self.assertFalse(cfg["confirm_search"])
+            self.assertTrue(cfg["voice_confirm"])
+
+    def test_legacy_close_flag_and_individual_cli_choices_survive_reload(self):
+        config = self.home / "voice.json"
+        config.write_text('{"confirm_close":false}')
+        with patch.object(settings, "CONFIG", config), patch("session.stop"), patch("builtins.print"):
+            self.assertFalse(settings.load()["confirm_close_group"])
+            main.main("confirmations", "on", "close_group")
+            main.main("confirmations", "off", "terminal")
+            main.main("confirmations", "off")
+            main.main("confirmations", "on")
+            cfg = settings.load()
+            self.assertFalse(cfg["confirm_close"])
+            self.assertTrue(cfg["confirm_close_group"])
+            self.assertFalse(cfg["confirm_terminal"])
+            self.assertTrue(cfg["confirm_enter"])
+            with self.assertRaises(ValueError):
+                settings.load({"confirm_edits": "off"})
+
     def test_no_rofi_for_approval_or_error_when_disabled(self):
         cfg = settings.resolve(dict(confirmations=False))
         with patch("menu.dialog", side_effect=AssertionError("unexpected Rofi")), patch("main.notify") as notify:
-            self.assertTrue(menu.confirm(cfg, {}, "Download", "OK"))
+            self.assertTrue(menu.confirm(cfg, {}, "Download", "OK", kind="download"))
             menu.error(cfg, "Missing CLI")
             notify.assert_called_once_with("Missing CLI", error=True)
         self.terminal.assert_not_called()
@@ -238,13 +315,14 @@ class VoiceMenu(unittest.TestCase):
                 patch("session.active", return_value={}), patch("builtins.print"):
             cfg = settings.load({"language": "ru", "voice_confirm": True})
             self.assertTrue(cfg["confirm_close"])
-            selection = ["settings", "advanced", "confirm_close", None, None, None]
+            selection = ["settings", "confirmations", "rules", "desktop", "confirm_close", None, None, None, None, None]
             with patch("menu.dialog", side_effect=selection) as dialog:
                 menu.menu(cfg, main.menu_save, Mock())
-            for index, value in ((2, "on"), (3, "off")):
+            for index, value in ((4, "ask_first"), (5, "skip")):
                 self.assertEqual(dialog.call_args_list[index].args[2]["confirm_close"],
-                                 "Подтверждать закрытие окон\t" + menu.labels(cfg)[value])
+                                 "Закрытие одного окна\t" + menu.labels(cfg)[value])
             self.assertFalse(settings.load()["confirm_close"])
+            self.assertTrue(settings.load()["confirm_close_group"])
             for value in ("on", "off"):
                 main.main("confirm-close", value)
                 cfg = settings.load()
@@ -252,6 +330,7 @@ class VoiceMenu(unittest.TestCase):
                 with patch("interrupt.diagnostics", return_value={}), patch("computer._api"), \
                         patch("models.missing", return_value=["silero"]):
                     self.assertIs(main.doctor(cfg)["confirm_close"], value == "on")
+                    self.assertIs(main.doctor(cfg)["confirm_close_group"], value == "on")
 
     def test_model_overview_distinguishes_selected_downloaded_and_missing(self):
         for language in settings.LANGUAGES:

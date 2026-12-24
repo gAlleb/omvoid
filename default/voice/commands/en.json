@@ -50,12 +50,12 @@
   ],
   "launch": [
     "open {app}", "open the {app}", "open a {app}", "open an {app}", "open my {app}", "open up {app}", "open up the {app}",
-    "launch {app}", "launch the {app}", "launch a {app}", "launch an {app}",
+    "open up a {app}", "launch {app}", "launch the {app}", "launch a {app}", "launch an {app}",
     "start {app}", "start the {app}", "start a {app}", "start an {app}"
   ],
   "apps": {
     "browser": ["browser", "web browser", "default browser"],
-    "terminal": ["terminal", "alacritty"],
+    "terminal": ["terminal", "alacritty", "new terminal", "terminal window", "new terminal window"],
     "files": ["files", "file manager", "nautilus"],
     "editor": ["editor", "text editor"],
     "calculator": ["calculator"],
@@ -155,13 +155,14 @@
       "In this window, list controls", "In this window, click Save",
       "Use my computer to fill Name with Anna then click Save"
     ]},
-    "Agent in apps": {"apps": [
-      "Agent, in this window list the buttons", "Agent, on your desktop open the calculator"
-    ]},
+    "Agent in apps": {
+      "apps": ["Agent, in this window list the buttons"],
+      "direct": ["Agent, open the calculator on your desktop"]
+    },
     "Agent in browser": {"browser": ["Agent, in the browser find and summarize the Python documentation"]},
     "Agent tasks": {"tasks": ["Task status", "Cancel agent task"]},
     "Agent desktop": {
-      "desktop": ["On the agent desktop open the browser", "Show agent desktop"],
+      "desktop": ["On the agent desktop open the browser", "Where is the agent desktop?", "Show agent desktop", "Hide the agent desktop", "Close the agent desktop"],
       "hybrid": ["Research MangoWC in the browser"]
     },
     "Transcription": {"transcript": ["The train arrives at six."]}

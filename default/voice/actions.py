@@ -308,7 +308,8 @@ def example_groups(cfg):
                    desktop=desktop, hybrid=desktop and cfg["mode"] == "hybrid",
                    questions=ai, answers=ai and local_input, assist=ai and desktop,
                    vision=local_input and brain not in ("off", "builtin", "gemini"),
-                   project=project, apps=apps, browser=ai and automation.enabled(cfg, "browser"),
+                   project=project, direct=automation.enabled(cfg, "private"), apps=apps,
+                   browser=ai and automation.enabled(cfg, "browser"),
                    tasks=project or apps)
     groups = {}
     for title, sections in vocabulary(cfg["language"])["examples"].items():

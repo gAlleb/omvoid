@@ -58,12 +58,12 @@ class VoiceActions(unittest.TestCase):
 
             full = set(features.values()) - {"transcript"}
             for options, allowed in (
-                (dict(mode="local", brain="off"), {"stop", "help", "conversation", "desktop"}),
+                (dict(mode="local", brain="off"), {"stop", "help", "conversation", "desktop", "direct"}),
                 (dict(mode="local", brain="builtin"), full - {"vision", "hybrid", "project"}),
                 (dict(mode="cloud"), {"stop", "help", "conversation", "answers", "questions", "vision"}),
                 (dict(remote_stt=True), {"stop", "transcript"}),
                 (dict(remote_stt=True, brain="builtin"), {"stop", "transcript", "questions"}),
-                (dict(desktop_agent="off"), full - {"apps", "browser"}),
+                (dict(desktop_agent="off"), full - {"apps", "browser", "direct"}),
                 (dict(agent_browser=False), full - {"browser"}),
             ):
                 profile = dict(cfg, **options)

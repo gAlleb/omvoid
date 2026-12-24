@@ -32,6 +32,7 @@ class Automation(unittest.TestCase):
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected process")))
         self.enterContext(patch("socket.socket", side_effect=AssertionError("unexpected network")))
         self.desk = Mock(env={}, browser=None)
+        self.desk.status.return_value = settings.tr(self.cfg, "desk_open")
         self.desk.tmp.name = "/tmp/test"
         self.task = automation.Task(self.cfg, self.desk, "window", "Заполни имя", self.window)
 
@@ -55,6 +56,61 @@ class Automation(unittest.TestCase):
         self.consent.assert_not_called()
         self.desk.ensure.assert_not_called()
         self.read.assert_not_called()
+
+    def test_agent_launch_never_opens_a_project_for_a_moved_or_clipped_destination(self):
+        for language, phrase in (
+            ("ru", "Агент, открой калькулятор на своём столе"),
+            ("ru", "Агент, открой на своем рабочем столе калькулятор."),
+            ("ru", "Агент открой калькулятор"),
+            ("en", "Agent, please open the calculator on your own desktop."),
+            ("en", "Agent, on your desktop open a calculator"),
+            ("en", "Agent open calculator"),
+            ("de", "Agent, öffne den Taschenrechner auf deinem Desktop"),
+            ("es", "Agente, abre la calculadora en tu escritorio"),
+        ):
+            for mode, brain in (("local", "off"), ("hybrid", "codex")):
+                cfg = dict(self.cfg, language=language, mode=mode, brain=brain)
+                with self.subTest(phrase=phrase, mode=mode):
+                    decision = session.route(phrase, cfg, project=True, waiting=True)
+                    self.assertEqual((decision["action"], decision["value"], decision["app"]),
+                                     ("desk", "launch", "calculator"))
+                    self.assertEqual(session.route(phrase, dict(cfg, desktop_agent="off"))["route"], "info")
+        self.assertEqual(session.route("Агент открой калькулятор", dict(self.cfg, agent_desktop="window"))["route"], "info")
+        self.assertEqual(session.route("Агент, открой проект калькулятора", self.cfg)["topic"], "agent")
+
+    def test_both_word_orders_verify_the_actual_app_before_reporting_success(self):
+        for phrase in ("Агент, открой калькулятор на своём столе", "На столе агента открой калькулятор"):
+            step = session.route(phrase, self.cfg)
+            self.assertEqual((step["action"], step["value"], step["app"]), ("desk", "launch", "calculator"))
+        self.desk.proc = None
+        self.consent.return_value = False
+        with self.assertRaises(automation.Cancelled):
+            automation.Task(self.cfg, self.desk, "private", "Открой калькулятор").launch("calculator")
+        self.consent.assert_called_once()
+        self.assertEqual(self.consent.call_args.kwargs["kind"], ("desk", "launch"))
+        self.desk.ensure.assert_not_called()
+
+    def test_negated_agent_launch_cannot_start_a_task_or_open_a_folder(self):
+        for language, phrase in (
+            ("ru", "Агент, не открывай калькулятор на своём столе"),
+            ("ru", "Агент, на своём столе не открывай калькулятор"),
+            ("ru", "Агент, не открывай терминал"),
+            ("en", "Agent, do not open the calculator on your desktop"),
+            ("en", "Agent, don't open the terminal"),
+            ("es", "Agente, no abras la calculadora en tu escritorio"),
+        ):
+            self.assertEqual(session.route(phrase, dict(self.cfg, language=language))["route"], "unknown")
+
+    def test_destination_inside_task_keeps_goal_and_isolates_project(self):
+        for phrase, scope, goal in (
+            ("Агент, проверь в браузере https://example.org/Mango?tag=A", "browser", "проверь https://example.org/Mango?tag=A"),
+            ("Агент, посмотри, что сейчас открыто в браузере.", "browser", "посмотри, что сейчас открыто"),
+            ("Агент, прочитай заголовок в этом окне.", "window", "прочитай заголовок"),
+            ("Агент, открой калькулятор на своём столе и сложи 7 и 2", "private", "открой калькулятор и сложи 7 и 2"),
+        ):
+            decision = session.route(phrase, self.cfg, project=True)
+            self.assertEqual((decision["scope"], decision["prompt"]), (scope, goal))
+        self.assertEqual(session.route("Agent, explain the window class", dict(self.cfg, language="en"))["topic"], "agent")
 
     def test_spoken_punctuation_never_routes_app_requests_to_project(self):
         for language, phrase in (("ru", "Агент. В браузере. "), ("ru", "Пожалуйста, агент — в браузере "),
@@ -148,6 +204,7 @@ class Automation(unittest.TestCase):
             task = automation.Task(cfg, self.desk, "private", "Открой калькулятор")
             task.gui = Mock(side_effect=[[], [other], [other, row], dict(title="Calculator", window=window)])
             self.assertIn("Calculator", task.begin())
+            self.desk.ensure.assert_called_with(show=True)
             self.assertEqual(task.count, 0)
             task.gui.assert_called_with("snapshot", window)
         task = automation.Task(self.cfg, self.desk, "private", "Открой калькулятор")
@@ -174,16 +231,77 @@ class Automation(unittest.TestCase):
         prompt, image, rules = task.begin()
         self.assertIsNone(image)
         self.assertNotIn("view", json.loads(prompt)["actions"])
-        self.assertIn("press", task.model["_grammar"])
+        self.assertNotIn("press", task.model["_grammar"])
         self.assertNotIn("fill", task.model["_grammar"])
         self.assertNotIn("_grammar", cfg)
         self.assertTrue(local_ai._prompt(brains.messages_for(prompt, "ru", [], rules)))
-        with patch("local_ai.ask", return_value='{"press":1}') as model:
+        with patch("local_ai.ask", return_value='{"done":"Список кнопок"}') as model:
             brains.ask(prompt, task.model, [], task=rules)
             self.assertEqual(model.call_args.kwargs["grammar"], task.model["_grammar"])
         with self.assertRaises(RuntimeError):
             task.advance('{"press":40}')
         self.perform.assert_not_called()
+
+    def test_questions_never_offer_window_mutations_but_polite_commands_do(self):
+        for language, question, command in (
+            ("ru", "Что открыто в окне?", "Можешь нажать Apply?"),
+            ("en", "What happens if I press Apply?", "Can you press Apply?"),
+            ("ru", "Покажи кнопки", "Нажми Apply"),
+            ("en", "Show the buttons", "Press Apply"),
+            ("de", "Zeige die Schaltflächen", "Drücke Apply"),
+            ("es", "Muestra los botones", "Pulsa Apply"),
+        ):
+            for mode, brain in (("hybrid", "codex"), ("local", "builtin")):
+                cfg = dict(self.cfg, language=language, mode=mode, brain=brain)
+                for goal in (question, command):
+                    with self.subTest(goal=goal, brain=brain):
+                        task = automation.Task(cfg, self.desk, "window", goal, self.window)
+                        actions = json.loads(task.begin()[0])["actions"]
+                        self.assertEqual("press" in actions, goal == command)
+                        if goal == question:
+                            self.assertNotIn("fill", actions)
+                            with self.assertRaises(RuntimeError):
+                                task.advance('{"press":2}')
+        self.perform.assert_not_called()
+
+    def test_local_press_must_match_one_button_then_observe_the_result(self):
+        cfg = dict(self.cfg, language="en", mode="local", brain="builtin")
+        goal = "Press Apply once, then tell me the result."
+        self.controls.append(dict(id=3, name="Other", kind="button"))
+        task = automation.Task(cfg, self.desk, "window", goal, self.window)
+        prompt, _, rules = task.begin()
+        self.assertIn("press", task.model["_grammar"])
+        self.assertNotIn("done", task.model["_grammar"])
+        self.assertNotIn("calendar", rules)
+        for wrong in ('{"press":3}', '{"done":"OK"}', '{"fill":[1,"Bad"]}'):
+            with self.assertRaises(RuntimeError):
+                task.advance(wrong)
+        self.perform.assert_not_called()
+        self.read.return_value = dict(self.frame, controls=[], text="Result is ORCHID.")
+        self.assertEqual(task.advance('{"press":2}'), "Result is ORCHID.")
+        self.assertEqual(task.count, 1)
+        self.perform.assert_called_once()
+        self.controls.append(dict(id=4, name="Apply", kind="button"))
+        self.read.return_value = self.frame
+        with self.assertRaises(RuntimeError):
+            automation.Task(cfg, self.desk, "window", goal, self.window).begin()
+
+    def test_press_alone_does_not_read_text_or_authorize_another_click(self):
+        cfg = dict(self.cfg, mode="local", brain="builtin")
+        for goal in ("Нажми Apply", "Можешь нажать Apply, затем прочитай результат?"):
+            task = automation.Task(cfg, self.desk, "window", goal, self.window)
+            self.read.return_value = self.frame
+            task.begin()
+            self.read.return_value = dict(self.frame, controls=self.controls if "затем" in goal else [], text="Новый текст")
+            answer = task.advance('{"press":2}')
+            if "затем" in goal:
+                self.assertIn("Новый текст", answer[0])
+                with self.assertRaises(RuntimeError):
+                    task.advance('{"press":2}')
+                self.assertEqual(task.advance('{"done":"Новый текст"}'), "Новый текст")
+            else:
+                self.assertIsInstance(answer, str)
+                self.assertNotIn("Новый текст", answer)
 
     def test_no_confirmations_never_answers_a_browser_setup_dialog(self):
         task = automation.Task(dict(self.cfg, confirmations=False), self.desk, "browser", "Find docs")

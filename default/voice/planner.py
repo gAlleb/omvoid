@@ -114,8 +114,12 @@ _BACK = ("take me back|go back|return to the original workspace",
 
 def _parts(text, language):
     # A recognizer can surround "please" with commas inside a single clause.
-    polite = "|".join(map(re.escape, actions.vocabulary(language)["please"]))
+    rules = actions.vocabulary(language)
+    polite = "|".join(map(re.escape, rules["please"]))
+    request = "|".join(map(re.escape, rules["requests"]))
+    text = re.sub(rf"^(?:(?:{request}|{polite})[,\s]+){{1,2}}", "", text.strip(), flags=re.I)
     text = re.sub(rf"(?:^|,\s*)(?:{polite}),\s+", " ", text, flags=re.I)
+    text = re.sub(rf",\s*(?:{polite})[.!?…]*$", "", text, flags=re.I)
     return re.split(r"(?:[,;.!?]\s+|\s+)(?:(?:" + _JOIN[language] + r")\s+)|[,;.!?]\s+",
                     text.strip(), flags=re.I)
 
@@ -372,6 +376,123 @@ def _workspace():
     raise RuntimeError("Select one workspace on the active monitor")
 
 
+class Placement:
+    """Keep only windows verified during one uninterrupted sequence of desktop commands."""
+
+    def __init__(self):
+        self.until = 0
+        self.targets = {}
+        self.last = self.monitor = self.back = self.tag = self.moved_from = None
+
+    def remember(self, monitor, origin, opened):
+        self.monitor = monitor
+        self.last = self.moved_from = None
+        for app, tag, client in opened:
+            if tag != origin:
+                self.back = origin
+            self.tag = tag
+            # A repeated name or a list has no unique spoken referent.
+            self.targets[app] = None if app in self.targets else (windows.identity(client), tag)
+            if len(opened) == 1:
+                self.last = app
+        self.until = time.monotonic() + 30
+
+    def reply(self, text, cfg, now):
+        lang = cfg["language"]
+        active, self.until = now < self.until, 0
+        if lang not in ("en", "ru") or not text.isprintable() or "?" in text:
+            return
+        ru = lang == "ru"
+        key = actions.request(text, lang)
+        key = re.sub(r"^(?:(?:а |и )?теперь|а|и) " if ru else r"^(?:and now|and|now|then) ", "", key)
+        missing = dict(route="info", text="Уточни окно или рабочий стол." if ru else "Which window or workspace?")
+        pronoun = "его" if ru else "it"
+        if key == ("закрой его" if ru else "close it"):
+            if not active or not self.targets.get(self.last):
+                return dict(route="info", text="Какое окно закрыть? Назови приложение." if ru
+                            else "Which window should I close? Say the app name.")
+            return dict(route="command", action="placed", value="close_named", app=self.last)
+        if not active:
+            return
+        if key in _BACK[LANGUAGES.index(lang)].split("|"):
+            return dict(route="command", action="placed", value="back") if self.back else missing
+        # A window's previous workspace can differ from the user's previous workspace.
+        if key in (("верни его", "верни его обратно", "верни его назад", "перенеси его обратно") if ru else
+                   ("move it back", "put it back", "send it back", "bring it back")):
+            if not self.moved_from or not self.targets.get(self.last):
+                return missing
+            return dict(route="command", action="placed", value="move", app=self.last, workspace=self.moved_from, undo=True)
+        move = (r"(?:(?:перемести|перенеси) (.+?)|(.+?) (?:перемести|перенеси)|(его)) (?:на (.+)|(туда))"
+                if ru else r"(?:(?:move|send) (?:the )?(.+?)|(it)) (?:to (?:the )?(.+)|(there))")
+        if match := re.fullmatch(move, key):
+            name, where = [v for v in match.groups() if v]
+            if name in ("окно", "это окно", "window", "this window"):
+                return
+            item = _listed_target(name, lang, installed=True) if name != pronoun else None
+            app = self.last if name == pronoun else item and item.get("value")
+            if not self.targets.get(app):
+                return dict(route="info", text=tr(cfg, "ambiguous")) if app in self.targets else missing
+            if where == ("туда" if ru else "there"):
+                number = self.tag
+            else:
+                destination = actions.workspace_reply(where, lang) or actions.parse(where, lang, fixed_only=True)
+                if not (destination and destination["action"] == "workspace" and type(destination["value"]) is int):
+                    return missing
+                number = destination["value"]
+            if not number or number == self.targets[app][1]:
+                return missing
+            return dict(route="command", action="placed", value="move", app=app, workspace=number)
+        there = r"там(?: же)?|на том же (?:рабочем )?столе" if ru else r"there|on the same (?:workspace|desktop)"
+        repeat, destination = _placement(key, lang, continuation=True) or (key, None)
+        if repeat in (("еще один", "открой еще один", "сделай так же", "то же самое") if ru else
+                      ("another one", "open another one", "do the same", "same again")):
+            if not self.last:
+                return missing
+            step = dict(action="launch", value=self.last)
+            if self.last.endswith(".desktop"):
+                name = desktop.applications().get(self.last)
+                if not name:
+                    return missing
+                step.update(action="app", name=name)
+            if not self.tag and not destination:
+                return dict(route="command", **step)
+        elif match := re.search(rf"(?<!\S)(?:{there})(?!\S)", key):
+            step = actions.parse(key[:match.start()] + key[match.end():], lang)
+            if not step or step["action"] not in ("launch", "app"):
+                return
+            if not self.tag:
+                return missing
+        else:
+            return
+        return dict(route="plan", steps=_on_workspace(destination or dict(action="workspace", value=self.tag), [step]))
+
+    def manage(self, decision, cfg, speech):
+        monitor, current = _workspace()
+        if monitor != self.monitor:
+            raise RuntimeError(tr(cfg, "focus_changed"))
+        if decision["value"] == "back":
+            actions.execute(dict(action="workspace", value=self.back))
+            if _workspace() != (monitor, self.back):
+                raise RuntimeError(tr(cfg, "focus_changed"))
+            self.back = None
+        else:
+            app = decision["app"]
+            target, tag = self.targets[app]
+            request = dict(decision, action="manage_window", target=target, location=(monitor, tag))
+            result = windows.manage(request, cfg, speech=speech)
+            if decision["value"] != "move" or not result:
+                return result
+            number = decision["workspace"]
+            windows.placed_window(target, monitor, number)
+            if _workspace() == (monitor, number) and number != current:
+                self.back = current
+            self.targets[app] = target, number
+            self.last, self.tag = app, number
+            self.moved_from = None if decision.get("undo") else tag
+        self.until = time.monotonic() + 30
+        return tr(cfg, "done", reply=True)
+
+
 def app_ids(step):
     if step["action"] == "web":
         expected = subprocess.check_output(["xdg-settings", "get", "default-web-browser"], text=True, timeout=3).strip()
@@ -415,17 +536,22 @@ def _launch(step, monitor):
     if number:
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
-            if any(c["id"] not in previous and c.get("monitor") == monitor and c.get("tags") == [number]
-                   and c.get("is_focused") and (c.get("appid") or "").casefold() in expected for c in clients()):
-                return
+            matches = [c for c in clients() if c["id"] not in previous and c.get("monitor") == monitor
+                       and c.get("tags") == [number] and (c.get("appid") or "").casefold() in expected]
+            if len(matches) > 1:
+                raise RuntimeError("Cannot identify one new window")
+            if matches and matches[0].get("is_focused"):
+                return matches[0]
             time.sleep(.08)
         raise RuntimeError(f"No new window confirmed on workspace {number}")
 
 
-def execute(cfg, steps, confirm):
+def execute(cfg, steps, confirm, placement=None):
     placed = any("on" in step for step in steps)
     if placed:
         monitor, origin = _workspace()
+        if placement and placement.monitor and placement.monitor != monitor:
+            raise RuntimeError(tr(cfg, "focus_changed"))
         if steps[-1]["action"] == "return":
             steps = [*steps[:-1], dict(action="workspace", value=origin)]
     lines = []
@@ -445,9 +571,15 @@ def execute(cfg, steps, confirm):
         current = _choices().values()
         if any(step not in current for step in targets):
             raise RuntimeError("A desktop target changed during review")
+    opened = []
     for step in steps:
         if "on" in step or step["action"] == "web":
-            _launch(step, monitor if placed else None)
+            client = _launch(step, monitor if placed else None)
+            if placement and "on" in step:
+                app = "browser" if step["action"] == "web" else step["value"]
+                opened.append((app, step["on"], client))
         else:
             actions.execute(step)
+    if opened and all("on" in s or s["action"] == "workspace" for s in steps):
+        placement.remember(monitor, origin, opened)
     return True

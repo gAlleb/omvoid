@@ -135,7 +135,8 @@ def proposal(cfg, decision, text):
             "Return only a JSON array containing one string, the replacement text.")
     details = brains.messages_for(text, decision["language"], [], task)
     if review.review(cfg, tr(cfg, "review"), decision["command"], text,
-                     tr(cfg, "send").format(source_name(cfg)), details=json.dumps(details, ensure_ascii=False, indent=2)):
+                     tr(cfg, "send").format(source_name(cfg)), kind="text",
+                     details=json.dumps(details, ensure_ascii=False, indent=2)):
         return task, text
 
 
@@ -177,7 +178,7 @@ def apply(cfg, selected, answer):
         if "\n" in value and not node.get_state_set().contains(api.StateType.MULTI_LINE):
             raise RuntimeError(computer._LABELS["multiline"][i])
         diff = "- " + selected.text.replace("\n", "\n- ") + "\n+ " + value.replace("\n", "\n+ ")
-        if not review.review(cfg, tr(cfg, "proposed"), window[2], diff, tr(cfg, "apply"), diff=True):
+        if not review.review(cfg, tr(cfg, "proposed"), window[2], diff, tr(cfg, "apply"), diff=True, kind="replace"):
             return False
         _, node = _read(api, cfg, window, selected)
         if value == selected.text:
@@ -203,6 +204,6 @@ def insert(cfg, window, text, confirm_terminal=None):
     if target[0] != window:
         raise RuntimeError(tr(cfg, "focus_changed"))
     title = computer._LABELS["type"][LANGUAGES.index(cfg["language"])]
-    if review.review(cfg, title, window[2], text, title):
+    if review.review(cfg, title, window[2], text, title, kind="insert"):
         if computer.run(cfg, "type", text, target, confirm_terminal=confirm_terminal):
             return target
