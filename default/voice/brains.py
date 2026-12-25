@@ -314,6 +314,10 @@ def _cli(brain, model, settings, messages, image, timeout, emit=None):
     env = _cli_env(brain)
     # JSON keeps role boundaries. Escape @ so CLIs cannot expand dictated file references.
     prompt = json.dumps(messages, ensure_ascii=False).replace("@", r"\u0040")
+    if brain == "codex" and (server := settings.get("_gui_server")):
+        answer = server.ask(binary, env, model, prompt, image, timeout)
+        if answer is not None:
+            return answer
     args = [binary]
     with tempfile.TemporaryDirectory(prefix="omvoid-voice-", dir="/tmp") as directory:
         work = Path(directory)

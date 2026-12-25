@@ -119,6 +119,8 @@ def match(text: str, language: str) -> dict | None:
     targets = {m[1] for pattern in patterns if (m := pattern.fullmatch(query))}
     if not targets:
         return None
+    import routines
+    targets |= {alias for target in targets if (alias := routines.app_name(target))}
     matches = [{"action": "app", "value": key, "name": name}
                for key, name in applications().items() if targets & _names(key, name, aliases)]
     return matches[0] if len(matches) == 1 else None

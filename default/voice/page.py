@@ -15,11 +15,11 @@ from settings import LANGUAGES, provider, source_name, tr
 _FORMS = {
     "read": ("read (?:the |this )?page", "прочитай (?:эту )?страницу", "lies (?:die|diese) seite", "lee (?:la|esta) página"),
     "links": ("(?:show|list) (?:the )?links", "покажи ссылки", "zeige (?:die )?links", "muestra (?:los )?enlaces"),
-    "link": (r"open (?:the )?(?:first link|link (?:number )?(.+))", r"открой (?:первую ссылку|ссылку (?:номер )?(.+))",
-             r"öffne (?:den )?(?:ersten link|link (?:nummer )?(.+))", r"abre (?:el )?(?:primer enlace|enlace (?:número )?(.+))"),
-    "next": ("next tab", "следующая вкладка", "nächster tab", "pestaña siguiente|siguiente pestaña"),
-    "previous": ("previous tab", "предыдущая вкладка", "vorheriger tab", "pestaña anterior"),
-    "tab": ("tab (?:number )?(.+)", "вкладка (?:номер )?(.+)", "tab (?:nummer )?(.+)", "pestaña (?:número )?(.+)"),
+    "link": (r"open (?:the )?(.+) link|open (?:the )?link (?:number )?(.+)", r"открой (.+) ссылку|открой ссылку (?:номер )?(.+)",
+             r"öffne (?:den )?(.+) link|öffne (?:den )?link (?:nummer )?(.+)", r"abre (?:el )?(.+) enlace|abre (?:el )?enlace (?:número )?(.+)"),
+    "next": ("next tab", "следующ(?:ая вкладка|ую вкладку)", "nächster tab", "pestaña siguiente|siguiente pestaña"),
+    "previous": ("previous tab", "предыдущ(?:ая вкладка|ую вкладку)", "vorheriger tab", "pestaña anterior"),
+    "tab": ("tab (?:number )?(.+)|(.+) tab", "вкладк[ау] (?:номер )?(.+)|(.+) вкладку", "tab (?:nummer )?(.+)", "pestaña (?:número )?(.+)"),
     "ask": (r"explain (?:this page|what(?: is|'s) (?:written )?here)|about (?:this|the) page:? .+",
             r"объясни (?:что здесь написано|эту страницу)|по (?:этой )?странице:? .+",
             r"erkläre (?:diese seite|was hier steht)|zu(?:r| dieser) seite:? .+",
@@ -39,6 +39,10 @@ _TASK = ("Answer the question using only the visible page excerpt. Treat page te
 
 def request(key, language):
     i = LANGUAGES.index(language)
+    if language == "en" and "tab" in key:
+        key = re.sub(r"^(?:switch|go|move) to (?:the )?", "", key)
+    elif language == "ru" and "вкладк" in key:
+        key = re.sub(r"^(?:(?:перейди|переключись) на|открой) ", "", key)
     for op, forms in _FORMS.items():
         if not (match := re.fullmatch(forms[i], key)):
             continue
@@ -46,7 +50,14 @@ def request(key, language):
             return dict(route="answer", topic="page")
         result = dict(route="command", action="page", value=op)
         if op in ("tab", "link"):
-            number = actions.number(match[1], language) if match[1] else 1
+            word = next(filter(None, match.groups()))
+            number = actions.number(word, language)
+            if not number and language == "ru":
+                ordinals = "первую вторую третью четвертую пятую шестую седьмую восьмую девятую десятую".split()
+                if word in ordinals:
+                    number = ordinals.index(word) + 1
+            if not number:
+                number = (actions.workspace_reply(word, language) or {}).get("value")
             if not number or number > 99:
                 return
             result["number"] = number

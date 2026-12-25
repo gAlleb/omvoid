@@ -5,8 +5,8 @@ import actions
 MIN_SPEECH_MS = 180
 
 _DANGLING = {
-    "en": "a an the of for to about between and or when if because with from",
-    "ru": "и или о об для про в на из между если когда что потому как чтобы с",
+    "en": "a an the of for to about between and or when if because with from in on my your which",
+    "ru": "и или о об для про в на из между если когда что потому как чтобы с по к у из-за через",
     "de": "und oder von zwischen wenn weil für über mit der die das",
     "es": "y o de del con entre cuando si porque sobre para el la",
 }
@@ -31,6 +31,8 @@ def incomplete(text, language, detector=None, audio=None):
     # Likewise "Open." and "Go to workspace." can sound complete to the
     # conversational model. A prefix of a known command still needs its target.
     if any(key in rules[field] for field in ("requests", "navigate", "dictate", "questions")):
+        return True
+    if not text.endswith(("?", "!")) and key.rsplit(" ", 1)[-1] in _DANGLING[language].split():
         return True
     for prefix in rules["navigate"]:
         if key.startswith(prefix + " "):

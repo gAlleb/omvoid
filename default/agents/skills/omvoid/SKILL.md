@@ -87,7 +87,9 @@ one snapshot. Pass its `revision` as `--revision VALUE` to `press` or `fill`.
 Recheck the result after each change. Respect the user's confirmation setting.
 `computer run "goal"` uses the configured desktop. The `--window` flag pins the
 focused window. `browser run "goal"` uses a temporary Chromium profile via a
-private pipe. No form filling in that browser. GUI requests never inherit
+private pipe. Only direct voice commands can press ordinary page buttons, fill
+non-secret fields, choose an option or download a link. Never enter credentials.
+Hand control to the user for login. Resume on the same origin. GUI requests never inherit
 project permissions. Test with synthetic windows and pages, never personal tabs.
 
 ## Conventions that apply everywhere

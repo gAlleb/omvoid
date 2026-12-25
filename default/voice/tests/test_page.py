@@ -66,6 +66,15 @@ class Page(unittest.TestCase):
         for key in ("do not open the first link", "tab 0", "tab 100", "open link 2 and close window"):
             self.assertIsNone(page.request(key, "en"))
 
+    def test_ordinals_and_natural_navigation(self):
+        for lang, link, tab in (("ru", "Открой вторую ссылку", "Перейди на следующую вкладку"),
+                                ("en", "Open the second link", "Go to the next tab")):
+            cfg = dict(self.cfg, language=lang)
+            self.assertEqual(session.route(link, cfg), dict(route="command", action="page", value="link", number=2))
+            self.assertEqual(session.route(tab, cfg), dict(route="command", action="page", value="next"))
+        self.assertIsNone(page.request("не открывай вторую ссылку", "ru"))
+        self.assertIsNone(page.request("close the next tab", "en"))
+
     def test_only_visible_document_text_and_safe_tabs(self):
         self.assertEqual(self.perform("read page"), "Hello\nDocs")
         self.assertEqual([c.args[0] for c in self.api.Text.get_text.call_args_list], [self.label, self.link])

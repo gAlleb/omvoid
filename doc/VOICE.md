@@ -36,6 +36,16 @@ After [first run](#first-run), use local recognition, set the input language to 
 | Ask the [app agent](#give-the-agent-a-task) to inspect a window | Open a calculator, focus it and say “Agent, in this window, which buttons can I use to clear the display?” Review the window title and controls before sharing them with your model. |
 | Explore an [open page](#browser-pages-and-tabs) | Scroll to the passage you want. “Read this page” extracts text locally. For an explanation, say “Explain this page” and review the excerpt before sharing it with the model. “Show links” lists available destinations. |
 
+**Try a conversation that spans apps.** Put the caret on a blank line in your editor. In Neovim enter insert mode. Start a conversation and say one phrase at a time, waiting for each result.
+
+1. “Agent, open the calculator on your desktop.”
+2. “Multiply 127 by 34.” Check that it displays **4318**.
+3. “Add 500 to the result.” Check for **4818**.
+4. “Copy the result”, then “Close the calculator”.
+5. “Go back to the editor and paste it there.” Voice checks the original window. If it cannot identify that window, focus the field yourself and say “Insert the result”.
+
+This works without an answering model. You can also start with the calculation alone. For hints about the current app, ask “What can I do here by voice?”
+
 ### Choose a search method
 
 | Result | Example | Where your request goes |
@@ -49,6 +59,8 @@ After [first run](#first-run), use local recognition, set the input language to 
 
 - **The draft and the answer are separate.** “Insert here” uses your draft. “Insert last answer” uses the last completed model or agent reply. System readings and “Read this page” leave that reply in place. Check either one with “Show draft” or “Show last answer”.
 - **You can stop at different stages.** “Cancel agent task” keeps the project open. “Leave project” releases the folder and permissions. “Stop listening” ends Voice.
+- **The result** lasts up to 60 seconds. Try “Show the result”, “Copy the result” or “Insert the result”. A new task clears the previous result. Start over if you edit the calculator display by hand. In Alacritty, Voice identifies the terminal window. Check the editor mode and caret yourself.
+
 - **“Forget context”** clears Voice history and closes the project and temporary desktop, including its apps. Voice keeps listening. Save anything important first. Project files, your system clipboard and any records kept by the provider remain in place.
 
 [↑ Contents](#contents)
@@ -111,6 +123,7 @@ The automatic profile with the default voice downloads about **190 MB for Englis
 | **Super+Shift+V** or right-click | Open the menu. Type to filter, press Enter to choose and Esc to go back. |
 | Middle-click or **One command or question** | Listen once and stop. |
 | **Ctrl+Super+V** or **Dictate to clipboard** | Capture a single phrase for manual pasting. |
+| **Hold Super+F8** | With Voice idle, dictate directly into the focused field. Release F8 to insert. **Super+V** in Alacritty and **Ctrl+V** in Vim stay unchanged. |
 | **What can I say?** | Search by topic or phrase. Try “windows”, “typing” or “browser”. Examples reflect your language, mode, model and agent permissions. Selecting an example does not run it. |
 | **Screen, projects and apps** | One-shot tasks and project conversations. Available after setup when Voice is idle and recognition is local. The agent entry requires Hybrid with Codex CLI or Claude CLI. |
 | **Settings** | Select languages, mode, provider, [agent permissions](#app-control-and-permissions), models, sound and appearance. **Diagnostics** is here too. |
@@ -349,6 +362,7 @@ Give a short phrase a meaning in `~/.config/omvoid/voice-routines.json`, next to
   mkdir -p "$dir" && cat > "$dir/voice-routines.json" <<'JSON'
 {
   "Start my workday": ["Workspace three", "Open editor", "Open terminal"],
+  "fox": {"app": "firefox"},
   "System overview": {"status": ["How much RAM is free?", "How much disk space is free?"]},
   "Back to OMVOID": {"project": "~/src/omvoid", "prompt": "Check the project for changes"}
 }
@@ -362,6 +376,7 @@ Choose unique phrases without a question mark, a negation or the word “if”. 
 
 - A list contains **one to five** built-in commands in the input language. Use workspaces, focus, overview, built-in app launches, volume, brightness, play, pause, next track or previous track. By default even a single step prompts for approval. Shell commands, nested routines and unrecognized steps invalidate the plan.
 - `status` combines up to five [local readings](#timers-and-local-answers). The values are read afresh each time. For example, combine available memory and free disk space. Timers are outside this group.
+- `app` gives an application a spoken name. With Firefox installed, try “Open fox”, then “Switch to fox”. Use the exact name your recognizer keeps hearing as the key. An alias alone does nothing. Voice leaves dictated text untouched and still requires a unique match.
 - `project` opens a [project agent](#project-agent). Select Hybrid with Codex CLI or Claude CLI. Use an absolute path or `~/…`. With confirmations on, each invocation asks for permissions. Omit `prompt` to open the project and wait for your next request.
 
 [↑ Contents](#contents)
@@ -379,6 +394,8 @@ Choose unique phrases without a question mark, a negation or the word “if”. 
 | Keep the next phrase out of chat | **Ctrl+Super+V** while idle, then dictate | Copies one phrase to the clipboard without sending it to the answering model. Available even in Chat only. |
 | Dictate once without a command prefix | **Screen, projects and apps → Dictate into the focused field**, or `omvoid-voice type` | Captures one phrase literally, including words that sound like commands. |
 
+**Hold to dictate.** With local recognition and no active session, focus a field, hold **Super+F8**, wait for **Listening**, then speak. Pauses are fine. Release F8 within 30 seconds or Voice discards the recording. Keep the same field focused. Voice inserts the text literally, never presses Enter and still follows your [terminal confirmation setting](#brave-codex-desktop-and-alacritty).
+
 **A sample note.** In a multiline editor, say “Begin dictation”. Wait for the panel. Say “Call Anna tomorrow”, pause, say “New paragraph”, then “Bring the notes” and “Finish dictation”. The editor should receive two paragraphs in a single insertion. The recognizer can supply its own punctuation.
 
 | Say as a separate phrase | During long dictation | In an ordinary conversation |
@@ -386,6 +403,8 @@ Choose unique phrases without a question mark, a negation or the word “if”. 
 | “New line” | Add a line break. | Request a line break in an accessible multiline field. |
 | “New paragraph” | Add a blank line. | Use this inside a draft. |
 | “Delete the last word” | Remove the last word of the draft. | Delete the word before the caret. |
+| “Replace tomorrow with today” | Replace the last matching word or phrase in the draft. | Use while dictating a draft. |
+| “Delete the last sentence” | Remove the final sentence or line from the draft. | Use while dictating a draft. |
 | “Cancel dictation” | Discard the draft and resume listening. | Use this inside a draft. |
 | “Select all” or “Paste from clipboard” | Recorded literally. | Apply the operation to the accessible field. |
 
@@ -522,6 +541,24 @@ Say **“Task status”** for an update or **“Cancel agent task”** to stop t
 
 If you change windows during recognition, repeat the action in the intended window. Before replacing text, the agent checks accessible fields of up to 4,096 characters locally. Even a single changed character cancels the stale action. The list of controls sent to the model excludes field values.
 
+**To check a button press**, say “Agent, in this window, press Apply and read the result.” Use the label shown in the app. If exactly one accessible button matches, Voice applies your confirmation setting and presses it once without calling the model. It briefly waits for the window to update. If one short new line appears, Voice reads it. Otherwise it reports that it could not verify the result. With external speech synthesis, the line stays on the panel.
+
+**Change a task while it runs.** You can speak while Voice waits for the model to decide the next step in an app or browser. For project files, use the separate [project agent commands](#project-agent).
+
+| Say | What happens |
+| --- | --- |
+| “Only the official site” | Voice adds the constraint to the goal and asks for a fresh step. The model judges which site is official. |
+| “No, press the Apply button” | Voice replaces the goal in the same app. Earlier actions stay in effect. |
+| “Hold on” or “No, don't click” | Voice cancels the pending reply and keeps the task on pause. |
+| “Wait, let me show you” | Voice shows the temporary desktop and hands control to you. Stay on the same site in the same browser tab. In your own focused window this phrase pauses the task. |
+| “Continue” | Voice reads the window or page again and resumes from its current state. |
+
+If a confirmation dialog is already open, press **Esc** to dismiss it. A pause takes effect once Voice recognizes your words. When a model reply arrives, Voice checks the window, list of windows or page against the earlier observation. If the contents changed, Voice discards the reply and asks for a fresh step once. A second consecutive change or a different target window stops the task. The extra request counts toward the eight turns.
+
+**Continue after an answer.** Ask “What changed?” or “Explain that” in the same window. This follow-up allows Voice to read the window. Give a separate command to press a button or fill a field. For two minutes, Voice can share up to three question and answer pairs with the model, up to 320 characters per message. It keeps the original topic and the two most recent pairs in a longer conversation. This history excludes screenshots. An unrelated command clears the link to the previous task.
+
+**How Codex connects.** With Codex selected in Hybrid mode, the first text step in an app starts `codex app-server`. Each step gets a separate temporary chat. Voice closes the server after two idle minutes. Voice uses `codex exec` for screenshots, explicit API keys or a CLI incompatibility detected before sending the prompt. It does not resend a prompt after a connection failure. No service installation or settings changes are required.
+
 ### Screenshots and gestures
 
 A model with image support can request a screenshot if the labels are insufficient. Built-in Qwen and Gemini CLI only get text. **Close private material before starting.** A screenshot can reveal private text even when Voice skips a field. For the focused app, Voice uses `grim -T` to capture that window. Actions there use accessible controls.
@@ -532,9 +569,31 @@ For gestures, leave **one window** open on the temporary desktop. Voice brings t
 
 The app agent launches Chromium, Brave or Chrome with a temporary profile and a private control pipe. This browser starts without your everyday tabs or saved logins. If Brave asks for setup, Voice shows the agent desktop. Complete setup in Brave. If the Voice dialog is open, return to it and approve the pending URL. With confirmations off, repeat the request after setup. The profile lasts until you close the agent desktop or stop Voice.
 
-**Even in Private mode, the browser contacts websites.** With confirmations off, the agent can search Google and follow public links without showing you the addresses first. Voice accepts public HTTPS names and rejects local names, literal IP addresses, embedded credentials and nonstandard ports. The address check does not verify where a domain resolves.
+**The agent uses Brave Search by default.** It opens a regular window with its own temporary profile. Say “Agent, in the browser, find Python documentation”, then “Show links” and choose a result by number. To use Google explicitly, say “Agent, in the browser, search Google for Python documentation”. The separate [“Research … in the browser” command](#browser-research-with-sources) uses DuckDuckGo to collect sources.
 
-The reader collects up to 4,000 characters and 15 links from the visible part of the page. The model receives link labels, page addresses and an excerpt of up to 2,600 characters, or up to 600 with built-in Qwen. It can scroll up or down. Form fields, editable text and sign-in actions are outside this workflow. Keep passwords, payments and private accounts out of the task. Say **“Show last answer”** to see the addresses visited. To review excerpts before sending them, turn on confirmations and choose [browser research with sources](#browser-research-with-sources).
+**To get an answer from a page**, say “Agent, in the browser, find the command for creating a virtual environment on Linux in the Python docs.” After the answer, try **“And for Windows?”**, then **“Do the same for macOS.”** Voice reads the page again for each follow-up. Continue within two minutes using the same agent tab and URL. If you switch to your personal browser, repeat the full task with “Agent, in the browser”. A simple query such as “Agent, in the browser, find Python and Go” opens search results for both terms together.
+
+**To choose another result**, say “Open the second link”, then “No, open the previous link” or “Open the next link”. Voice uses the original list of links and navigates locally. **“Put it back”** returns to the page you just left if its address matches the previous entry in that tab’s history. This command applies only to link navigation.
+
+If the search engine asks for verification, Voice shows the window and hands control to you. Complete the check in the same tab, wait for the results and say “Continue”, then “Show links”. Say “Hide the agent desktop” to keep its tabs and cookies for the rest of the conversation. Closing the desktop starts a fresh profile next time, so you may have to verify again.
+
+**Even in Private mode, the browser contacts websites.** With confirmations off, the agent can search and follow public links without showing you the addresses first. Voice accepts public HTTPS names and rejects local names, literal IP addresses, embedded credentials and nonstandard ports. The address check does not verify where a domain resolves.
+
+The reader collects up to 4,000 characters and 15 links from the visible part of the page. The model receives link labels, page addresses and an excerpt of up to 2,600 characters, or up to 600 with built-in Qwen. It can scroll up or down. Keep passwords, payments and private accounts out of the task. Say **“Show last answer”** to see the addresses visited. To review excerpts before sending them, turn on confirmations and choose [browser research with sources](#browser-research-with-sources).
+
+**Start with “Agent, open the browser”**, then say “Find Python documentation”. After opening or reading a page you have two minutes to follow up without saying “Agent”. If your personal browser is focused, explicitly say “Agent, in the browser…” to target the separate profile.
+
+| Say | What happens |
+| --- | --- |
+| “Show links” → “Open the second link in a new tab” | Numbers refer to links visible on the current page. |
+| “Show tabs” → “Go to the previous tab” | Switch between tabs opened by the agent. |
+| “Go back” or “Go forward” | Navigate through the current tab’s history. |
+| “Find installation on the page” | Scroll to the matching text. Use the wording on the page. |
+| “Show controls” → “Fill Name with Anna” → “Select London in City” → “Click button Show” | Use exact labels of available controls. These actions require explicit spoken commands. Filling replaces the value. |
+| “Compare these pages” | The selected model compares excerpts from the last two or three pages with text. Check the source links in the reply. |
+| “Download the first link” | Save a direct HTTPS file link under a unique name in `~/Downloads/` and report its path and size. Up to 16 MiB, without cookies or redirects. |
+
+Voice skips password fields and form submission buttons. An ordinary button can still change website data. Enable confirmations if you want to check each action. For manual steps say “Give me control”. Wait for the handoff message. After signing in, return to the original site in the same tab and say “I’m done, continue”. Voice checks the page again. Make sure the text on screen is appropriate to share with the selected model.
 
 ### Browser pages and tabs
 
@@ -556,10 +615,18 @@ Press **Super+Alt+V** in **Private** or **Hybrid** mode. The agent desktop appea
 1. Say “Agent, open the calculator on your desktop”. Voice shows the desktop window, waits for the calculator and reports its title. For an app that stays open after the conversation, use a regular workspace by saying “Open the calculator”.
 2. Ask “Where is the agent desktop?” to check whether it is visible, hidden or closed without starting a session. “Hide the agent desktop” minimizes the window and leaves its apps running. “Show the agent desktop” or “Agent, show your desktop” restores the window or creates a new desktop if needed.
 3. Say “On the agent desktop, open the browser”. An explicit app launch also restores a hidden desktop. Background research can run with the window minimized. If Brave displays a first-run prompt, complete setup in that window.
-4. Say “On the agent desktop, search the web for MangoWC documentation”. Check the destination, wait for the page to load, then try “On the agent desktop, show links”. Repeat the prefix for each action inside this desktop.
-5. “Close the agent desktop” closes its apps and deletes the temporary profile. **This also happens when Voice stops, including after an idle timeout, or when you say “Forget context”.** Save anything you need outside the temporary profile first.
+4. Say “On the agent desktop, search the web for MangoWC documentation”. Check the destination, wait for the page to load, then try “On the agent desktop, show links”. Say “Agent, in the browser show links” to explicitly select the separate profile.
+5. “Close the agent desktop” closes its apps and deletes the temporary profile. **This also happens when the session ends or you say “Forget context” or “Start over”.** Save anything you need outside the temporary profile first.
+
+Closing the desktop window by hand keeps the conversation going. Say “Agent, open the browser” right away to start a new desktop with a fresh profile. To keep your tabs, say “Hide the agent desktop”.
 
 The browser uses a fresh Chromium, Brave or Chrome profile. You can also open the calculator, files or a terminal and use supported page and window controls. Voice does not pass arbitrary keystrokes or shell commands to this desktop. **This provides no security sandbox.** Apps run as your user and websites receive network requests as usual.
+
+**Background work.** “Hide the agent desktop” only minimizes its window. “Work in the background” turns off the microphone and spoken replies while keeping the task and desktop alive. An idle timeout also switches to the background when a job is pending or the agent desktop is open. After the work finishes, Voice waits for at least two minutes, or your idle timeout if longer. When this period ends, the temporary desktop and its apps close.
+
+- Press **Super+Alt+V** or choose **Resume conversation** in the Voice menu. The agent icon in Waybar means the microphone is off. Choose **Stop listening** in the menu to end the session immediately.
+- “Show me what you are doing” restores an existing desktop. “Task status” covers research and pending answers. “Show last answer” retrieves the model reply after a background task.
+- “Cancel agent task” stops the latest agent or research job. “Cancel the last task” also works for ordinary replies. “Cancel tasks” stops the entire queue. Cancellation cannot undo actions already taken.
 
 ### Ask about a project or edit it
 
@@ -608,7 +675,7 @@ In `ask` and `edit` modes, each proposal can contain up to 12 replacements and t
 
 When the panel says **Agent asks · reply now**, only your next phrase within **30 seconds** can answer the clarification. Say “Skip question” to pass. An ordinary desktop command still runs locally and ends the wait. If another reply replaces the question on the panel, the wait ends too. An answer cannot grant permissions. With confirmations on, edits proposed on that turn require review even with `workspace`. With confirmations off, a clarification cannot trigger an automatic write.
 
-The panel shows the project and progress. One agent task runs at a time, with up to five minutes per CLI call. Voice keeps listening for commands while the task runs, even past the usual idle timeout. Ask “Task status” for an update. Say “Cancel agent task” to stop the task and keep the project open. **“Leave project”** ends agent work and releases the folder and permissions. To change either, start another project conversation. Stopping a task does not undo writes. [“Forget context” and “Stop”](#conversations) also end the agent session.
+The panel shows the project and progress. One agent task runs at a time, with up to five minutes per CLI call. If listening times out, a pending task continues in the background. Ask “Task status” for an update. Say “Cancel agent task” to stop the task and keep the project open. **“Leave project”** ends agent work and releases the folder and permissions. To change either, start another project conversation. Stopping a task does not undo writes. [“Forget context” and “Stop”](#conversations) also end the agent session.
 
 ### Freefall and Skydive
 
@@ -724,7 +791,7 @@ Open **Settings → Speech and voice**. Each CLI switch below accepts `on` or
 | Interrupt on speakers | `speaker-interrupt` | Experimental, off by default. Enable voice interruption first. Use only when echo cancellation works reliably. |
 | Lower media volume while listening | `duck` | Off by default. Lowers active music, movie, video and game streams by about 12 dB during a session. Voice restores levels afterwards and respects manual volume changes. |
 
-Ordinary pauses work without Smart Turn. Voice can start transcribing locally
+Ordinary pauses work without Smart Turn. Voice waits a little longer after an unfinished phrase such as “Open the browser and…”. It can start transcribing locally
 during a pause and discard that draft if speech resumes. Only the finished
 phrase can trigger an action. Server recognition hides the local recognizer
 and smart pause controls and disables capture during playback.
@@ -739,6 +806,8 @@ Speaker interruption also needs `pw-cli`, `pw-dump`, `setpriv` and PipeWire’s
 WebRTC echo cancellation module. If Voice cannot verify the microphone and
 output route, it pauses capture during playback. Single-turn tasks do this
 as well.
+
+Check **Settings → Speech and voice** for the PipeWire WebRTC status. **Echo cancellation installed** means the required components are present. **Echo cancellation active** means the filter is running in this session. The corresponding fields in `omvoid-voice doctor` are `webrtc_aec` and `aec_active`.
 
 ### Microphone and timing
 
@@ -947,6 +1016,7 @@ Run these commands in a terminal as your desktop user. If you use a separate che
 | `omvoid-voice` or `omvoid-voice toggle` | Start or stop a conversation. If files are missing, run setup first and leave the microphone off. |
 | `omvoid-voice start`, `omvoid-voice stop` | Run in the foreground to see errors, or stop an active session from another terminal. |
 | `omvoid-voice once`, `omvoid-voice dictate`, `omvoid-voice type` | Listen for one request, dictate into the clipboard or type into the focused field. A terminal launching `type` can itself have focus. |
+| `omvoid-voice type --hold`, `omvoid-voice type --release` | Bind the first command to key-down with repeat disabled and the second to key-up. Mango uses **Super+F8**. |
 | `omvoid-voice screen`, `omvoid-voice computer`, `omvoid-voice plan` | Ask about a region, work with a window or plan desktop actions. |
 | `omvoid-voice project`, `omvoid-voice code` | Choose a folder to ask about or change files. With confirmations off, `code` applies validated edits without showing a diff. |
 | `omvoid-voice agent [folder]` | Start a [project agent](#project-agent). Omit the optional path to choose a folder in a dialog. |
@@ -969,7 +1039,7 @@ The direct computer commands below use the **currently focused window** except f
 
 Use the IDs from the latest list. They can change when a dialog opens. If prompted, review the target. When chaining calls, pass the `revision` returned by `controls` to `press` or `fill` with `--revision VALUE`. This stops the command if the target or controls changed. Avoid secrets in commands because your shell can save them in history.
 
-Try one command at a time. `computer run` follows **Where to work**. Add `--window` to force the focused app. `browser open` and `browser search` return the visible page or Google results as JSON. `browser run` lets the model choose the next step. Each CLI invocation closes its temporary desktop and browser profile on exit.
+Try one command at a time. `computer run` follows **Where to work**. Add `--window` to force the focused app. `browser open` and `browser search` return the visible page or Brave Search results as JSON. `browser run` lets the model choose the next step. Each CLI invocation closes its temporary desktop and browser profile on exit.
 
 ```bash
 omvoid-agent computer run "Open the calculator and work out 27 times 6"

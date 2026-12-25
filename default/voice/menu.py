@@ -30,6 +30,7 @@ LABELS = {
     "back": ("Esc to go back", "Esc — назад", "Esc zum Zurückgehen", "Esc para volver"),
     "previous": ("Back", "Назад", "Zurück", "Volver"),
     "toggle": ("Start a conversation", "Начать разговор", "Gespräch starten", "Iniciar conversación"),
+    "resume": ("Resume conversation", "Продолжить разговор", "Gespräch fortsetzen", "Reanudar conversación"),
     "stop": ("Stop listening", "Завершить разговор", "Zuhören beenden", "Dejar de escuchar"),
     "once": ("One command or question", "Одна команда или вопрос",
              "Ein Befehl oder eine Frage", "Una orden o pregunta"),
@@ -171,10 +172,13 @@ LABELS = {
     "local_status": ("Private  ·  Questions → {}", "Локальный  ·  Вопросы → {}",
                      "Lokal  ·  Fragen → {}", "Local  ·  Preguntas → {}"),
     "cloud_status": ("All speech → {}", "Все фразы → {}", "Alle Sätze → {}", "Todas las frases → {}"),
-    "speech_hint": ("Speaker interruption requires PipeWire WebRTC and voice interruption.",
-                    "Для динамиков нужны WebRTC в PipeWire и включённое прерывание голосом.",
-                    "Lautsprecher benötigen PipeWire WebRTC und Sprachunterbrechung.",
-                    "Los altavoces requieren PipeWire WebRTC e interrupción por voz."),
+    "speech_hint": ("Enable speech and voice interruption to interrupt on speakers.",
+                    "Для динамиков включи озвучивание и прерывание голосом.",
+                    "Für Lautsprecher Sprachausgabe und Sprachunterbrechung aktivieren.",
+                    "Para los altavoces activa la voz y las interrupciones."),
+    "aec_active": ("Echo cancellation active", "Эхоподавление работает", "Echounterdrückung aktiv", "Cancelación de eco activa"),
+    "aec_ready": ("Echo cancellation installed", "Эхоподавление установлено", "Echounterdrückung installiert", "Cancelación de eco instalada"),
+    "aec_missing": ("Echo cancellation unavailable", "Эхоподавление недоступно", "Echounterdrückung fehlt", "Cancelación de eco no disponible"),
     "speaker_interrupt": ("Interrupt on speakers", "Перебивать при работе через динамики",
                           "Über Lautsprecher unterbrechen", "Interrumpir con altavoces"),
     "duck": ("Lower media volume while listening", "Приглушать музыку и видео",
@@ -310,7 +314,7 @@ def labels(cfg):
 
 def examples(cfg):
     groups = {}
-    if cfg["mode"] != "cloud" and not cfg["remote_stt"] and (phrases := session.routines.names()):
+    if cfg["mode"] != "cloud" and not cfg["remote_stt"] and (phrases := session.routines.names(cfg["language"])):
         groups[labels(cfg)["personal"]] = phrases
     return groups | actions.example_groups(cfg)
 
@@ -715,8 +719,11 @@ def home(cfg, t, names, freefall):
         elif cfg["server_voice"]:
             hint = tr(cfg, "remote_output")
         hint = LANGUAGES[lang] + "  ·  " + hint
-        if session.active():
+        if state := session.active():
             rows = {"stop": t["stop"]}
+            if state.get("state") == "background":
+                rows = {"resume": t["resume"], **rows}
+                hint = session.tasks.label(cfg, "background")
         else:
             rows = {"toggle": t["toggle"], "once": t["once"], "dictate": t["dictate"],
                     "freefall": ff, "tasks": tr(cfg, "tasks")}
@@ -755,7 +762,7 @@ def menu(cfg, save, run):
             if session.tasks.agent_enabled(cfg):
                 rows = {"agent": tr(cfg, "agent") + "\t" + names[provider(cfg)], **rows}
             rows["back"] = t["previous"]
-            key = dialog(t, tr(cfg, "tasks").rstrip("…"), rows)
+            key = dialog(t, tr(cfg, "tasks").rstrip("…"), rows, tr(cfg, "hold"))
         else:
             if page == "settings":
                 rows = {"language": t["language"] + "\t" + LANGUAGES[language],
@@ -819,7 +826,14 @@ def menu(cfg, save, run):
                 if cfg["remote_stt"]:
                     rows.pop("profile")
                     rows.pop("smart_turn")
-                hint = t["remote_warning" if cfg["remote_stt"] else "speech_hint"]
+                    hint = t["remote_warning"]
+                else:
+                    import interrupt
+                    active = session.active().get("aec_active")
+                    aec = "aec_active" if active else "aec_ready" if interrupt.diagnostics(cfg)["webrtc_aec"] else "aec_missing"
+                    hint = "PipeWire WebRTC · " + t[aec]
+                    if not (cfg["interrupt"] and cfg["speak"]):
+                        hint += "\n" + t["speech_hint"]
             rows["back"] = t["previous"]
             key = dialog(t, t[page], rows, hint, selected=selected)
         if not key or key == "back":
@@ -842,6 +856,9 @@ def menu(cfg, save, run):
                 if patch and any(cfg[k] != v for k, v in patch.items()):
                     cfg = save(patch)
             continue
+        if key == "resume":
+            session.wake()
+            return
         if key in ("toggle", "stop", "once", "dictate", "screen", "setup", "agent", "project", "code", "plan", "type", "computer"):
             # A completed first download returns to the menu with the mic still off.
             configured = run(key)

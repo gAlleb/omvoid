@@ -162,6 +162,11 @@
       "direct": ["Agent, auf deinem Desktop öffne den Rechner"]
     },
     "Agent im Browser": {"browser": ["Agent, im Browser finde die Python-Dokumentation und fasse sie zusammen"]},
+    "Folgebefehle": {
+      "desktop": ["Was kann ich hier sagen?", "Multipliziere 127 mit 34", "Kopiere das Ergebnis", "Füge das Ergebnis ein", "Zeige das Ergebnis", "Öffne den zweiten Link"],
+      "direct": ["Arbeite im Hintergrund", "Gib mir die Kontrolle", "Mach weiter"],
+      "browser": ["Agent, öffne den Browser", "Agent, im Browser vergleiche die Seiten"]
+    },
     "Agentenaufgaben": {"tasks": ["Aufgabenstatus", "Agentenaufgabe abbrechen"]},
     "Agenten-Desktop": {
       "desktop": ["Auf dem Agenten-Desktop öffne den Browser", "Wo ist der Agenten-Desktop?", "Zeige Agenten-Desktop", "Verstecke den Agenten-Desktop", "Schließe den Agenten-Desktop"],

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import time
 
 import brains
 import controls
@@ -14,14 +15,123 @@ import windows
 from settings import LANGUAGES, provider, requires_confirmation, source_name, tr
 
 
+_LABELS = {
+    "background": ("Mic off · Super+Alt+V to resume", "Микрофон выключен · Super+Alt+V — продолжить",
+                   "Mikrofon aus · Super+Alt+V zum Fortsetzen", "Micrófono apagado · Super+Alt+V para continuar"),
+    "idle": ("No tasks running", "Активных задач нет", "Keine aktiven Aufgaben", "No hay tareas en curso"),
+    "manual": ("You have control. Say “Continue” when ready.", "Управление у тебя. Когда закончишь, скажи «Продолжай».",
+               "Du hast die Kontrolle. Sag „Weiter“, wenn du fertig bist.", "Tienes el control. Di «Continúa» al terminar."),
+    "paused": ("Task paused. Say “Continue” or “Cancel agent task”.", "Задача на паузе. Скажи «Продолжай» или «Отмени задачу агента».",
+               "Aufgabe pausiert. Sage „Weiter“ oder „Agentenaufgabe abbrechen“.",
+               "Tarea en pausa. Di «Continúa» o «Cancela la tarea del agente»."),
+    "resumed": ("Agent control resumed", "Управление возвращено агенту", "Agent übernimmt wieder", "El agente tiene el control"),
+    "webread": ("Reading search results", "Читаю результаты поиска", "Lese Suchergebnisse", "Leyendo resultados"),
+    "sources": ("Checking sources", "Сверяю источники", "Prüfe Quellen", "Verificando fuentes"),
+    "research": ("Searching the web", "Ищу в интернете", "Suche im Internet", "Buscando en internet"),
+    "calculate": ("Try “Multiply 127 by 34”, “Add 500” and “Copy the result”.",
+                  "Попробуй «Умножь 127 на 34», «Прибавь 500» и «Скопируй результат».",
+                  "Versuch „Multipliziere 127 mit 34“ und „Addiere 500“.",
+                  "Prueba «Multiplica 127 por 34» y «Suma 500»."),
+    "browser": ("Try “Show links”, “Open the second link” or “Next tab”.",
+                "Попробуй «Покажи ссылки», «Открой вторую ссылку» или «Следующая вкладка».",
+                "Versuch „Zeige Links“ oder „Nächster Tab“.", "Prueba «Muestra los enlaces» o «Pestaña siguiente»."),
+    "edit": ("Try “Type hello”, “Start a draft” or “Insert last answer”.",
+             "Попробуй «Напечатай привет», «Начни черновик» или «Вставь последний ответ».",
+             "Versuch „Entwurf starten“ oder „Füge die letzte Antwort ein“.",
+             "Prueba «Inicia un borrador» o «Inserta la última respuesta»."),
+    "desk": ("Try “Hide the agent desktop”, “Let me take over” or “Task status”.",
+             "Попробуй «Спрячь стол агента», «Дай мне управление» или «Статус задачи».",
+             "Versuch „Verstecke den Agenten-Desktop“ oder „Aufgabenstatus“.",
+             "Prueba «Oculta el escritorio del agente» o «Estado de la tarea»."),
+}
+
+
+def label(cfg, name):
+    return _LABELS[name][LANGUAGES.index(cfg["language"])]
+
+
+def progress(cfg, topic):
+    if topic in ("webread", "sources", "research"):
+        return label(cfg, topic)
+    return tr(cfg, "agent_busy" if topic == "agent" else "thinking")
+
+
+class Result:
+    """A recent value and the editor we left, never the contents of the clipboard."""
+
+    def __init__(self):
+        self.editor = None
+        self.value = ""
+        self.until = 0
+
+    def remember(self, text):
+        self.value = text
+        self.until = time.monotonic() + 60
+
+    @staticmethod
+    def origin(window):
+        if window:
+            editors = (*planner.app_ids(dict(action="launch", value="editor")), "org.gnome.texteditor",
+                       "org.gnome.gedit", "code", "dev.zed.zed", "org.kde.kate", "mousepad")
+            return window if window[2].casefold() in editors else None
+
+    def return_to_editor(self, cfg):
+        target = self.editor
+        if not target or windows.identity(windows._mmsg("get", "client", str(target[0]))) != target:
+            raise RuntimeError(tr(cfg, "focus_changed"))
+        windows.dispatch("focusid", f"client,{target[0]}")
+        for _ in range(12):
+            if windows.identity(windows.focused()) == target:
+                return target
+            time.sleep(.04)
+        raise RuntimeError(tr(cfg, "focus_changed"))
+
+    def read(self, cfg):
+        if not self.value or time.monotonic() >= self.until:
+            raise RuntimeError(tr(cfg, "no_answer"))
+        return self.value
+
+
+def context_command(key, language):
+    i = LANGUAGES.index(language)
+    for op, patterns in (
+        ("inspect", ("show (?:me )?what you(?: are|'re) doing", "покажи что ты делаешь", "zeige was du machst", "muestra qué haces")),
+        ("hide", ("hide your desktop", "спрячь свой (?:рабочий )?стол", "verstecke deinen desktop", "oculta tu escritorio")),
+        ("handoff", ("(?:wait )?let me (?:take over|show you)|give me control",
+                     "(?:дай|передай) мне управление|(?:подожди )?я сама? (?:сейчас )?(?:покажу|сделаю)",
+                     "gib mir die kontrolle|ich zeige es dir", "dame el control|te lo muestro")),
+        ("pause", ("wait|hold on|pause (?:the )?task", "подожди|погоди|приостанови задачу|поставь задачу на паузу",
+                   "warte|aufgabe pausieren", "espera|pausa la tarea")),
+        ("resume", ("(?:i(?: am|'m) done )?(?:resume|continue)", "(?:я (?:закончил[а]?|готова?) )?продолжай|продолжи задачу",
+                    "weiter|mach weiter", "continúa")),
+        ("background", ("(?:work|keep working) in (?:the )?background", "работай в фоне|продолжай в фоне", "arbeite im hintergrund", "trabaja en segundo plano")),
+        ("help", ("what can i (?:say|do) (?:in this app|here|now)(?: by voice)?",
+                  "что (?:я )?могу (?:я )?(?:сейчас |здесь |тут )?сделать (?:здесь |сейчас )?голосом|что (?:здесь|тут) можно сказать",
+                  "was kann ich hier sagen", "qué puedo decir aquí")),
+    ):
+        if re.fullmatch(patterns[i], key):
+            return dict(route="command", action="desk", value=op)
+    for op, patterns in (
+        ("copy", ("copy (?:the |that )?(?:result|answer)", "скопируй (?:результат|ответ)", "kopiere das ergebnis", "copia el resultado")),
+        ("show", ("show (?:me )?(?:the )?result", "покажи результат", "zeige das ergebnis", "muestra el resultado")),
+        ("insert", ("(?:paste|insert) (?:the |that )?result(?: here)?", "вставь (?:сюда )?результат(?: сюда)?",
+                    "füge das ergebnis ein", "inserta el resultado")),
+        ("editor", ("(?:go back|return) to (?:the )?editor and (?:paste|insert)(?: it| the result)?(?: there)?",
+                    "вернись в редактор и вставь(?: туда)?(?: результат)?", "zurück zum editor und einfügen", "vuelve al editor y pega el resultado")),
+    ):
+        if re.fullmatch(patterns[i], key):
+            return dict(route="command", action="insert_answer", value=op)
+
+
 def session_command(key, language):
     i = LANGUAGES.index(language)
     for action, patterns in (
         ("leave_project", ("leave project|exit project", "выйди из проекта|закрой проект агента",
                            "projekt verlassen", "sal del proyecto")),
-        ("agent_status", ("task status|what are you doing", "статус задачи|что ты сейчас делаешь|как дел[ао] с задачей",
+        ("agent_status", ("task status|what are you doing|what have you done(?: so far)?", "статус задачи?|что ты уже сделал|что ты сейчас делаешь|как дел[ао] с задачей",
                           "aufgabenstatus|was machst du gerade", "estado de la tarea|qué estás haciendo")),
-        ("cancel_agent", ("cancel (?:the )?agent task", "отмени задачу (?:у )?агента|отмени последнюю задачу",
+        ("cancel_answer", ("cancel (?:the )?last task", "отмени последнюю задачу", "letzte aufgabe abbrechen", "cancela la última tarea")),
+        ("cancel_agent", ("cancel (?:the )?agent task", "отмени задачу (?:у )?агента",
                           "agentenaufgabe abbrechen", "cancela la tarea del agente")),
         ("freefall", ("open free ?fall|switch to skydive",
                       "(?:открой|запусти) (?:free ?fall|фри ?фолл?)|перейди к управлению экраном|перейди в (?:режим управления экраном через )?(?:skydive|скайдайв)",

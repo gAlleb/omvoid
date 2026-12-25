@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 
+STARTED = time.time_ns()
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
@@ -217,16 +218,19 @@ def waybar():
             cfg = load()
         except (ValueError, OSError):
             cfg = settings.resolve({})
-        tooltip = (tr(cfg, "active" if state else "idle") + "  ·  Super+Alt+V\n" +
+        sleeping = state.get("state") == "background"
+        title = session.tasks.label(cfg, "background") if sleeping else tr(cfg, "active" if state else "idle") + "  ·  Super+Alt+V"
+        tooltip = (title + "\n" +
                    tr(cfg, "settings") + "\n" +
                    cfg["language"].upper() + "  ·  " + cfg["mode"] + "  ·  " + provider(cfg))
         if state.get("pending"):
             tooltip += f'\n{tr(cfg, "pending")} {state["pending"]}'
         if cfg["remote_stt"] or cfg["server_voice"]:
             tooltip += "\n" + tr(cfg, "remote_input" if cfg["remote_stt"] else "remote_output")
-        if not cfg["remote_stt"]:
+        if not state and not cfg["remote_stt"]:
             tooltip += "\n" + tr(cfg, "dictating") + "  ·  Ctrl+Super+V"
-        data = {"text": "󰍬" if state else "󰍭", "tooltip": tooltip, "class": state.get("state", "idle")}
+            tooltip += "\n" + tr(cfg, "hold")
+        data = {"text": "󰚩" if sleeping else "󰍬" if state else "󰍭", "tooltip": tooltip, "class": state.get("state", "idle")}
         if data != previous:
             print(json.dumps(data, ensure_ascii=False), flush=True)
             previous = data
@@ -318,7 +322,9 @@ def parser():
         if name in ("start", "once", "toggle"):
             q.add_argument("--voice", choices=[v for pack in models.VOICES.values() for v in pack])
             q.add_argument("--language", choices=LANGUAGES)
-    commands.add_parser("type", help="dictate into the focused field or terminal")
+    hold = commands.add_parser("type", help="dictate into the focused field or terminal").add_mutually_exclusive_group()
+    hold.add_argument("--hold", action="store_true", help="capture until release, up to 30 seconds")
+    hold.add_argument("--release", action="store_true", help="finish held dictation")
     commands.add_parser("computer", help="inspect or operate the active accessible window locally")
     commands.add_parser("project", help="ask about files in a folder you select")
     commands.add_parser("agent", help="start a project conversation with Codex or Claude").add_argument(
@@ -368,9 +374,17 @@ def main(*argv, gui=False):
         return
     if cmd == "waybar":
         return waybar()
-    if cmd == "toggle" and session.stop():
+    if cmd == "toggle" and (session.wake() or session.stop()):
+        return
+    release = settings.RUNTIME / "dictation-ended"
+    if cmd == "type" and args.release:
+        settings.RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+        release.touch()
         return
     cfg = load()
+    if cmd == "type" and args.hold:
+        # A quick tap can end while the model or the target window is loading.
+        cfg.update(smart_turn=False, _hold=lambda: not release.exists() or release.stat().st_mtime_ns < STARTED)
     if getattr(args, "language", None) or getattr(args, "voice", None):
         code = args.language or args.voice.split("-", 1)[0]
         choice = dict(reply_language=code, voice=args.voice or "auto", speak=True, tts_adapter="", server_voice="")

@@ -147,7 +147,7 @@ class Speech:
             raise ValueError(f"Unknown speech recognizer: {kind}")
 
     def load(self):
-        if not self.cfg.get("remote_stt"):
+        if not self.cfg.get("remote_stt") and not self.cfg.get("_hold"):
             self._load_recognizer()
         cfg = self.lib.VadModelConfig()
         cfg.sample_rate = 16000
@@ -233,6 +233,8 @@ class Speech:
             time.sleep(0.6)
 
     def listen(self, level, ready=None, *, on_ready=None, pinned_mic=None, speaker=False, abort=None, accept=None):
+        if (held := self.cfg.get("_hold")) and not held():
+            return None
         target = pinned_mic or self.cfg["microphone"]
         original = self.vad
         if speaker:
@@ -308,7 +310,11 @@ class Speech:
         recent = deque(maxlen=math.ceil(30 * 16000 * 2 / window))
         captured = 0
         start = time.monotonic()
-        idle = self.cfg["idle_timeout"] or math.inf
+        # A terminal confirmation after typing is a separate, normal utterance.
+        held = self.cfg.pop("_hold", None)
+        idle = 30 if held else self.cfg["idle_timeout"] or math.inf
+        # A short provider timeout must not shorten the user's listening interval.
+        limit = max(idle, self.cfg["timeout"]) if ready else idle
         last_meter = 0
         peak = 0
         speaker = self.vad is getattr(self, "speaker_vad", None)
@@ -323,13 +329,21 @@ class Speech:
             return samples(b"".join(recent)[2 * max(0, first - offset - 6400) : 2 * (last - offset + 2560)])
 
         while time.monotonic() - start < idle or self.vad.is_speech_detected() or ready or turn.start is not None:
+            if held:
+                # Never insert partial text if the compositor missed key-up.
+                if captured >= 30 * 16000 or time.monotonic() - start >= 30:
+                    return None
+                if not held():
+                    if self.vad.empty() and not self.vad.is_speech_detected():
+                        return None
+                    return self.worker.submit(turn.recognize, crop(0, captured))
             if abort and abort():
                 return None
             if ready and ready() and not self.vad.is_speech_detected() and turn.start is None:
                 return None
-            if time.monotonic() - start > (self.cfg["timeout"] if ready else idle) + 26:
+            if time.monotonic() - start > limit + 26:
                 return None
-            if not select.select([source], [], [], 0.1 if abort else 1)[0]:
+            if not select.select([source], [], [], 0.1 if abort or held else 1)[0]:
                 continue
             chunk = os.read(source.fileno(), window - len(buf))
             if not chunk:
@@ -362,7 +376,6 @@ class Speech:
             if now - last_meter >= 0.06:
                 level(min(1.0, math.sqrt(sum(x*x for x in frame) / len(frame)) * 8))
                 last_meter = now
-            job = turn.accept(detected, captured, crop)
-            if job is not None:
+            if not held and (job := turn.accept(detected, captured, crop)) is not None:
                 return job
         return None

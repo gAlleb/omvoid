@@ -67,7 +67,8 @@ class Reader(unittest.TestCase):
         browser, worker = self.spawn.call_args_list
         self.assertEqual(browser.args[0][-1], webread.search_url("документацию по Mango"))
         self.assertIn(browser.args[0][-1], self.review.call_args.args[3])
-        self.assertIn("--incognito", browser.args[0])
+        self.assertNotIn("--incognito", browser.args[0])
+        self.assertIn("--user-data-dir=/tmp/fixture/browser", browser.args[0])
         self.assertNotIn("VOICE_SEARCH", browser.kwargs["env"])
         self.assertTrue(worker.kwargs["start_new_session"])
         self.assertEqual(worker.kwargs["stdin"], subprocess.DEVNULL)

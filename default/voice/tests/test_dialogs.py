@@ -290,6 +290,21 @@ class VoiceMenu(unittest.TestCase):
             self.assertNotIn("agent", rows)
             self.assertEqual("desktop_agent" in rows, not change)
 
+    def test_background_has_an_explicit_resume_action_and_speech_reports_aec(self):
+        cfg = settings.resolve(dict(language="ru"))
+        with patch("models.installed", return_value=True), patch("session.wake") as wake, \
+                patch("session.active", return_value=dict(state="background")), \
+                patch("menu.dialog", return_value="resume") as dialog:
+            menu.menu(cfg, Mock(), Mock(side_effect=AssertionError))
+            self.assertEqual(list(dialog.call_args.args[2])[:2], ["resume", "stop"])
+            wake.assert_called_once()
+        for module, active, status in ((False, False, "aec_missing"), (True, False, "aec_ready"), (True, True, "aec_active")):
+            with patch("interrupt.diagnostics", return_value={"webrtc_aec": module}), \
+                    patch("session.active", return_value=dict(aec_active=active)), \
+                    patch("menu.dialog", side_effect=["settings", "speech", None, None, None]) as dialog:
+                menu.menu(cfg, Mock(), Mock())
+                self.assertIn(menu.labels(cfg)[status], dialog.call_args_list[2].args[3])
+
     def test_silence_menu_preserves_custom_values_and_distinguishes_zero_from_escape(self):
         with patch.object(settings, "CONFIG", self.home / "voice.json"), patch("session.stop") as stop:
             cfg = settings.load({"language": "ru", "idle_timeout": 90})

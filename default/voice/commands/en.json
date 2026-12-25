@@ -160,6 +160,11 @@
       "direct": ["Agent, open the calculator on your desktop"]
     },
     "Agent in browser": {"browser": ["Agent, in the browser find and summarize the Python documentation"]},
+    "Follow-ups": {
+      "desktop": ["What can I do here by voice?", "Multiply 127 by 34", "Copy the result", "Insert the result", "Show the result", "Open the second link", "Go to the next tab"],
+      "direct": ["Work in the background", "Give me control", "I am done, continue"],
+      "browser": ["Agent, open browser", "Agent, in the browser compare these pages"]
+    },
     "Agent tasks": {"tasks": ["Task status", "Cancel agent task"]},
     "Agent desktop": {
       "desktop": ["On the agent desktop open the browser", "Where is the agent desktop?", "Show agent desktop", "Hide the agent desktop", "Close the agent desktop"],

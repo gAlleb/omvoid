@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import threading
 import time
@@ -68,7 +69,8 @@ def aec_active():
 
 def diagnostics(cfg):
     modules = ("pipewire-0.3/libpipewire-module-echo-cancel.so", "spa-0.2/aec/libspa-aec-webrtc.so")
-    return {"webrtc_aec": all((Path("/usr/lib") / module).is_file() for module in modules),
+    available = all((Path("/usr/lib") / module).is_file() for module in modules)
+    return {"webrtc_aec": available and all(shutil.which(tool) for tool in ("pw-cli", "pw-dump", "pactl", "setpriv")),
             "aec_active": aec_active()}
 
 

@@ -266,6 +266,8 @@ STRINGS = {
     "no_context": ("No previous selection", "Сначала выбери область или проект",
                    "Noch keine Auswahl", "No hay selección previa"),
     "type": ("Dictate into the focused field", "Диктовать в активное поле", "Ins aktive Feld diktieren", "Dictar en el campo activo"),
+    "hold": ("Hold Super+F8 to dictate into a field", "Удерживай Super+F8 для диктовки в поле",
+             "Super+F8 zum Diktieren ins Feld halten", "Mantén Super+F8 para dictar en el campo"),
     "computer": ("Control the active window", "Управлять активным окном", "Aktives Fenster bedienen", "Controlar la ventana activa"),
     "local": ("Local", "Локально", "Lokal", "Local"),
     "listening": ("Listening", "Слушаю", "Höre zu", "Escuchando"),

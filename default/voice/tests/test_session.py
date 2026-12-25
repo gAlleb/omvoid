@@ -160,6 +160,26 @@ class VoiceSession(unittest.TestCase):
             main.main("stop")
             self.assertEqual(stop.call_count, 2)
 
+    def test_held_input_uses_local_recognition_and_no_session_stop_on_release(self):
+        self.config.write_text('{"brain":"codex","mode":"hybrid","smart_turn":true}')
+        with patch.object(settings, "RUNTIME", self.config.parent), patch("models.missing", return_value=[]), \
+                patch("session.stop") as stop, patch("session.run") as run:
+            main.main("type", "--hold")
+            cfg = run.call_args.args[0]
+            self.assertTrue(cfg["_hold"]())
+            self.assertEqual((settings.provider(cfg), cfg["speak"], cfg["smart_turn"]), ("off", False, False))
+            self.config.write_text("{")
+            main.main("type", "--release")
+            self.assertFalse(cfg["_hold"]())
+            run.assert_called_once()
+            stop.assert_not_called()
+
+    def test_toggle_wakes_suspended_session_without_stopping_or_relaunching(self):
+        self.config.write_text("{")
+        with patch("session.wake", return_value=True), patch("session.stop") as stop:
+            main.main("toggle")
+            stop.assert_not_called()
+
     def test_status_excludes_private_text(self):
         ui = session.Display(settings.resolve({}))
         with patch("sys.stderr", new_callable=io.StringIO) as err:

@@ -37,7 +37,7 @@ class Replay(unittest.TestCase):
 class VoiceCapture(unittest.TestCase):
     def setUp(self):
         self.speech = Speech.__new__(Speech)
-        self.speech.cfg = dict(microphone="", idle_timeout=45, silence_ms=550)
+        self.speech.cfg = dict(microphone="", idle_timeout=45, timeout=60, silence_ms=550)
         self.speech.preview_vad = Mock()
         self.speech.worker = Mock()
         self.speech.worker.submit.return_value.result.return_value = ("Open terminal", False)
@@ -101,6 +101,26 @@ class VoiceCapture(unittest.TestCase):
             next(self.speech.phrases(Mock(), Mock()))
         self.recorder.__enter__.assert_called_once()
 
+    def test_held_dictation_ignores_pauses_and_releases_before_confirmation(self):
+        self.read.return_value = bytes(1024)
+        self.vad.empty.return_value = False
+        self.speech.cfg["_hold"] = lambda: self.read.call_count < 48
+        self.assertIsNotNone(self.speech.listen(Mock()))
+        self.assertNotIn("_hold", self.speech.cfg)
+        self.speech.preview_vad.accept_waveform.assert_not_called()
+        self.assertEqual(len(self.speech.worker.submit.call_args.args[1]), 48 * 512)
+        self.process.terminate.assert_called_once()
+
+    def test_short_tap_and_silent_hold_do_not_transcribe(self):
+        self.speech.cfg["_hold"] = lambda: False
+        self.assertIsNone(self.speech.listen(Mock()))
+        self.recorder.assert_not_called()
+        self.read.return_value = bytes(1024)
+        self.vad.empty.return_value = True
+        self.speech.cfg["_hold"] = lambda: self.read.call_count < 10
+        self.assertIsNone(self.speech.listen(Mock()))
+        self.speech.worker.submit.assert_not_called()
+
     def test_transcription_applies_one_bounded_gain_to_quiet_speech(self):
         self.speech.cfg["language"] = "en"
         self.speech.recognizer = Mock()
@@ -131,6 +151,14 @@ class VoiceCapture(unittest.TestCase):
         self.speech.preview_vad.accept_waveform.assert_not_called()
         self.speech.worker.submit.assert_called_once()
         self.assertEqual(len(self.speech.worker.submit.call_args.args[1]), 1536)
+
+    def test_waiting_for_a_job_preserves_the_listening_interval(self):
+        self.speech.cfg.update(timeout=30, idle_timeout=120)
+        ready = Mock(side_effect=[False, True])
+        with patch("speech.time.monotonic", side_effect=[0, 80, 80, 81]), \
+                patch("speech.select.select", return_value=([], [], [])):
+            self.assertIsNone(self.speech.listen(Mock(), ready))
+        self.assertEqual(ready.call_count, 2)
 
     def test_speaker_residual_is_filtered_without_losing_original_samples(self):
         self.speech.speaker_vad = detector = Mock()

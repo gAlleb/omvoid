@@ -90,20 +90,30 @@ def _select(links, query):
                 return
 
 
-def _read(url):
+def fetch(url, limit):
+    from browser import public_url
+    if not public_url(url):
+        return b"", b""
     host = urlsplit(url).hostname
     ips = [ip_address(a[4][0]) for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
     if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
-        return []
+        return b"", b""
     # Pin the verified address. No proxy, cookies, credentials, script execution or redirects.
     ip = min(ips, key=lambda a: a.version)
     addr = f"[{ip}]" if ip.version == 6 else str(ip)
     data = subprocess.check_output(
         ["curl", "-qfsS", "--proto", "=https", "--globoff", "--noproxy", "*", "--max-time", "7",
-         "--max-filesize", "1048576", "--resolve", f"{host}:443:{addr}", "-w", "\n%{http_code} %{content_type}", url],
+         "--max-filesize", str(limit), "--resolve", f"{host}:443:{addr}", "-w", "\n%{http_code} %{content_type}", url],
         timeout=9, stderr=subprocess.DEVNULL)
     body, _, status = data.rpartition(b"\n")
-    if status.split(b";")[0].strip().lower() != b"200 text/html" or len(body) > 1048576:
+    if not status.startswith(b"200 ") or len(body) > limit:
+        return b"", b""
+    return body, status[4:].split(b";")[0].strip().lower()
+
+
+def _read(url):
+    body, mime = fetch(url, 1048576)
+    if mime != b"text/html":
         return []
     exclude = " or ".join("ancestor::" + tag for tag in "script style noscript nav footer form button textarea select template svg".split())
     xpath = f'//body//text()[not({exclude} or ancestor::*[@hidden or @aria-hidden="true"])]'

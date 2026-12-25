@@ -16,6 +16,7 @@ import time
 import actions
 import automation
 import brains
+import calculator
 import computer
 import controls
 import interrupt
@@ -76,7 +77,7 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False, project=Fal
             return {"route": "command", **edit} if cfg["mode"] != "cloud" else {"route": "unknown"}
         if key == ("show last answer", "покажи последний ответ", "zeige die letzte antwort", "muestra la última respuesta")[i]:
             return {"route": "command", "action": "show_answer"}
-        if key == ("forget context", "забудь контекст", "vergiss den kontext", "olvida el contexto")[i]:
+        if key in ("forget context|start over", "забудь контекст|начнем заново", "vergiss den kontext|von vorne", "olvida el contexto|empecemos de nuevo")[i].split("|"):
             return {"route": "command", "action": "forget"}
         if key in ("cancel all answers|cancel tasks|cancel background tasks",
                    "отмени все ответы|отмени задачи|отмени фоновые задачи",
@@ -87,6 +88,9 @@ def route(text, cfg, *, screen=False, dictate=False, classify=False, project=Fal
             return dict(route="command", action="cancel_agent")
         if actions.is_cancel_answer(text, language):
             return {"route": "command", "action": "cancel_answer"}
+        if cfg["mode"] != "cloud" and (control := tasks.context_command(key, language)):
+            if control["value"] != "resume" or not project:
+                return control
         if decision := automation.request(text, cfg):
             return decision
         if cfg["mode"] != "cloud":
@@ -174,15 +178,23 @@ def active():
 
 
 def stop():
+    return _signal(signal.SIGTERM)
+
+
+def wake():
+    return _signal(signal.SIGUSR1, background=True)
+
+
+def _signal(sig, *, background=False):
     state = active()
-    if not state:
+    if not state or (background and state.get("state") != "background"):
         return False
     # A stale PID after a crash must never terminate a different application.
     try:
         pidfd = os.pidfd_open(state["pid"])
         try:
             if active().get("pid") == state["pid"]:
-                signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+                signal.pidfd_send_signal(pidfd, sig)
                 return True
         finally:
             os.close(pidfd)
@@ -207,6 +219,7 @@ class Display:
     def __init__(self, cfg):
         self.cfg = cfg
         self.pending = 0
+        self.background = False
         self.hud = None
         if os.getenv("WAYLAND_DISPLAY"):
             self.hud = subprocess.Popen([sys.executable, "-IB", HERE / "hud.py"],
@@ -219,7 +232,10 @@ class Display:
                 self.hud.stdin.flush()
 
     def show(self, state, label, text="", *, source=""):
-        title = tr(self.cfg, label)
+        if self.background:
+            state, title, text, source = "background", tasks.label(self.cfg, "background"), "", ""
+        else:
+            title = tr(self.cfg, label)
         # Only non-sensitive state reaches Waybar. Text stays in the overlay.
         status = dict(pid=os.getpid(), state=state, title=title, brain=provider(self.cfg))
         if self.pending:
@@ -232,7 +248,7 @@ class Display:
         tmp.replace(STATE)
         if (self.hud is None or self.hud.poll() is not None) and sys.stderr.isatty():
             print(title, source, text, file=sys.stderr, flush=True)
-        self.send(state=state, title=title, text=text, source=source)
+        self.send(state="hidden" if self.background else state, title=title, text=text, source=source)
 
     def close(self):
         if self.hud:
@@ -255,8 +271,14 @@ def preview_effect(cfg, name):
         display.close()
 
 
+def _codex_gui(cfg):
+    return cfg.get("_automation") and cfg["mode"] == "hybrid" and provider(cfg) == "codex"
+
+
 class Answer:
     """A separate process keeps slow provider requests off the capture loop."""
+    reusable = False
+
     def __init__(self, cfg, text, history, image, *, task=None, reader=None):
         if reader is not None:
             self.proc = reader
@@ -264,15 +286,17 @@ class Answer:
             self.start(cfg, text, history, image, task=task)
 
     def start(self, cfg, text, history, image, *, task):
-        self.proc = subprocess.Popen([sys.executable, "-IB", HERE / "main.py", "_answer"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        if not self.reusable or self.proc.poll() is not None:
+            self.reusable = _codex_gui(cfg)
+            self.proc = subprocess.Popen([sys.executable, "-IB", HERE / "main.py", "_answer"],
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         data = dict(settings={**cfg, "language": cfg["reply_language"]}, text=text,
                     history=history, image=base64.b64encode(image).decode() if image else None, task=task)
         try:
             payload = memoryview((json.dumps(data) + "\n").encode())
             while payload:
                 payload = payload[self.proc.stdin.write(payload):]
-            if not cfg.get("_agent"):
+            if not (cfg.get("_agent") or self.reusable):
                 self.proc.stdin.close()
         except BaseException:
             self.close()
@@ -353,6 +377,28 @@ def agent_worker(cfg, text):
 
 def worker():
     data = json.loads(sys.stdin.readline())
+    if not _codex_gui(data["settings"]):
+        return _answer(data)
+    import codex_gui
+    signal.signal(signal.SIGTERM, brains._terminate)
+    server = codex_gui.Server()
+    try:
+        while _codex_gui(data["settings"]):
+            data["settings"]["_gui_server"] = server
+            _answer(data)
+            del data
+            if not select.select([sys.stdin], [], [], 120)[0]:
+                server.close()
+            line = sys.stdin.readline()
+            if not line:
+                return
+            data = json.loads(line)
+            del line
+    finally:
+        server.close()
+
+
+def _answer(data):
     buffer = ""
     sent = 0
 
@@ -391,7 +437,7 @@ def worker():
             result = {"answer": answer[:900]}
     except (RuntimeError, OSError, subprocess.SubprocessError) as error:
         result = {"error": str(error)}
-    print(json.dumps(result, ensure_ascii=False))
+    print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
 def interactive(cfg, speech, decision, text, window=None):
@@ -446,6 +492,8 @@ def collect_text(cfg, speech, display, level, continuous):
             op = (computer.edit_request(phrase, lang) or {}).get("value")
             if op == "newline" or key == words["paragraph"]:
                 draft += "\n\n" if key == words["paragraph"] else "\n"
+            elif (edited := rewrite.edit_draft(draft, phrase, lang)) is not None:
+                draft = edited
             elif op == "delete_word":
                 draft = re.sub(r"[^\S\n]*\S+[^\S\n]*\Z", "", draft)
             else:
@@ -457,7 +505,7 @@ def collect_text(cfg, speech, display, level, continuous):
     return draft if draft.strip() else ""
 
 
-def conversation(cfg, display, once, image, dictate=False, task=None):
+def conversation(cfg, display, once, image, dictate=False, task=None, *, audio=None):
     if locked():
         raise RuntimeError("The session is locked")
     if cfg.get("remote_stt") and (task or image is not None or dictate):
@@ -474,6 +522,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         cfg = dict(cfg, idle_timeout=settings.DEFAULT["idle_timeout"])
     speech = Speech(cfg)
     speech.stop_requested = False
+    if cfg.get("_hold"):
+        target = computer.target(editable=True, language=cfg["language"])
     speech.load()
     window = None
     answering = False
@@ -491,10 +541,27 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         speech.on_speech = mark_window
     histories, saved, jobs = {}, {}, []
     desk = workspace.Desktop()
+    result_context = tasks.Result()
+    recent = None
+    manual = background = False
+    held = None
+    wakeup = threading.Event()
+    display.wakeup = wakeup
+    background_until = 0
+
+    def suspend():
+        nonlocal background, background_until
+        if audio is not None:
+            audio.close()  # Also release PipeWire echo cancellation and media ducking.
+        background = display.background = True
+        background_until = time.monotonic() + max(120, cfg["idle_timeout"])
+        display.show("background", "idle")
+
     last_answer = draft_text = ""
     observation = None
     requested = None
     current = None
+    warm = None
     question_until = 0
 
     def ready_job():
@@ -502,13 +569,34 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
         candidates = [current] if current else jobs
         return next((j for j in candidates if once or j.ready()), None)
 
-    def cancel(job):
-        nonlocal current
+    def cancel(job, *, keep=False):
+        nonlocal current, warm
         if job is current:
             current = None
         jobs.remove(job)
         display.pending = len(jobs)
-        job.close()
+        if keep and getattr(job, "reusable", False) is True:
+            job.automation = job.question = job.editor = None
+            warm = job
+        else:
+            job.close()
+
+    def sync_desktop():
+        nonlocal manual, held, requested, question_until
+        if desk.proc:
+            try:
+                if desk.client() is not None:
+                    return
+            except (OSError, RuntimeError):
+                # A temporary IPC failure is not permission to discard a live desktop.
+                return
+            desk.close()
+        manual, held = False, None
+        if requested and requested.scope != "window":
+            requested, question_until = None, 0
+        for job in jobs[:]:
+            if job.topic in ("webread", "sources") or (job.topic == "automation" and job.automation.scope != "window"):
+                cancel(job)
 
     def forget(key):
         old = histories.pop(key, None)
@@ -543,19 +631,44 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             return speech.say(text)
         return interrupt.speak(speech, text, level)
 
+    def report(text, label="done", *, from_window=False):
+        display.show("speaking", label, text, source=local)
+        if cfg["speak"] and not (from_window and (cfg["server_voice"] or cfg["tts_adapter"])):
+            return speak(text)
+        if once:
+            time.sleep(1.8)
+
     def run_plan(text, steps, source):
-        done = tasks.run(cfg, display, "plan", text, steps=steps, speech=speech, placement=placement)
+        done = tasks.run(cfg, display, "plan", text, steps=steps, speech=None if background else speech, placement=placement)
         display.show("speaking", "done" if done else "cancelled", source=source)
         return done or tr(cfg, "cancelled")
 
     try:
         while not speech.stop_requested:
+            if background:
+                if wakeup.is_set():
+                    wakeup.clear()
+                    background = display.background = False
+                    if audio is not None:
+                        audio.enter_context(interrupt.audio_session(cfg))
+                elif not ready_job():
+                    if not jobs and time.monotonic() >= background_until:
+                        break
+                    wakeup.wait(.15 if jobs else 1)
+                    continue
             if interruption is None and (job := ready_job()):
+                if desk.proc and job.topic in ("automation", "webread", "sources"):
+                    sync_desktop()
+                    if job not in jobs:
+                        pending, source = tr(cfg, "desk_closed"), local
+                        display.show("speaking", "desk", pending, source=source)
+                        continue
                 workspace_until = 0
                 placement = planner.Placement()
                 # Never send a reply to an agent after another result replaced its question.
                 question_until = 0
                 requested = None
+                keep = False
                 try:
                     answer = job.result()
                     asked = False
@@ -565,14 +678,18 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         answer = step.advance(answer)
                         if isinstance(answer, tuple):
                             prompt, picture, rules = answer
-                            job.close()
+                            if getattr(job, "reusable", False) is not True:
+                                job.close()
                             job.start(step.model, prompt, [], picture, task=rules)
                             job.progress = step.progress()
                             pending, source = job.progress, job.source
                             display.show("processing", "thinking", pending, source=source)
                             continue
                         if step.question:
-                            requested = step
+                            if step.scope == "browser" and desk.browser and desk.browser.paused:
+                                manual, held = True, step
+                            else:
+                                requested = step
                             asked = True
                     if job.topic == "webread":
                         if answer is None or locked():
@@ -584,6 +701,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         job.close()
                         job.sources = answer["sources"]
                         job.topic = "sources"
+                        job.progress = tasks.progress(cfg, job.topic)
                         job.start(cfg, answer["request"], [], None, task=answer["task"])
                         pending = tr(cfg, "thinking")
                         display.show("processing", "thinking", job.question, source=job.source)
@@ -639,6 +757,12 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         if job.topic == "sources":
                             answer += "\n" + "\n".join(f"[{n}] {url}" for n, url in enumerate(job.sources, 1))
                         last_answer = answer
+                        recent = None
+                        if not asked:
+                            result_context.editor = job.editor
+                            result_context.remember(answer)
+                            if job.topic == "automation":
+                                recent = automation.Context(step, answer)
                         if job.topic != "explain":
                             observation = ((job.question, answer[:1200]) if job.topic in
                                            ("focus", "screen", "image", "page") else None)
@@ -649,7 +773,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         display.pending = len(jobs) - 1
                     source = job.source
                     display.show("speaking", "clarify" if asked else "done", answer, source=source)
-                    if cfg["speak"] and job.speaker:
+                    if not background and cfg["speak"] and job.speaker:
                         plain = spoken_text(answer[:900])
                         rest = plain[len(job.spoken):].strip() if plain.startswith(job.spoken) else ""
                         if rest:
@@ -658,10 +782,11 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     elif once:
                         time.sleep(min(45, max(3, len(answer) / 16)))
                     pending = answer
-                    if asked:
+                    if asked and not manual:
                         question_until = time.monotonic() + 30
                     if partial:
                         continue
+                    keep = job.topic == "automation"
                 except automation.Cancelled as error:
                     pending, source = str(error), local
                     display.show("speaking", "cancelled", pending, source=source)
@@ -669,7 +794,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     pending, source = str(error), job.source
                     display.show("error", "error", pending, source=source)
                     time.sleep(3)
-                cancel(job)
+                cancel(job, keep=keep)
+                if background:
+                    suspend()
                 if once:
                     break
                 continue
@@ -680,21 +807,30 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             else:
                 window = None
                 answering = False
-                if task in ("type", "computer"):
+                if task in ("type", "computer") and not cfg.get("_hold"):
                     target = computer.target(editable=True, language=cfg["language"]) if task == "type" else computer.target()
                 ready = ready_job if jobs else None
+                if jobs and not once and cfg["idle_timeout"]:
+                    idle_at = time.monotonic() + cfg["idle_timeout"]
+                    ready = lambda: ready_job() or time.monotonic() >= idle_at
                 if clause:
                     ready = lambda: time.monotonic() >= deadline
                 elif question_until and (not cfg["idle_timeout"] or cfg["idle_timeout"] > 30):
                     ready = lambda: ready_job() or (not answering and time.monotonic() >= question_until)
                 turn = speech.listen(level, ready, on_ready=listening)
+            if turn is None and not clause and ready_job():
+                continue
+            # A manual close must take effect before the next utterance is routed.
+            if desk.proc:
+                sync_desktop()
             if turn is None and not clause:
                 if question_until and time.monotonic() >= question_until:
                     question_until = 0
                     requested = None
                     pending = tr(cfg, "agent_ready")
                     continue
-                if ready_job() or (not locked() and any(j.topic in ("agent", "automation", "webread") for j in jobs)):
+                if not once and not locked() and (jobs or held or manual or (desk.proc and desk.proc.poll() is None)):
+                    suspend()
                     continue
                 break
             display.show("processing", "processing")
@@ -736,10 +872,33 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
             waiting = bool(question_until and (answering or now < question_until))
             resume, requested = requested if waiting else None, None
             decision = None
+            running = next((j for j in jobs if j.topic == "automation"), None)
+            active_step = running.automation if running else held or resume
             local_command = (not (waiting or dictate or image is not None or cfg["remote_stt"] or cfg["mode"] == "cloud")
                              and transcript(text, cfg["language"]))
-            if local_command:
-                decision = placement.reply(text, cfg, now)
+            if active_step and not manual and (local_command or resume):
+                if active_step.selection:
+                    prior = automation.Context(active_step, "")
+                    move = prior.follow(text, cfg, desk, window)
+                    if move and move.get("op") == "relative":
+                        decision = move
+                if not decision and (change := automation.correction(text, cfg["language"])):
+                    decision = dict(route="command", action="desk", value="pause" if change == "pause" else "revise", change=change)
+            if local_command and not decision:
+                if recent and not manual and not active_step:
+                    decision = recent.follow(text, cfg, desk, window)
+                if not decision:
+                    decision = calculator.request(text, cfg, desk)
+                if not decision and not manual and desk.browser and (
+                        not window or window[2].casefold() not in page._BROWSERS):
+                    decision = automation.browser_request(text, cfg, desk)
+                if not decision:
+                    decision = placement.reply(text, cfg, now)
+            if (held or manual or (desk.browser and desk.browser.paused)) and not (dictate or image or task):
+                # “Continue” must not go to an unrelated project while the person owns the desktop.
+                control = tasks.context_command(actions.request(text, cfg["language"]), cfg["language"])
+                if control and control["value"] in ("resume", "handoff"):
+                    decision = control
             if not decision:
                 placement = planner.Placement()
                 decision = actions.workspace_reply(text, cfg["language"]) if followup and local_command else None
@@ -747,7 +906,10 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 decision = route(text, turn_cfg, screen=image is not None, dictate=dictate, classify=True,
                                  project=project is not None, waiting=waiting, desktop_reply=resume is not None,
                                  observed=observation is not None)
-            question_until = 0
+            if waiting and decision.get("action") == "agent_status":
+                requested = resume
+            else:
+                question_until = 0
             # Wait once before submitting a cut-off question, so the provider
             # gets one request. Independent commands always take priority.
             if clause:
@@ -764,7 +926,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 continue
             if decision["route"] == "stop" or locked():
                 break
-            if current and interrupted and decision.get("action") != "cancel_answer":
+            if (current and interrupted and decision.get("action") not in
+                    ("cancel_answer", "cancel_agent", "cancel_all", "agent_status", "desk")):
                 cancel(current)
             if decision["route"] == "transcript":
                 pending = text
@@ -813,31 +976,116 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     decision.update(value="type", text=captured, target=target)
             page_context = reader = None
             desk_action = decision.get("action") == "desk"
-            if once and desk_action and decision["value"] in ("launch", "show", "run"):
+            op = decision.get("value") if desk_action else None
+            if op == "run" and (browser_step := automation.browser_request(decision["text"], cfg)):
+                if (browser_step["route"] == "unknown" or desk.browser
+                        or browser_step.get("op") in ("start", "search", "open")):
+                    decision = browser_step
+                    op = decision.get("value")
+                    desk_action = op == "browser"
+            if op == "inspect":
+                if desk.proc:
+                    op = decision["value"] = "show"
+                else:
+                    desk_action = False
+                    decision = dict(route="command", action="agent_status")
+            if (decision.get("action") not in ("agent_status", "insert_answer", "show_answer")
+                    and op not in ("status", "show", "hide", "help", "background")):
+                recent = None
+                if op != "calculate":
+                    calculator.forget(desk)
+                result_context.value = ""
+            if once and op in ("launch", "show", "run", "browser", "background", "handoff"):
                 decision = dict(route="info", text=tr(cfg, "desk_once"))
+            elif op == "background":
+                if jobs or desk.proc or held:
+                    if desk.proc and not manual:
+                        with contextlib.suppress(RuntimeError, OSError):
+                            desk.visible(False)
+                    suspend()
+                    continue
+                decision = dict(route="info", text=tasks.label(cfg, "idle"))
+            elif op == "help":
+                app = window[2].casefold() if window else ""
+                if app in page._BROWSERS or (desk.browser and desk.browser.active):
+                    hint = "browser"
+                elif desk.calculation:
+                    hint = "calculate"
+                else:
+                    hint = "desk" if desk.proc and window == desk.window else "edit"
+                decision = dict(route="info", text=tasks.label(cfg, hint))
             elif desk_action:
                 display.send(state="hidden")
                 try:
-                    searching = decision["value"] == "research"
-                    if decision["value"] in ("research", "run", "launch") and any(j.topic == "automation" for j in jobs):
-                        raise RuntimeError(tr(cfg, "agent_busy"))
-                    if searching and (len(jobs) >= 3 or any(j.topic == "webread" for j in jobs)):
+                    if decision.get("op") == "relative" and active_step:
+                        if running:
+                            cancel(running)
+                        running = held = None
+                    if op in ("research", "run", "launch", "browser", "calculate") and (running or manual or held):
+                        if manual or held:
+                            raise RuntimeError(tasks.label(cfg, "manual" if manual else "paused"))
                         raise RuntimeError(tr(cfg, "busy"))
-                    if decision["value"] == "launch":
-                        result = automation.Task(cfg, desk, "private", decision["text"]).launch(decision["app"])
+                    if op == "research" and (len(jobs) >= 3 or any(j.topic == "webread" for j in jobs)):
+                        raise RuntimeError(tr(cfg, "busy"))
+                    if op in ("launch", "run", "browser", "research", "calculate") and not (
+                            (window and window == desk.window) or (op == "calculate" and decision.get("previous"))):
+                        result_context.editor = tasks.Result.origin(window)
+                    if op in ("pause", "revise", "handoff"):
+                        if active_step:
+                            held = active_step
+                        if running:
+                            cancel(running)
+                        if op == "revise":
+                            decision = dict(route="answer", topic="automation", provider=provider(cfg),
+                                            resuming=True, change=decision["change"])
+                        elif op == "handoff" and not (held and held.scope == "window"):
+                            if not desk.proc:
+                                raise RuntimeError(tr(cfg, "desk_closed"))
+                            desk.visible(True)
+                            if desk.browser:
+                                desk.browser.handoff(True)
+                            manual = True
+                        result = tasks.label(cfg, "manual" if manual else "paused" if held else "idle")
+                    elif op == "resume":
+                        if not held and not manual and not (desk.browser and desk.browser.paused):
+                            raise RuntimeError(tasks.label(cfg, "idle"))
+                        if held:
+                            decision = dict(route="answer", topic="automation", provider=provider(cfg), resuming=True)
+                        else:
+                            if desk.browser:
+                                desk.browser.handoff(False)
+                            manual = False
+                        result = tasks.label(cfg, "resumed")
+                    elif op == "calculate":
+                        result = calculator.run(cfg, desk, decision, speech)
+                        if result and (number := calculator.result(desk)):
+                            result_context.remember(number)
+                    elif op == "launch":
+                        step = automation.Task(cfg, desk, "private", decision["text"])
+                        result = step.launch(decision["app"])
+                        if decision["app"] == "calculator":
+                            calculator.opened(desk, step.state["window"])
+                    elif op == "browser":
+                        step = automation.Task(cfg, desk, "browser", decision["text"])
+                        result = step.direct(decision["op"], decision.get("arg"))
+                        if step.question:
+                            manual = True
+                        elif result and step.state.get("url") and decision["op"] in (
+                                "read", "find", "search", "open", "link", "newlink", "relative"):
+                            recent = automation.Context(step, result)
+                        if decision["op"] in ("read", "find") and result:
+                            result_context.remember(result)
                     else:
                         result = desk.run(cfg, decision)
-                    if decision["value"] == "close" and result:
-                        for job in jobs[:]:
-                            if job.topic in ("webread", "automation"):
-                                cancel(job)
-                    if searching and result:
+                    if op == "close" and not desk.proc:
+                        sync_desktop()
+                    if op == "research" and result:
                         reader = result
                         decision = dict(route="answer", topic="webread", provider=provider(cfg))
                     elif isinstance(result, list):
                         page_context = result
                         decision = dict(route="answer", topic="page", provider=provider(cfg))
-                    else:
+                    elif not decision.get("resuming"):
                         decision = dict(route="info", text=result or tr(cfg, "cancelled"))
                 except automation.Cancelled as error:
                     decision = dict(route="info", text=str(error))
@@ -859,21 +1107,46 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     reply = turn_cfg
                     instructions = tasks._ASK if key == "files" else None
                     plan = None
-                    if decision["provider"] == "off":
+                    if decision["provider"] == "off" and topic != "automation":
                         raise RuntimeError(tr(cfg, "choose"))
                     if topic in ("agent", "automation") and any(j.topic in ("agent", "automation") for j in jobs):
                         pending = tr(cfg, "agent_busy")
                         continue
                     if topic == "automation":
+                        if held and not decision.get("resuming"):
+                            raise RuntimeError(tasks.label(cfg, "manual" if manual else "paused"))
                         if any(j.topic == "webread" for j in jobs):
                             raise RuntimeError(tr(cfg, "busy"))
                         display.send(state="hidden")
-                        if decision.get("clarification"):
+                        if decision.get("resuming"):
+                            step = held
+                            if not manual:
+                                # A stale target or denied correction must not leave the old goal resumable.
+                                held = None
+                            request, picture, instructions = step.reply(text, resumed=True, change=decision.get("change"),
+                                                                         manual=manual)
+                        elif manual:
+                            raise RuntimeError(tasks.label(cfg, "manual"))
+                        elif decision.get("clarification"):
                             step = resume
                             request, picture, instructions = step.reply(text)
                         else:
                             step = automation.Task(turn_cfg, desk, decision["scope"], decision["prompt"], window)
-                            request, picture, instructions = step.begin()
+                            step.editor = (result_context.editor if window and window == desk.window
+                                           else tasks.Result.origin(window))
+                            first = step.begin(decision.get("previous"))
+                            if isinstance(first, str):
+                                pending, source = first, local
+                                recent = automation.Context(step, first)
+                                last_answer = first
+                                observation = None
+                                result_context.editor = step.editor
+                                result_context.remember(first)
+                                interruption = report(first, from_window=True)
+                                if once:
+                                    break
+                                continue
+                            request, picture, instructions = first
                         reply = step.model
                     elif topic == "agent":
                         request = decision.get("prompt", text)
@@ -997,18 +1270,27 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         speaker = Speech(reply, synthesis=True) if models.installed(models.voice(reply)) else None
                     if reader is not None:
                         job = Answer(reply, request, [], None, reader=reader)
+                    elif warm and _codex_gui(reply):
+                        job, warm = warm, None
+                        job.start(reply, request, history, picture, task=instructions)
                     else:
                         job = Answer(reply, request, history, picture, task=instructions)
                     job.plan, job.topic = plan, topic
-                    job.progress = tr(cfg, "agent_busy")
+                    job.progress = tasks.progress(cfg, topic)
                     if topic == "automation":
                         job.automation, job.progress = step, step.progress()
+                        job.editor = step.editor
+                    else:
+                        # Replies can finish out of order. Never borrow another task's editor.
+                        job.editor = result_context.editor if desk_action else tasks.Result.origin(window)
                     if topic == "rewrite":
                         job.selection = proposal[2]
                     job.speaker = speaker
                     job.history = history if remember else None
                     job.question, job.source, job.spoken = text, source, ""
                     jobs.append(job)
+                    if decision.get("resuming"):
+                        manual, held = False, None
                     pending = job.progress if topic == "automation" else tr(cfg, "thinking") + " · " + text
                 except automation.Cancelled as error:
                     pending, source = str(error), local
@@ -1032,43 +1314,59 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     display.show("error", "error", pending, source=local)
             elif decision["route"] == "info":
                 pending = decision["text"]
-                display.show("speaking", "desk" if desk_action else "done", pending, source=local)
-                if cfg["speak"]:
-                    interruption = speak(pending)
-                elif once:
-                    time.sleep(1.8)
+                label = "cancelled" if pending == tr(cfg, "cancelled") else "desk" if desk_action else "done"
+                interruption = report(pending, label)
             elif decision["route"] == "command":
                 try:
                     action = decision["action"]
                     result = "copied" if action == "dictate" else "done"
                     pending = text
                     read_aloud = False
-                    if action in ("cancel_answer", "cancel_all", "forget"):
-                        latest = [current] if current else jobs[-1:]
-                        for job in (latest if action == "cancel_answer" else jobs[:]):
-                            cancel(job)
-                        if action == "forget":
-                            desk.close()
-                            histories.clear()
-                            saved.clear()
-                            observation = None
-                            last_answer = draft_text = ""
-                            project = None
-                        pending = tr(cfg, "forgot" if action == "forget" else "cancelled")
-                    elif action in ("leave_project", "cancel_agent", "agent_status"):
-                        running = next((j for j in jobs if j.topic == "agent" or
-                                        (action != "leave_project" and j.topic == "automation")), None)
+                    if action in ("cancel_answer", "cancel_all", "forget", "cancel_agent", "leave_project", "agent_status"):
                         if action == "agent_status":
-                            pending = running.progress if running else tr(cfg, "agent_ready" if project else "no_context")
+                            pending = " · ".join(j.progress for j in jobs)
+                            if manual:
+                                pending = tasks.label(cfg, "manual")
+                            elif held:
+                                pending = tasks.label(cfg, "paused")
+                            elif waiting:
+                                pending = last_answer or tr(cfg, "clarify")
+                            elif not pending and result_context.value and now < result_context.until:
+                                pending = result_context.value
+                            if not pending:
+                                pending = tr(cfg, "agent_ready") if project else tasks.label(cfg, "idle")
                             read_aloud = cfg["speak"]
                         else:
-                            if running:
-                                cancel(running)
+                            targets = jobs[:]
                             if action == "leave_project":
-                                project = None
-                                observation = None
+                                targets = [j for j in jobs if j.topic == "agent"]
+                            elif action == "cancel_agent":
+                                targets = [j for j in jobs if j.topic in ("agent", "automation", "webread", "sources", "research")][-1:]
+                            elif action == "cancel_answer":
+                                targets = [current] if current else jobs[-1:]
+                            dropping = held is not None and action in ("cancel_all", "cancel_agent", "forget")
+                            if dropping:
+                                held = None
+                            for job in targets:
+                                cancel(job)
+                            if action in ("forget", "leave_project"):
+                                if action == "forget":
+                                    if warm:
+                                        warm.close()
+                                        warm = None
+                                    desk.close()
+                                    manual = False
+                                    histories.clear()
+                                    saved.clear()
+                                    draft_text = ""
+                                observation = project = None
+                                result_context = tasks.Result()
                                 last_answer = ""
-                            pending = tr(cfg, "agent_out" if action == "leave_project" else "cancelled")
+                                pending = tr(cfg, "forgot" if action == "forget" else "agent_out")
+                            elif targets or dropping or waiting or (interrupted and action == "cancel_answer"):
+                                result, pending = "cancelled", tr(cfg, "cancelled")
+                            else:
+                                pending = tasks.label(cfg, "idle")
                     elif action == "freefall":
                         import menu
                         display.send(state="hidden")
@@ -1079,6 +1377,9 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     elif action == "page":
                         display.send(state="hidden")
                         pending = page.run(cfg, decision, window)
+                        if pending and decision["value"] == "read":
+                            result_context.editor = None
+                            result_context.remember(pending)
                         if not pending:
                             result, pending = "cancelled", ""
                         elif pending != tr(cfg, "done"):
@@ -1086,7 +1387,13 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                     elif action in ("draft", "insert_answer"):
                         display.send(state="hidden")
                         pending = ""
-                        op = "insert" if action == "insert_answer" else decision["value"]
+                        op = decision.get("value", "insert")
+                        value = last_answer if action == "insert_answer" else draft_text
+                        if action == "insert_answer" and "value" in decision:
+                            value = result_context.read(cfg)
+                            if op == "editor":
+                                window = result_context.return_to_editor(cfg)
+                                op = "insert"
                         running = next((j for j in jobs if j.topic == "draft"), None)
                         if op == "discard":
                             if running:
@@ -1095,9 +1402,16 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                         elif action == "draft" and (running or not draft_text):
                             raise RuntimeError(tr(cfg, "busy" if running else "no_draft"))
                         elif op == "show":
-                            pending = review.show(cfg, tr(cfg, "draft"), "", draft_text)
+                            pending = review.show(cfg, tr(cfg, "draft") if action == "draft" else "OMVOID Voice", "", value)
+                        elif op == "copy":
+                            if review.review(cfg, "OMVOID Voice", text, value, tr(cfg, "execute"), kind="export") and not locked():
+                                actions.execute(dict(action="dictate", value=value))
+                                if computer._clipboard(settings.LANGUAGES.index(cfg["language"])) != value:
+                                    raise RuntimeError(tr(cfg, "no_answer"))
+                                result = "copied"
+                            else:
+                                result = "cancelled"
                         elif op == "insert":
-                            value = last_answer if action == "insert_answer" else draft_text
                             target = rewrite.insert(cfg, window, value, confirm_terminal)
                             if not target:
                                 result = "cancelled"
@@ -1177,6 +1491,8 @@ def conversation(cfg, display, once, image, dictate=False, task=None):
                 time.sleep(2.5 if decision["route"] == "unknown" else 1.2)
                 break
     finally:
+        if warm:
+            warm.close()
         for job in jobs:
             job.close()
         desk.close()
@@ -1195,16 +1511,19 @@ def run(cfg, once=False, image=None, dictate=False, task=None):
         done = threading.Event()
         old = signal.signal(signal.SIGTERM, stop_now)
         display = Display(cfg)
+        resume = signal.signal(signal.SIGUSR1, lambda *_: display.wakeup.set())
         try:
             display.show("loading", "loading")
             threading.Thread(target=guard_lock, args=(done,), daemon=True).start()
             import local_ai
-            with interrupt.audio_session(cfg), local_ai.runtime(cfg):
-                conversation(cfg, display, once, image, dictate, task)
+            with contextlib.ExitStack() as audio, local_ai.runtime(cfg):
+                audio.enter_context(interrupt.audio_session(cfg))
+                conversation(cfg, display, once, image, dictate, task, audio=audio)
         except KeyboardInterrupt:
             pass
         finally:
             done.set()
             signal.signal(signal.SIGTERM, old)
+            signal.signal(signal.SIGUSR1, resume)
             STATE.unlink(missing_ok=True)
             display.close()

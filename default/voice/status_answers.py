@@ -124,6 +124,13 @@ _MATH = {
     "es": ("cuánto es|cuánto son|calcula", "más|mas", "menos", "por|multiplicado por", "dividido entre|dividido por|entre"),
 }
 
+_IMPERATIVE = {
+    "en": (("add", "and|to"), ("subtract", "from"), ("multiply", "by"), ("divide", "by")),
+    "ru": (("сложи|прибавь|добавь", "и|к"), ("вычти|отними", "из|от"), ("умножь", "на"), ("раздели|подели", "на")),
+    "de": (("addiere", "und|zu"), ("subtrahiere", "von"), ("multipliziere", "mit"), ("dividiere", "durch")),
+    "es": (("suma", "y|a"), ("resta", "de"), ("multiplica", "por"), ("divide", "entre|por")),
+}
+
 
 def _free_space(query, language):
     prefix, available, optional, memory, disk = _FREE_SPACE[language]
@@ -138,18 +145,39 @@ def _free_space(query, language):
         return "disk"
 
 
-def _calculate(query, language, lang):
-    if len(query) > 100:
+def arithmetic(query, language, previous=""):
+    """Return a numeric expression and its independent answer, never executable input."""
+    if len(query) > 100 or "#" in query:
         return None
     prefix, *words = _MATH[language]
     query = re.sub(rf"^(?:{prefix}) ", "", query)
+    if previous:
+        ref = ("(?:to |from )?(?:the )?(?:result|it|that)", "(?:к |из |от )?(?:результат[ау]?|нему|него|его|это)",
+               "(?:zum |vom )?(?:das )?ergebnis", "(?:al |del |el )?resultado")[LANGUAGES.index(language)]
+        query = re.sub(rf"\b(?:{ref})\b", "#", query)
+        if re.match(rf"(?:{'|'.join(words)}) ", query):
+            query = "# " + query
+    for symbol, (verb, sep) in zip("+-*/", _IMPERATIVE[language]):
+        if not (match := re.fullmatch(rf"(?:{verb}) (.+)", query)):
+            continue
+        parts = re.split(rf" (?:{sep}) ", match[1], maxsplit=1)
+        if len(parts) == 2:
+            if symbol == "-":
+                parts.reverse()
+            query = symbol.join(parts)
+        elif previous:
+            query = "#" + symbol + re.sub(rf"^(?:(?:{sep}) |# )| #$", "", match[1])
+        break
     # Match exactly two operands. A hyphen inside a number is not subtraction.
     match = re.fullmatch(rf"(.+?)(?: ({'|'.join(words)}|x|х) |\s*([+*/×÷−]|(?<![a-z])-(?![a-z])|(?<=\d)[xх](?=\d))\s*)(.+)", query)
     if not match:
         return None
     operands = []
     for text in (match[1], match[4]):
-        value = text if re.fullmatch(r"-?[0-9]{1,9}(?:\.[0-9]{1,6})?", text) else actions.number(text, language)
+        if text == "#" and previous:
+            value = previous.replace(",", ".")
+        else:
+            value = text if re.fullmatch(r"-?[0-9]{1,9}(?:\.[0-9]{1,6})?", text) else actions.number(text, language)
         if value is None or text in ("a", "an"):
             return None
         operands.append(Decimal(value))
@@ -157,10 +185,15 @@ def _calculate(query, language, lang):
     for symbols, names, fn in zip(("+", "-−", "*×xх", "/÷"), words,
                                   (operator.add, operator.sub, operator.mul, operator.truediv)):
         if op in symbols or op in names.split("|"):
-            if fn == operator.truediv and not operands[1]:
-                return _ANSWERS["zero"][LANGUAGES.index(lang)]
-            result = f"{fn(*operands):.8f}".rstrip("0").rstrip(".")
-            return result if lang == "en" else result.replace(".", ",")
+            expression = f"{operands[0]:f}{symbols[0]}{operands[1]:f}"
+            return expression, None if fn == operator.truediv and not operands[1] else fn(*operands)
+
+
+def number_reply(value, lang, precision=8):
+    if value is None:
+        return _ANSWERS["zero"][LANGUAGES.index(lang)]
+    result = f"{value:.{precision}f}".rstrip("0").rstrip(".")
+    return result if lang == "en" else result.replace(".", ",")
 
 
 def _charge(device, index):
@@ -266,7 +299,9 @@ def reply(text: str, language: str, reply_language: str) -> str | None:
     topic = topic or _free_space(query, language)
     lang = language if reply_language == "auto" else reply_language
     if not topic:
-        return _calculate(query, language, lang)
+        if calculation := arithmetic(query, language):
+            return number_reply(calculation[1], lang)
+        return None
     index = LANGUAGES.index(lang)
     try:
         if topic == "time":

@@ -54,6 +54,8 @@ def _mmsg(*args):
     except (OSError, subprocess.SubprocessError, ValueError):
         raise OSError("Could not contact Mango") from None
     # mmsg can return a JSON error even with exit status zero.
+    if args[:2] == ("get", "client") and isinstance(data, dict) and data.get("error") == "client not found":
+        raise ProcessLookupError("Mango window closed")
     if not isinstance(data, dict) or "error" in data:
         raise OSError("Mango rejected the request")
     return data
@@ -276,7 +278,8 @@ def match(text: str, language: str) -> dict | None:
             break
     else:
         return None
-    key = _ALIASES.get(target, target)
+    import routines
+    key = _ALIASES.get(target) or routines.app_name(target) or target
     if key in _RESERVED or not _APP_ID.fullmatch(key) or key.isdecimal():
         return None
     names = _PRODUCTS.get(key, (key,))

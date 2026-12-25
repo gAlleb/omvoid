@@ -23,11 +23,11 @@ def parse(argv):
     tools = parser.add_subparsers(dest="tool", required=True)
     for tool in ("computer", "browser"):
         commands = tools.add_parser(tool).add_subparsers(dest="op", required=True)
-        run = commands.add_parser("run", help="Ask the selected Voice model to complete one task")
+        run = commands.add_parser("run", help="Complete one Voice task using the selected model if needed")
         run.add_argument("goal")
         if tool == "browser":
             commands.add_parser("open", help="Read a public HTTPS page").add_argument("url")
-            commands.add_parser("search", help="Read a Google results page").add_argument("query")
+            commands.add_parser("search", help="Read Brave Search results").add_argument("query")
         else:
             run.add_argument("--window", action="store_true", help="Work in the currently focused window")
             for op in ("windows", "read", "controls", "screenshot", "press", "fill"):
@@ -41,8 +41,12 @@ def parse(argv):
 
 
 def run(task):
+    turn = task.begin()
+    if isinstance(turn, str):
+        if task.scope == "window" and task.followup:
+            task.confirm(automation.label(task.cfg, "output"), turn, kind="export")
+        return turn
     with local_ai.runtime(task.model):
-        turn = task.begin()
         while isinstance(turn, tuple):
             prompt, image, rules = turn
             if task.cfg["agent_progress"]:
@@ -51,7 +55,7 @@ def run(task):
             turn = task.advance(answer)
             if task.question and sys.stdin.isatty():
                 print(turn, file=sys.stderr)
-                turn = task.reply(input())
+                turn = task.reply(input(), resumed=bool(task.desk.browser and task.desk.browser.paused))
         return turn
 
 

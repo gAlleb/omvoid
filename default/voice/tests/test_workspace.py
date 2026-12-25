@@ -62,7 +62,8 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.spawn.call_args.kwargs["env"], d.env)
         self.assertIn("--user-data-dir=/tmp/test-voice/browser", argv)
         self.assertEqual(self.approve.call_args.args[3], argv[-1])
-        self.assertTrue(argv[-1].startswith("https://www.google.com/search"))
+        self.assertTrue(argv[-1].startswith("https://search.brave.com/search?q="))
+        self.assertNotIn("--incognito", argv)
 
     def test_status_never_opens_or_focuses_a_desktop(self):
         with patch("windows.dispatch") as dispatch:
@@ -75,7 +76,7 @@ class DesktopTests(unittest.TestCase):
             self.desk.proc = Mock()
             self.desk.proc.poll.return_value = None
             for visible, label in ((False, "desk_hidden"), (True, "desk_open")):
-                with patch.object(self.desk, "_client", return_value=dict(is_visible=visible)):
+                with patch.object(self.desk, "client", return_value=dict(is_visible=visible)):
                     self.assertEqual(self.desk.status(self.cfg), settings.tr(self.cfg, label))
             self.spawn.assert_not_called()
             self.approve.assert_not_called()
@@ -85,7 +86,7 @@ class DesktopTests(unittest.TestCase):
         self.desk.proc = Mock()
         self.desk.proc.poll.return_value = None
         self.desk.window = (8, 43, "wlroots", "mine")
-        with patch.object(self.desk, "_client", side_effect=[dict(is_minimized=True), dict(is_visible=True),
+        with patch.object(self.desk, "client", side_effect=[dict(is_minimized=True), dict(is_visible=True),
                           dict(is_visible=True, is_focused=True)]), patch("windows.dispatch") as dispatch:
             self.desk.ensure(show=True)
         dispatch.assert_called_once_with("focusid", "client,8")
@@ -93,7 +94,22 @@ class DesktopTests(unittest.TestCase):
     @patch("windows._mmsg", return_value=dict(id=8, appid="wlroots", pid=43, foreign_toplevel_id="another"))
     @patch("windows.dispatch")
     def test_never_focus_a_reused_window_id(self, dispatch, ipc):
+        self.desk.proc = Mock()
+        self.desk.proc.poll.return_value = None
         self.desk.window = (8, 43, "wlroots", "mine")
+        self.assertEqual(self.desk.status(self.cfg), settings.tr(self.cfg, "desk_closed"))
         with self.assertRaises(RuntimeError):
             self.desk.visible(True)
         dispatch.assert_not_called()
+
+    @patch.dict("os.environ", MANGO_INSTANCE_SIGNATURE="/tmp/test")
+    @patch("windows.subprocess.run")
+    def test_only_a_missing_client_means_the_live_compositor_lost_its_window(self, ipc):
+        self.desk.proc = Mock()
+        self.desk.proc.poll.return_value = None
+        self.desk.window = (8, 43, "wlroots", "mine")
+        ipc.return_value.stdout = b'{"error":"client not found"}'
+        self.assertEqual(self.desk.status(self.cfg), settings.tr(self.cfg, "desk_closed"))
+        ipc.return_value.stdout = b'{"error":"unknown function"}'
+        with self.assertRaises(OSError):
+            self.desk.status(self.cfg)

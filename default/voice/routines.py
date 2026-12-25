@@ -47,8 +47,20 @@ def _entries():
     return {}
 
 
-def names():
-    return [name for name, _ in _entries().values()]
+def _app(value):
+    if isinstance(value, dict) and value.keys() == {"app"} and _line(value["app"]):
+        return actions._normalize(value["app"])
+
+
+def app_name(key):
+    """Only explicit launch/focus requests use an app alias. Never rewrite a transcript."""
+    if entry := _entries().get(key):
+        return _app(entry[1])
+
+
+def names(language="en"):
+    launch = actions.vocabulary(language)["launch"][0]
+    return [launch.replace("{app}", name) if _app(value) else name for name, value in _entries().values()]
 
 
 def request(text, cfg):
@@ -60,6 +72,8 @@ def request(text, cfg):
         return
     _, value = entry
     lang = cfg["language"]
+    if _app(value):
+        return
     if isinstance(value, dict) and value.keys() in ({"project"}, {"project", "prompt"}):
         folder, prompt = value["project"], value.get("prompt", "")
         if _line(folder) and folder.startswith(("/", "~/")) and (prompt == "" or _line(prompt)):

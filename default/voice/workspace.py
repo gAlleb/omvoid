@@ -68,8 +68,10 @@ def request(text, language):
 
 class Desktop:
     proc = None
+    window = None
     tmp = None
     browser = None
+    calculation = None
 
     def start(self):
         if not os.getenv("WAYLAND_DISPLAY") or not os.getenv("XDG_RUNTIME_DIR"):
@@ -108,34 +110,42 @@ class Desktop:
                     return
         raise RuntimeError("Cannot start a nested Mango desktop")
 
-    def _client(self):
-        client = windows._mmsg("get", "client", str(self.window[0]))
-        if windows.identity(client) != self.window:
-            raise RuntimeError("Agent desktop changed")
-        return client
+    def client(self):
+        # Closing the outer Wayland window can leave the nested compositor running.
+        if not self.proc or self.proc.poll() is not None:
+            return None
+        try:
+            client = windows._mmsg("get", "client", str(self.window[0]))
+        except ProcessLookupError:
+            return None
+        return client if windows.identity(client) == self.window else None
 
     def status(self, cfg):
-        if not self.proc or self.proc.poll() is not None:
+        if not (client := self.client()):
             return tr(cfg, "desk_closed")
-        return tr(cfg, "desk_open" if self._client().get("is_visible") else "desk_hidden")
+        return tr(cfg, "desk_open" if client.get("is_visible") else "desk_hidden")
 
     def visible(self, show):
         def ready(client):
+            if client is None:
+                raise RuntimeError("Agent desktop closed")
             if show:
                 return client.get("is_visible") and client.get("is_focused")
             return client.get("is_minimized")
 
-        if ready(self._client()):
+        if ready(self.client()):
             return
         windows.dispatch("focusid" if show else "minimized", f"client,{self.window[0]}")
         # Mango maps the nested Wayland output asynchronously after a restore.
         for _ in range(20):
-            if ready(self._client()):
+            if ready(self.client()):
                 return
             time.sleep(.05)
         raise RuntimeError("Cannot change agent desktop visibility")
 
     def close(self):
+        self.window = None
+        self.calculation = None
         if self.browser is not None:
             self.browser.close()
             self.browser = None
@@ -210,7 +220,7 @@ class Desktop:
             step, url = {}, webread.search_url(decision["query"])
         else:
             lang = cfg["language"]
-            step = actions.parse(text, lang, fixed_only=True) or controls.parse(text, lang, browser=True) or {}
+            step = actions.parse(text, lang, fixed_only=True) or controls.parse(text, lang, browser=True, engine="brave") or {}
             url = controls.web_url(step) if step.get("action") == "control" and step["value"] in (*controls.SEARCH, "site") else ""
         if step.get("action") != "launch" and not url:
             if not self.proc:

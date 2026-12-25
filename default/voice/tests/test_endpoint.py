@@ -107,6 +107,7 @@ class Endpoint(unittest.TestCase):
 
     def test_language_prefixes_survive_a_misclassified_pause(self):
         for lang, text in (("en", "Go to workspace."), ("ru", "Открой."),
+                           ("ru", "Открой браузер и"), ("en", "Search for documentation on"),
                            ("de", "Wechsle zum"), ("es", "Abre la")):
             with self.subTest(lang=lang):
                 self.assertTrue(incomplete(text, lang, lambda _: True))

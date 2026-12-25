@@ -52,6 +52,23 @@ _DRAFT = {
 }
 
 
+def edit_draft(draft, phrase, lang):
+    """Local only. An edit never reads the field or becomes a command in the app."""
+    i = LANGUAGES.index(lang)
+    if actions.request(phrase, lang) == ("delete the last sentence", "удали последнее предложение",
+                                        "lösche den letzten satz", "borra la última frase")[i]:
+        stops = re.finditer(r"[.!?…](?=\s)|\n", draft.rstrip())
+        return draft[:max((m.end() for m in stops), default=0)].rstrip()
+    pattern = (r"replace (.+?) with (.+)", r"замени (.+?) на (.+)",
+               r"ersetze (.+?) durch (.+)", r"sustituye (.+?) por (.+)")[i]
+    if match := re.fullmatch(pattern, phrase.strip(" .,!:…"), re.I):
+        old, new = match.groups()
+        hits = list(re.finditer(r"(?<!\w)" + re.escape(old) + r"(?!\w)", draft, re.I))
+        if hits:
+            return draft[:hits[-1].start()] + new + draft[hits[-1].end():]
+        return draft
+
+
 def draft_request(key, cfg):
     i = LANGUAGES.index(cfg["language"])
     for op, forms in _DRAFT.items():

@@ -28,6 +28,18 @@ class Rewrite(unittest.TestCase):
     def prepare(self):
         return rewrite.prepare(self.cfg, self.decision, self.window_id)
 
+    def test_spoken_edits_only_change_the_in_memory_dictation(self):
+        sp = Mock()
+        sp.phrases.return_value = (phrase for phrase in (
+            "Приду завтра.", "Встреча завтра.", "Замени завтра на сегодня.",
+            "Лишняя фраза.", "Удали последнее предложение.", "Закончи диктовку."))
+        with patch("brains.ask", side_effect=AssertionError("unexpected AI")):
+            draft = session.collect_text(dict(self.cfg, language="ru"), sp, Mock(), Mock(), True)
+        self.assertEqual(draft, "Приду завтра. Встреча сегодня.")
+        self.assertEqual(rewrite.edit_draft("eleven", "replace even with odd", "en"), "eleven")
+        self.assertEqual(rewrite.edit_draft("Hi", "Replace hi with Hello!", "en"), "Hello")
+        self.assertIsNone(rewrite.edit_draft("Hi", "please don't replace hi with hello", "en"))
+
     def test_complete_commands_and_explicit_translation_targets(self):
         for lang, dest, examples in (
                 ("ru", "en", ["Исправь ошибки в выделенном тексте", "Сократи выделенный текст",

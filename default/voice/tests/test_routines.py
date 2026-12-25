@@ -28,6 +28,17 @@ class Routines(unittest.TestCase):
     def save(self, data):
         self.path.write_text(json.dumps(data, ensure_ascii=False))
 
+    def test_exact_application_aliases_only_for_launch_and_focus(self):
+        self.save({"Бриф": {"app": "Brave"}, "Broken": {"app": ["brave"]}})
+        self.assertIn("открой Бриф", routines.names("ru"))
+        with patch("desktop.applications", return_value={"brave.desktop": "Brave"}), \
+                patch("windows.clients", return_value=[dict(id=11, appid="brave-origin")]):
+            self.assertEqual(session.route("Открой бриф.", self.cfg)["value"], "brave.desktop")
+            self.assertEqual(session.route("Переключись на бриф", self.cfg)["value"], 11)
+            self.assertEqual(session.route("Напечатай бриф", self.cfg)["text"], "бриф")
+            for phrase in ("бриф", "Открой бри", "Открой Broken", "Не открывай бриф"):
+                self.assertEqual(session.route(phrase, self.cfg), {"route": "unknown"})
+
     @patch("actions.execute")
     @patch("review.review", return_value=False)
     @patch("session.locked", return_value=False)

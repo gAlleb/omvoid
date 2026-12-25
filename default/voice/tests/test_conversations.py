@@ -63,15 +63,177 @@ class Conversations(unittest.TestCase):
             return Mock(**{"result.return_value": ("Agent, in this window turn it on", False)})
 
         with patch("windows.focused", return_value=focus), patch("review.review", return_value=True), \
-                patch("gui.perform") as perform, patch("gui.snapshot", side_effect=[frame, dict(frame, text="On")]):
+                patch("gui.perform") as perform, patch("gui.snapshot", side_effect=[frame, frame, dict(frame, text="On"), dict(frame, text="On")]):
             self.converse(capture, "Stop")
         perform.assert_called_once()
         self.assertIn("Off", self.answer.call_args.args[1])
         self.assertFalse(job.start.call_args.args[0]["speak"])
-        self.assertIn("On", job.start.call_args.args[1])
+        request = json.loads(job.start.call_args.args[1])
+        self.assertEqual(request["current"]["text"], "On")
+        self.assertEqual(request["history"], [{"press": 1, "before": "Off"}])
         self.assertEqual(job.start.call_args.args[2], [])
         self.speech.say.assert_called_once_with("It is on.")
         self.assertEqual(job.close.call_count, 2)
+
+    def test_exact_button_and_result_stay_local_for_the_whole_conversation(self):
+        self.cfg.update(speak=True, interrupt=False)
+        self.speech.say.return_value = None
+        focus = dict(id=4, pid=12, appid="demo", foreign_toplevel_id="token")
+        frame = dict(window=[4, 12, "demo", "token"], title="Form", text="0",
+                     controls=[dict(id=1, name="Add one", kind="button")], _revision="id")
+
+        def capture():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Agent, in this window press Add one then read the result", False)})
+
+        with patch("windows.focused", return_value=focus), patch("review.review", return_value=True) as review, \
+                patch("gui.perform") as perform, patch("gui.snapshot", side_effect=[frame, frame, dict(frame, text="1")]):
+            self.converse(capture, "Stop")
+        self.assertEqual(review.call_args.kwargs["kind"], "press")
+        self.answer.assert_not_called()
+        perform.assert_called_once()
+        self.speech.say.assert_called_once_with("1")
+        self.speech.say.reset_mock()
+        self.cfg.update(mode="local", brain="off", tts_adapter="external")
+        with patch("windows.focused", return_value=focus), patch("review.review", return_value=True), \
+                patch("gui.perform") as perform, patch("gui.snapshot", side_effect=[frame, dict(frame, text="Private result")]):
+            self.converse(capture, "Stop")
+        perform.assert_called_once()
+        self.speech.say.assert_not_called()
+        self.answer.assert_not_called()
+
+    def test_follow_up_rereads_the_same_agent_tab_and_unrelated_command_ends_it(self):
+        self.cfg.update(language="ru", confirmations=False)
+        desk = session.workspace.Desktop()
+        url = "https://example.org/doc"
+        desk.browser = Mock(active=True, paused=False, url=url, session="private-id", tabs={})
+        desk.browser.snapshot.side_effect = [dict(title="Doc", text=text, url=url, links=[])
+                                             for text in ("Linux 1", "Linux 1", "Windows 2", "Windows 2")]
+        first, second = Mock(), Mock()
+        first.result.return_value = '{"done":"Ответ для Linux"}'
+        second.result.return_value = '{"done":"Ответ для Windows"}'
+        self.answer.side_effect = [first, second]
+        with patch("workspace.Desktop", return_value=desk):
+            self.converse("Агент, в браузере найди в документации пример для Linux", "А для Windows?",
+                          "Открой терминал", "А для Mac?", "Стоп")
+        self.assertEqual(self.answer.call_count, 2)
+        prompt = self.answer.call_args.args[1]
+        self.assertNotIn("private-id", prompt)
+        self.assertEqual(json.loads(prompt)["history"][0]["previous_answer"], "Ответ для Linux")
+        self.assertEqual(json.loads(prompt)["current"]["text"], "Windows 2")
+        self.action.assert_called_once()
+
+    def test_amend_pause_and_resume_retains_the_original_question(self):
+        self.cfg.update(language="ru", confirmations=False)
+        desk = session.workspace.Desktop()
+        doc = dict(title="Docs", text="before", url="https://docs.example.org/", links=[])
+        desk.browser = Mock(active=True, paused=False, url=doc["url"], session="tab", tabs={})
+        desk.browser.snapshot.side_effect = lambda **_: dict(doc)
+        first, changed, resumed, windows, mac = [Mock() for _ in range(5)]
+        first.ready.return_value = changed.ready.return_value = False
+        for job, answer in zip((resumed, windows, mac), ("Linux A", "Windows B", "Mac C")):
+            job.result.return_value = json.dumps(dict(done=answer))
+        self.answer.side_effect = [first, changed, resumed, windows, mac]
+
+        def resume():
+            doc["text"] = "after"
+            return Mock(**{"result.return_value": ("Продолжай", False)})
+
+        with patch("workspace.Desktop", return_value=desk):
+            self.converse("Агент, в браузере найди в документации версию Snowmark для Linux",
+                          "Только официальный сайт", "Подожди", "Статус задачи", resume,
+                          "А для Windows?", "Сделай так же для macOS", "Стоп")
+        for job in (first, changed):
+            job.close.assert_called_once()
+            job.result.assert_not_called()
+        self.assertIn(session.tasks.label(self.cfg, "paused"), str(self.ui.show.call_args_list))
+        self.assertEqual(self.answer.call_count, 5)
+        packets = [json.loads(c.args[1]) for c in self.answer.call_args_list]
+        self.assertIn("Только официальный сайт", packets[2]["goal"])
+        self.assertEqual(packets[2]["current"]["text"], "after")
+        self.assertIn("Snowmark", packets[4]["history"][0]["previous_question"])
+        self.assertEqual(packets[4]["history"][-1]["previous_answer"], "Windows B")
+        self.action.assert_not_called()
+
+    def test_previous_link_interrupts_a_pending_reply_and_undo_checks_history(self):
+        self.cfg.update(language="ru", confirmations=False)
+        desk = session.workspace.Desktop()
+        root, a, b = [f"https://docs.example.org/{name}" for name in ("index", "a", "b")]
+        app = desk.browser = Mock(active=True, paused=False, url=root, session="tab", tabs={})
+
+        def page(url=None, **_):
+            app.url = url or app.url
+            links = [dict(title=name, url=name) for name in (a, b)] if app.url == root else []
+            return dict(title="Page", text="Body", url=app.url, links=links)
+
+        app.snapshot.side_effect = app.open.side_effect = page
+        app.history.return_value = dict(id=1, url=b)
+        app.revisit.side_effect = lambda entry: page(entry["url"])
+        job = Mock()
+        job.ready.side_effect = lambda: app.url == root
+        job.result.return_value = '{"link":2}'
+        self.answer.side_effect = [job]
+        with patch("workspace.Desktop", return_value=desk), patch.object(desk, "ensure"):
+            self.converse("Агент, в браузере найди в документации пример для Linux",
+                          "Нет, открой предыдущую", "Верни как было", "Стоп")
+        self.assertEqual([c.args[0] for c in app.open.call_args_list], [b, a])
+        app.revisit.assert_called_once_with(dict(id=1, url=b))
+        job.result.assert_called_once()
+        self.answer.assert_called_once()
+
+    def test_cancel_or_forget_while_paused_discards_pending_step(self):
+        self.cfg.update(confirmations=False)
+        for stop in ("Cancel agent task", "Forget context", "Cancel tasks"):
+            first = Mock()
+            first.ready.return_value = False
+            self.answer.reset_mock()
+            self.answer.side_effect = [first]
+            with patch("automation.Task.advance") as advance:
+                self.converse("Agent, in the browser inspect the page", "Hold on", stop, "Continue", "Stop")
+            first.close.assert_called_once()
+            advance.assert_not_called()
+            self.answer.assert_called_once()
+
+    def test_lost_target_on_resume_does_not_block_a_new_task(self):
+        self.cfg.update(confirmations=False)
+        desk = session.workspace.Desktop()
+        app = desk.browser = Mock(active=True, paused=False, url="https://docs.example.org/", session="old", tabs={})
+        app.snapshot.return_value = dict(title="Page", text="Body", url=app.url, links=[])
+        first, fresh = Mock(), Mock()
+        first.ready.return_value = False
+        fresh.result.return_value = '{"done":"Fresh answer"}'
+        self.answer.side_effect = [first, fresh]
+
+        def resume():
+            app.session = "new"
+            return Mock(**{"result.return_value": ("Continue", False)})
+
+        with patch("workspace.Desktop", return_value=desk):
+            self.converse("Agent, in the browser inspect the page", "Hold on", resume,
+                          "Agent, in the browser read the title", "Stop")
+        first.result.assert_not_called()
+        fresh.result.assert_called_once()
+        self.assertNotIn("inspect the page", self.answer.call_args.args[1])
+
+    def test_codex_worker_reused_only_for_gui_and_discarded_on_forget(self):
+        self.cfg.update(confirmations=False)
+        self.assertFalse(session._codex_gui(dict(self.cfg, _automation=True, mode="local")))
+        self.assertFalse(session._codex_gui(dict(self.cfg, _automation=True, remote_stt=True)))
+        self.assertFalse(session._codex_gui(dict(self.cfg, _agent={})))
+        self.assertTrue(session._codex_gui(dict(self.cfg, _automation=True)))
+        desk = session.workspace.Desktop()
+        desk.browser = Mock(active=True, paused=False, url="https://docs.example.org/", session="tab", tabs={})
+        desk.browser.snapshot.return_value = dict(title="A", text="B", url=desk.browser.url, links=[])
+        job = Mock(reusable=True)
+        job.result.side_effect = ['{"done":"A"}', '{"done":"B"}']
+        self.answer.side_effect = [job]
+        with patch("workspace.Desktop", return_value=desk):
+            self.converse("Agent, in the browser inspect the page", "What about Windows?", "Forget context", "Stop")
+        self.answer.assert_called_once()
+        job.start.assert_called_once()
+        job.close.assert_called_once()
+        self.assertEqual(job.start.call_args.args[2], [])
+        self.assertIsNone(job.automation)
 
     def test_no_confirmations_does_not_retarget_an_action_during_recognition(self):
         self.cfg["confirmations"] = False
@@ -148,7 +310,7 @@ class Conversations(unittest.TestCase):
         next_job.ready.return_value = False
         self.answer.side_effect = [first, next_job]
         with patch("review.review", return_value=True) as review, patch("tasks.open_agent") as project:
-            self.converse("Agent, in the browser find documentation", "Python", "Task status",
+            self.converse("Agent, in the browser identify the right documentation", "Task status", "Python", "Task status",
                           "Cancel agent task", "Stop")
         project.assert_not_called()
         review.assert_called_once()
@@ -313,6 +475,7 @@ class Conversations(unittest.TestCase):
 
     def test_page_and_agent_desktop_never_receive_project_context(self):
         with patch("workspace.Desktop") as desktop, patch("page.context", return_value=("read", "page one")):
+            desktop.return_value.browser = None
             desktop.return_value.run.return_value = ["read", "page two"]
             self.converse("Why is grass green?", "Explain this page", "On the agent desktop explain this page",
                           "Forget context", "Stop")
@@ -349,6 +512,150 @@ class Conversations(unittest.TestCase):
                          ["reply 1", "reply 0"])
         for job in jobs:
             job.close.assert_called_once()
+        self.assertEqual(self.ui.pending, 0)
+
+    def test_search_status_and_cancel_cover_both_reader_and_summary(self):
+        self.cfg.update(language="ru", confirmations=False)
+        for summarizing in (False, True):
+            job = Mock()
+            job.ready.side_effect = lambda: summarizing and not job.start.called
+            job.result.return_value = dict(sources=["https://example.org"], request="q", task="read")
+            self.answer.side_effect = [job]
+            self.ui.reset_mock()
+            with patch("workspace.Desktop.run", return_value=Mock()):
+                self.converse("Поищи в браузере документацию по питону", "Статус задачи",
+                              "Отмени задачу агента", "Статус задачи", "Стоп")
+            labels = [c.args[2] for c in self.ui.show.call_args_list if c.args[0] == "speaking"]
+            self.assertEqual(labels, [session.tasks.label(self.cfg, "sources" if summarizing else "webread"),
+                                      settings.tr(self.cfg, "cancelled"), session.tasks.label(self.cfg, "idle")])
+            self.assertEqual(job.close.call_count, 1 + summarizing)
+            self.assertFalse(self.ui.pending)
+
+    def test_last_task_and_agent_cancellation_have_distinct_targets(self):
+        self.cfg.update(language="ru")
+        job = Mock()
+        job.ready.return_value = False
+        self.answer.side_effect = [job]
+        self.converse("Что такое Linux?", "Отмени задачу агента", "Статус задачи",
+                      "Отмени последнюю задачу", "Статус задачи", "Стоп")
+        labels = [c.args[2] for c in self.ui.show.call_args_list if c.args[0] == "speaking"]
+        self.assertEqual(labels, [session.tasks.label(self.cfg, "idle"), settings.tr(self.cfg, "thinking"),
+                                  settings.tr(self.cfg, "cancelled"), session.tasks.label(self.cfg, "idle")])
+        job.close.assert_called_once()
+
+    def test_return_only_to_original_editor_and_never_repeat_after_forget(self):
+        self.cfg.update(language="ru", confirmations=False, brain="off")
+        window = dict(id=5, pid=15, appid="org.gnome.TextEditor", foreign_toplevel_id="one")
+        identity = session.windows.identity(window)
+        def first():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("Умножь 127 на 34", False)})
+        paste = "Вернись в редактор и вставь туда"
+        with patch("windows.focused", return_value=window), patch("windows.dispatch") as focus, \
+                patch("windows._mmsg", side_effect=[dict(window, pid=9), window]), patch("rewrite.insert", return_value=None) as insert:
+            self.converse(first, "Прибавь к результату 500", paste, paste, "Начнём заново", paste, "Стоп")
+        focus.assert_called_once_with("focusid", "client,5")
+        insert.assert_called_once()
+        self.assertEqual(insert.call_args.args[1:3], (identity, "4818"))
+        self.answer.assert_not_called()
+
+    def test_background_result_requires_wake_and_never_reopens_capture(self):
+        self.cfg.update(speak=True, interrupt=False, confirmations=False)
+        job = Mock()
+        job.result.return_value = "background reply"
+        job.ready.side_effect = lambda: self.ui.background is True
+        self.answer.side_effect = [job]
+        def progress(state, *args, **kwargs):
+            if state == "background" and self.ui.pending == 0:
+                self.assertEqual(self.speech.listen.call_count, 2)
+                self.ui.wakeup.set()
+        self.ui.show.side_effect = progress
+        self.converse("What is Linux?", "Work in the background", "Show last answer", "Stop")
+        answers = [c.args[2] for c in self.ui.show.call_args_list if c.args[0] == "speaking"]
+        self.assertEqual(answers, ["background reply", "background reply"])
+        self.speech.say.assert_not_called()
+        job.close.assert_called_once()
+
+    def test_late_reply_keeps_its_own_editor_across_a_second_request(self):
+        first, second = Mock(), Mock()
+        first.ready.return_value = False
+        first.result.return_value, second.result.return_value = "first", "second"
+        self.answer.side_effect = [first, second]
+        editor = dict(id=5, pid=15, appid="org.gnome.TextEditor", foreign_toplevel_id="one")
+        def capture():
+            self.speech.on_speech()
+            return Mock(**{"result.return_value": ("What is Linux?", False)})
+        def finish():
+            first.ready.return_value = True
+        with patch("windows.focused", side_effect=[editor, dict(editor, id=6), editor]), \
+                patch("windows.dispatch") as focus, patch("windows._mmsg", return_value=editor), \
+                patch("rewrite.insert", return_value=None) as insert:
+            self.converse(capture, capture, finish, "Go back to the editor and paste it there", "Stop")
+        focus.assert_called_once_with("focusid", "client,5")
+        self.assertEqual(insert.call_args.args[1:3], (session.windows.identity(editor), "first"))
+
+    def test_manual_handoff_discards_inflight_action_and_rereads_before_resume(self):
+        self.cfg.update(confirmations=False)
+        first, second = Mock(), Mock()
+        first.ready.return_value = False
+        second.result.return_value = '{"done":"Checked again"}'
+        self.answer.side_effect = [first, second]
+        desk = session.workspace.Desktop()
+        desk.proc = Mock()
+        desk.proc.poll.return_value = None
+        desk.browser = Mock(active=True, paused=False)
+        desk.browser.snapshot.side_effect = [dict(title=name, text=name, url="https://example.org", links=[])
+                                             for name in ("before", "after", "after")]
+        desk.browser.tabs = {}
+        desk.browser.handoff.return_value = None
+        with patch("workspace.Desktop", return_value=desk), patch.object(desk, "client"), \
+                patch.object(desk, "visible"), patch.object(desk, "close"):
+            self.converse("Agent, in the browser inspect the page", "Give me control", "I'm done, continue", "Stop")
+        self.assertEqual([c.args[0] for c in desk.browser.handoff.call_args_list], [True, False])
+        first.result.assert_not_called()
+        first.close.assert_called_once()
+        self.assertIn("after", self.answer.call_args.args[1])
+        self.assertNotIn("before", self.answer.call_args.args[1])
+        self.assertIn("Checked again", str(self.ui.show.call_args_list))
+
+    def test_manual_close_releases_handoff_before_the_next_browser_request(self):
+        self.cfg.update(confirmations=False)
+        desk = session.workspace.Desktop()
+        desk.proc = Mock(pid=42)
+        desk.proc.poll.return_value = None
+        client = dict(id=8, pid=43, appid="wlroots", foreign_toplevel_id="one")
+        desk.window = session.windows.identity(client)
+        desk.browser = old = Mock(active=True, paused=False)
+        desk.apps = []
+        with patch("workspace.Desktop", return_value=desk), patch.object(desk, "visible"), \
+                patch("windows._mmsg", side_effect=[client, ProcessLookupError]), patch("os.killpg") as kill, \
+                patch("automation.Task.direct", return_value="New browser") as direct:
+            self.converse("Give me control", "Agent, open browser", "Stop")
+        kill.assert_called_once_with(42, session.signal.SIGTERM)
+        old.handoff.assert_called_once_with(True)
+        old.close.assert_called_once()
+        direct.assert_called_once_with("start", None)
+        self.assertIn("New browser", str(self.ui.show.call_args_list))
+        self.answer.assert_not_called()
+
+    def test_closed_desktop_discards_late_search_but_keeps_chat_alive(self):
+        self.cfg.update(confirmations=False)
+        chat, reader = Mock(), Mock()
+        chat.ready.return_value = reader.ready.return_value = False
+        chat.result.return_value = "Ordinary reply"
+        self.answer.side_effect = [chat, reader]
+        desk = session.workspace.Desktop()
+        desk.apps, desk.proc = [], Mock()
+        desk.proc.poll.return_value = 0
+        def finish(job):
+            job.ready.return_value = True
+        with patch("workspace.Desktop", return_value=desk), patch.object(desk, "run", return_value=Mock()), \
+                patch.object(desk, "client", side_effect=[dict(is_visible=True), dict(is_visible=True), None]):
+            self.converse("What is Linux?", "Research Mango in the browser", lambda: finish(reader),
+                          lambda: finish(chat), "Stop")
+        reader.result.assert_not_called()
+        reader.close.assert_called_once()
+        self.assertIn("Ordinary reply", str(self.ui.show.call_args_list))
         self.assertEqual(self.ui.pending, 0)
 
     def test_queue_is_bounded_and_can_be_cancelled(self):

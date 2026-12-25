@@ -162,6 +162,11 @@
       "direct": ["Agente, en tu escritorio abre la calculadora"]
     },
     "Agente en el navegador": {"browser": ["Agente, en el navegador busca y resume la documentación de Python"]},
+    "Continuar la conversación": {
+      "desktop": ["¿Qué puedo decir aquí?", "Multiplica 127 por 34", "Copia el resultado", "Inserta el resultado", "Muestra el resultado", "Abre el segundo enlace"],
+      "direct": ["Trabaja en segundo plano", "Dame el control", "Continúa"],
+      "browser": ["Agente, abre el navegador", "Agente, en el navegador compara las páginas"]
+    },
     "Tareas del agente": {"tasks": ["Estado de la tarea", "Cancela la tarea del agente"]},
     "Escritorio del agente": {
       "desktop": ["En el escritorio del agente abre el navegador", "¿Dónde está el escritorio del agente?", "Muestra el escritorio del agente", "Oculta el escritorio del agente", "Cierra el escritorio del agente"],

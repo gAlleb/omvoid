@@ -68,12 +68,14 @@ _PHRASES = {
 }
 _PREFIX = {
     "theme": ("set theme to|switch theme to", "включи тему|установи тему", "wechsle zum thema", "cambia al tema"),
-    "google": ("search google for|search the web for", "найди в гугле|найди в интернете", "suche bei google nach", "busca en google"),
+    "google": ("search google for", "найди в гугле|найди в google", "suche bei google nach", "busca en google"),
+    "web": ("search the web for", "найди в интернете|поищи в интернете", "suche im internet nach", "busca en internet"),
     "github": ("search github for", "найди на гитхабе|найди на github", "suche auf github nach", "busca en github"),
     "youtube": ("search youtube for", "найди на ютубе|найди на youtube", "suche auf youtube nach", "busca en youtube"),
     "site": ("open website|open", "открой сайт|открой", "öffne die webseite|öffne", "abre el sitio|abre"),
 }
-SEARCH = {"google": "https://www.google.com/search?q=", "github": "https://github.com/search?q=",
+SEARCH = {"google": "https://www.google.com/search?q=", "brave": "https://search.brave.com/search?q=",
+          "github": "https://github.com/search?q=",
           "youtube": "https://www.youtube.com/results?search_query="}
 _WEB = {**SEARCH, "weather": "https://wttr.in/", "speed": "https://speed.cloudflare.com/"}
 _PRIVATE = ("in (?:a )?private (?:window|mode)|privately|incognito", "(?:в режиме )?инкогнито|в приватном окне",
@@ -96,7 +98,7 @@ def _site(text, query, i):
     return dict(action="control", value="private_site" if private else "site", query=host + slash + path)
 
 
-def parse(text, language, *, browser=False):
+def parse(text, language, *, browser=False, engine="google"):
     if not text.isprintable() or len(text) > 400:
         return
     key = actions.request(text, language)
@@ -114,13 +116,16 @@ def parse(text, language, *, browser=False):
             if browser and (match := re.search(rf"\b{prefix}\s+(.+)", text.strip(" .!?¡¿…"), re.I)):
                 query = match[1]
             if name != "theme" or re.fullmatch(r"[\w][\w -]{0,64}", query):
-                return dict(action="control", value=name, query=query)
+                return dict(action="control", value=engine if name == "web" else name, query=query)
     if browser:
         # A bare "find" is a web search only in a browser or workspace plan.
         prefix = (r"search for|look up|find", r"(?:найди|поищи)(?! (?:в|на) )", r"suche nach|finde",
                   r"(?:busca|encuentra)(?! en )")[i]
+        if engine == "brave":
+            prefix = (r"search(?: for)?|look up|find", r"найди(?: в браузере)?|поищи(?! в браузере )",
+                      r"suche nach|finde", r"busca|encuentra")[i]
         if match := re.fullmatch(rf"(?:{prefix})\s+(.+)", text.strip(" .!?¡¿…"), re.I):
-            return dict(action="control", value="google", query=match[1])
+            return dict(action="control", value=engine, query=match[1])
 
 
 def web_url(step):

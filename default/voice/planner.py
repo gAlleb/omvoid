@@ -406,6 +406,8 @@ class Placement:
         key = actions.request(text, lang)
         key = re.sub(r"^(?:(?:а |и )?теперь|а|и) " if ru else r"^(?:and now|and|now|then) ", "", key)
         missing = dict(route="info", text="Уточни окно или рабочий стол." if ru else "Which window or workspace?")
+        if ru:
+            key = re.sub(r"\bее\b", "его", key)
         pronoun = "его" if ru else "it"
         if key == ("закрой его" if ru else "close it"):
             if not active or not self.targets.get(self.last):
@@ -444,8 +446,8 @@ class Placement:
             return dict(route="command", action="placed", value="move", app=app, workspace=number)
         there = r"там(?: же)?|на том же (?:рабочем )?столе" if ru else r"there|on the same (?:workspace|desktop)"
         repeat, destination = _placement(key, lang, continuation=True) or (key, None)
-        if repeat in (("еще один", "открой еще один", "сделай так же", "то же самое") if ru else
-                      ("another one", "open another one", "do the same", "same again")):
+        if repeat in (("еще", "еще один", "еще одну", "открой еще один", "открой еще одну", "сделай так же", "то же самое") if ru else
+                      ("another", "another one", "open another one", "do the same", "same again")):
             if not self.last:
                 return missing
             step = dict(action="launch", value=self.last)
