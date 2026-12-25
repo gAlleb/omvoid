@@ -174,6 +174,41 @@ class Automation(unittest.TestCase):
         self.assertEqual(self.task.advance('{"done":"Сохранено"}'), "Сохранено")
         self.assertEqual(self.consent.call_count, 3)
 
+    def test_visual_question_gets_a_reviewed_image_on_turn_one_and_checks_only_pixels_too(self):
+        self.task.goal = "Какого цвета круг на картинке?"
+        with patch("gui.screenshot", side_effect=[b"blue", b"red", b"red"]):
+            prompt, image, _ = self.task.begin()
+            self.assertEqual(set(json.loads(prompt)["actions"]), {"done", "question"})
+            self.assertEqual(image, b"blue")
+            _, image, _ = self.task.advance('{"done":"Синий"}')
+            self.assertEqual(image, b"red")
+            self.assertEqual(self.task.advance('{"done":"Красный"}'), "Красный")
+        self.assertEqual([c.kwargs["kind"] for c in self.consent.call_args_list], ["agent_context", "screen", "screen"])
+        self.perform.assert_not_called()
+
+    def test_image_preview_can_be_denied_and_text_only_models_never_capture(self):
+        self.task.goal = "Что на графике?"
+        with patch("gui.screenshot", return_value=b"preview") as capture:
+            self.consent.side_effect = [True, False]
+            with self.assertRaises(automation.Cancelled):
+                self.task.begin()
+            self.consent.side_effect = None
+            cfg = dict(self.cfg, mode="local", brain="builtin")
+            turn = automation.Task(cfg, self.desk, "window", self.task.goal, self.window).begin()
+            self.assertIsNone(turn[1])
+            capture.assert_called_once()
+
+    def test_informal_button_and_result_requests_do_not_need_a_model(self):
+        for language, phrase in (
+                ("ru", "Можешь нажать на кнопку Apply и сказать, что получилось?"),
+                ("ru", "Кликни по кнопке «Apply» и скажи, что изменилось"),
+                ("en", "Could you click on the Apply button and tell me what changed?")):
+            self.read.side_effect = [self.frame, dict(self.frame, text="42")]
+            task = automation.Task(dict(self.cfg, language=language, brain="off"), self.desk, "window", phrase, self.window)
+            self.assertEqual(task.begin(), "42")
+            self.assertEqual(task.count, 0)
+        self.assertEqual(self.perform.call_count, 3)
+
     def test_denial_lock_or_focus_switch_prevents_a_write(self):
         self.task.begin()
         self.consent.return_value = False

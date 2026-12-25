@@ -179,11 +179,14 @@ def _api():
         raise RuntimeError("Voice needs at-spi2-core and python3-gobject") from None
 
 
-def _frame(api, *, initial=False, browser=False, title=None):
-    import session
-    if session.locked():
-        raise RuntimeError("The session is locked")
-    window = windows.identity(windows.focused())
+def _frame(api, *, initial=False, browser=False, title=None, bound=None):
+    if bound is None:
+        import session
+        if session.locked():
+            raise RuntimeError("The session is locked")
+        window = windows.identity(windows.focused())
+    else:
+        window = bound
     desktop = api.get_desktop(0)
     if desktop is None:
         raise RuntimeError("No accessibility bus")
@@ -218,8 +221,9 @@ def _frame(api, *, initial=False, browser=False, title=None):
     return window, frames[0]
 
 
-def _snapshot(api, *, initial=False, editable=False, title=None):
-    window, frame = _frame(api, initial=initial, title=title)
+def _snapshot(api, *, initial=False, editable=False, title=None, bound=None):
+    # gui._read already brackets the whole tree read with lock and focus checks.
+    window, frame = _frame(api, initial=initial, title=title, bound=bound)
     if frame is None:
         return (window, None, None, ()), [], []
     stack, focus, controls, labels = [frame], [], [], []
@@ -259,7 +263,7 @@ def _snapshot(api, *, initial=False, editable=False, title=None):
             if role in ("label", "paragraph", "static", "text") and node.get_text_iface():
                 labels.append(node)
             stack.extend(reversed(list(_children(node))))
-    if stack or window != windows.identity(windows.focused()):
+    if stack or bound is None and window != windows.identity(windows.focused()):
         raise RuntimeError("Window changed or too many controls")
     return (window, frame.app.bus_name, frame.path, tuple(focus)), controls, labels
 

@@ -54,6 +54,19 @@ class Gui(unittest.TestCase):
         self.assertTrue(gui.perform(self.cfg, gui.snapshot(self.cfg), "press", 2))
         self.button.do_action.assert_called_once_with(0)
 
+    def test_toggle_state_is_visible_and_a_change_invalidates_the_action(self):
+        self.api.StateType.SELECTED = "selected"
+        self.items[:] = [node("check-box", "Sync"), node("page-tab", "Plans", {"selected"})]
+        self.tree()
+        state = gui.snapshot(self.cfg)
+        self.assertEqual([x["state"] for x in state["controls"]], ["unchecked", "selected"])
+        self.items[0] = node("check-box", "Sync", {"checked"})
+        self.tree()
+        self.assertEqual(gui.snapshot(self.cfg)["controls"][0]["state"], "checked")
+        with self.assertRaises(RuntimeError):
+            gui.perform(self.cfg, state, "press", 1)
+        self.items[0].do_action.assert_not_called()
+
     def test_secret_values_and_ambiguous_targets_are_excluded(self):
         for attrs in ({"autocomplete": "billing cc-number"}, {"type": "password"},
                       {"placeholder-text": "PIN"}, {"autocomplete": "section-x one-time-code"}):

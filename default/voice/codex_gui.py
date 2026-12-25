@@ -1,7 +1,8 @@
-"""Reuse Codex for text-only GUI steps, never its conversation or tools."""
+"""Reuse Codex for GUI steps, never its conversation or tools."""
 import contextlib
 import json
 import os
+from pathlib import Path
 import signal
 import subprocess
 import tempfile
@@ -82,9 +83,9 @@ class Server:
         return result["thread"]["id"]
 
     def ask(self, binary, env, model, prompt, image, timeout):
-        # Leave explicit API-key authentication and screenshots on the existing exec path.
-        if image is not None or env.get("CODEX_API_KEY") or env.get("OPENAI_API_KEY"):
+        if env.get("CODEX_API_KEY") or env.get("OPENAI_API_KEY"):
             return None
+        shot = None
         sent = False
         previous = signal.signal(signal.SIGALRM, _timeout)
         try:
@@ -92,9 +93,14 @@ class Server:
             if not self.proc:
                 self._start(binary, env)
             thread = self._thread(model)
+            inputs = [dict(type="text", text=prompt)]
+            if image is not None:
+                shot = Path(self.work.name) / "screen.png"
+                shot.write_bytes(image)
+                inputs.append(dict(type="localImage", path=str(shot)))
             # A failed pipe write may already have reached the server. Never retry it via exec.
             sent = True
-            turn = self._call("turn/start", threadId=thread, input=[dict(type="text", text=prompt)])["turn"]["id"]
+            turn = self._call("turn/start", threadId=thread, input=inputs)["turn"]["id"]
             answer = None
             while True:
                 event = self._read()
@@ -119,3 +125,5 @@ class Server:
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
+            if shot:
+                shot.unlink(missing_ok=True)

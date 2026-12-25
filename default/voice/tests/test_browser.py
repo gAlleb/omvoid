@@ -318,19 +318,57 @@ class BrowserTurns(unittest.TestCase):
         task.state, task.tab = self.doc, self.app.session
         previous = automation.Context(task, "Original answer")
         for lang, phrase in (("ru", "А для Windows?"), ("en", "And for Windows?"),
+                             ("ru", "А если у меня на компьютере стоит Windows, какую команду использовать?"),
+                             ("ru", "И как насчёт macOS, что там вводить?"), ("en", "How does that work?"),
+                             ("ru", "Я имел в виду другой вариант"), ("en", "What if I use Windows?"),
                              ("de", "Und für Windows?"), ("es", "¿Y para Windows?")):
             step = previous.follow(phrase, dict(self.cfg, language=lang), self.desk, None)
             self.assertEqual(step["previous"], previous)
         for change in (dict(session="other"), dict(url=self.app.url + "/other"), dict(active=False), dict(paused=True, active=False)):
             with patch.multiple(self.app, **change):
                 self.assertIsNone(previous.follow("А для Windows?", self.cfg, self.desk, None))
-        for other in ("А на восьмом рабочем столе открой браузер", "А для Windows и напечатай текст"):
+        for other in ("А на восьмом рабочем столе открой браузер", "А для Windows и напечатай текст",
+                      "Что такое линукс?", "И ещё напечатай мои данные", "Нет, введи текст привет", "Покажи мой пароль"):
             self.assertIsNone(previous.follow(other, self.cfg, self.desk, None))
         # A redirect can happen after routing and before the next snapshot.
         self.app.snapshot.return_value = dict(self.doc, url=self.app.url + "/new")
         with self.assertRaises(automation.Cancelled):
             self.task("А для Windows?").begin(previous)
         self.consent.assert_not_called()
+
+    def test_a_named_link_must_match_exactly_one_title(self):
+        import automation
+        step = automation.request("Агент, в своём браузере перейди по ссылке «Read»", self.cfg)
+        self.task("Read").direct(step["op"], step["arg"])
+        self.app.open.assert_called_once_with(self.doc["links"][0]["url"])
+        self.doc["links"][1]["title"] = "Read"
+        for name in ("read", "rea"):
+            with self.assertRaises(RuntimeError):
+                self.task("Read").direct("link", name)
+        self.app.open.assert_called_once()
+
+    def test_explicit_links_never_route_to_the_project_chooser(self):
+        import automation
+        for language, phrase in (("ru", "Агент, открой вторую ссылку"), ("en", "Agent, follow the second link"),
+                                 ("de", "Agent, öffne den zweiten Link"), ("es", "Agente, abre el segundo enlace")):
+            step = automation.request(phrase, dict(self.cfg, language=language))
+            self.assertEqual((step["op"], step["arg"]), ("link", 2))
+            off = automation.request(phrase, dict(self.cfg, language=language, agent_browser=False))
+            self.assertEqual(off["route"], "info")
+        self.assertIsNone(automation.request("Агент, проверь эту функцию", self.cfg))
+
+    def test_an_ordinal_after_show_links_is_bound_to_the_actual_list(self):
+        import automation
+        self.app.url = self.doc["url"]
+        task = self.task("Покажи ссылки")
+        context = automation.Context(task, task.direct("links"))
+        for phrase in ("Давай вторую", "Вторую", "Лучше вторую"):
+            step = context.follow(phrase, self.cfg, self.desk, None)
+            self.assertEqual(step["arg"][-1], 2)
+        self.app.snapshot.return_value = dict(self.doc, links=self.doc["links"][::-1])
+        with self.assertRaises(automation.Cancelled):
+            self.task("Вторую").direct(step["op"], step["arg"])
+        self.app.open.assert_not_called()
 
     def test_next_and_previous_use_the_original_results_not_links_on_the_new_page(self):
         import automation
@@ -406,6 +444,19 @@ class BrowserTurns(unittest.TestCase):
         save.assert_not_called()
         with self.assertRaises(automation.Cancelled):
             self.task("Заполни Имя текстом Ольга").direct("fill", ["Имя", "Ольга"])
+        self.app.interact.assert_not_called()
+
+    def test_browser_labels_are_read_only_and_refresh_without_a_text_change(self):
+        self.doc["ui"] = ["button: Filter [collapsed]", "tab: Linux [selected]"]
+        task = self.task("Фильтры открыты?")
+        packet = json.loads(task.begin()[0])
+        self.assertEqual(packet["current"]["ui"], self.doc["ui"])
+        self.assertNotIn("controls", packet["current"])
+        self.assertFalse({"press", "fill", "select", "click"} & packet["actions"].keys())
+        self.app.snapshot.return_value = dict(self.doc, ui=["button: Filter [expanded]"])
+        revision = json.loads(task.advance('{"done":"Закрыты"}')[0])
+        self.assertEqual(revision["current"]["ui"], ["button: Filter [expanded]"])
+        self.assertIsNone(task.image)
         self.app.interact.assert_not_called()
 
     def test_link_moved_while_thinking_needs_a_fresh_choice(self):

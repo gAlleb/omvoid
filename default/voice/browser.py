@@ -32,7 +32,9 @@ def public_url(url):
 _VISIBLE = r"""(() => {
   if (document.readyState === 'loading' || !document.body) return null;
   const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const skip = 'form,fieldset,label,input,textarea,select,button,option,[contenteditable],[role="textbox"],[role="combobox"],[role="form"],[hidden],[aria-hidden="true"],script,style,noscript,template,svg';
+  const privateArea = 'form,fieldset,label,input,textarea,select,option,[contenteditable],[role="textbox"],[role="combobox"],[role="form"],[hidden],[aria-hidden="true"]';
+  const roles = '[role=img],[role=button],[role=tab],[role=switch],[role=menuitem]';
+  const skip = privateArea+',button,script,style,noscript,template,svg';
   const visible = e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
   const exposed = (e,r) => r.width > 0 && r.height > 0 && r.top >= 0 && r.left >= 0 &&
       r.bottom <= innerHeight && r.right <= innerWidth &&
@@ -55,6 +57,23 @@ _VISIBLE = r"""(() => {
     if (!kind || !name(e)) continue;
     controls.push({id:elements.push(e), kind, name:name(e)});
     if (elements.length === 30) break;
+  }
+  // Read-only cues for icon buttons, tabs and diagrams. Never bind a node or read a field value here.
+  const ui = [], sensitive = /@|https?:|(?:\d[\s()+.-]*){6}|avatar|profile|account|username|password|token|secret|passwort|konto|contraseña|cuenta|парол|профил|аккаунт/i;
+  for (const e of document.querySelectorAll('button,summary,img[alt],'+roles)) {
+    if (e.form || e.closest(privateArea) || !visible(e) || !exposed(e,e.getBoundingClientRect()) ||
+        e.querySelector('input,textarea,select,[contenteditable],[role=textbox],[role=combobox]')) continue;
+    const kind = e.matches(roles) ? e.getAttribute('role') : e.localName;
+    const label = (e.getAttribute('aria-label') || e.alt || e.title || e.innerText || '').replace(/\s+/g,' ').trim();
+    if (!label || label.length>72 || sensitive.test([label,e.id,e.className].join(' '))) continue;
+    const state = e.matches(':disabled,[aria-disabled=true]') ? ['disabled'] : [];
+    if (kind==='summary') state.push(e.parentElement.open ? 'expanded' : 'collapsed');
+    for (const [key,off] of [['selected','unselected'],['checked','unchecked'],['pressed','released'],['expanded','collapsed']]) {
+      const value = e.getAttribute('aria-'+key);
+      if (value==='true' || value==='false') state.push(value==='true' ? key : off);
+    }
+    ui.push((kind==='img' ? 'image' : kind)+': '+label+(state.length ? ' ['+state.join(', ')+']' : ''));
+    if (ui.length===12) break;
   }
   // Keep the original node in the isolated world. A replacement with the same label is a different target.
   const url = location.href;
@@ -93,7 +112,7 @@ _VISIBLE = r"""(() => {
     const rects = Array.from(range.getClientRects());
     if (!rects.length || !rects.every(r => exposed(e,r))) continue;
     const label = n.textContent.replace(/\s+/g,' ').trim();
-    if (!label) continue;
+    if (!label || (sensitive.test(label) && e.closest(roles))) continue;
     if (text.length < 4000) text += (text ? '\n' : '') + label.slice(0,4000);
     const a = e.closest('a[href]');
     if (!a || a.href.length > 2048) continue;
@@ -104,7 +123,7 @@ _VISIBLE = r"""(() => {
     const link = links.get(a.href);
     if (link && (!link.title || result)) link.title = (link.title+' '+label).trim().slice(0,160);
   }
-  return {title:document.title.slice(0,200),url,text:text.slice(0,4000),
+  return {title:document.title.slice(0,200),url,text:text.slice(0,4000),...(ui.length ? {ui} : {}),
           links:[...links.values()].sort((a,b)=>b.result-a.result).map(({title,url})=>({title,url})),controls};
 })()"""
 _SETUP = ("Show the agent desktop and finish browser setup.", "Скажи «Покажи стол агента» и заверши настройку браузера.",

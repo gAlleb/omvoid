@@ -30,6 +30,25 @@ class VoiceSession(unittest.TestCase):
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("Unexpected process")))
         self.enterContext(patch("socket.socket", side_effect=AssertionError("Unexpected network access")))
 
+    def test_lock_check_matches_only_live_lockers_for_this_user(self):
+        entry = Mock(name="process")
+        entry.name = "1234"
+        entry.path = str(self.config.parent)
+        comm = self.config.parent / "comm"
+        with patch("session.os.scandir") as scan, patch("session.os.getuid", return_value=1000):
+            scan.return_value.__enter__.return_value = [entry]
+            entry.stat.return_value.st_uid = 1000
+            for name in ("swaylock", "gtklock", "waylock"):
+                comm.write_text(name + "\n")
+                self.assertTrue(session.locked())
+            entry.stat.return_value.st_uid = 1001
+            self.assertFalse(session.locked())
+            entry.stat.return_value.st_uid = 1000
+            comm.write_text("swaylock-extra\n")
+            self.assertFalse(session.locked())
+            entry.stat.side_effect = ProcessLookupError
+            self.assertFalse(session.locked())
+
     def test_smart_pauses_are_optional_and_keep_existing_installs_offline(self):
         for initial in ("{}", '{"language":"ru"}'):
             self.config.write_text(initial)

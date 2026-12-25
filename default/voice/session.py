@@ -204,8 +204,20 @@ def _signal(sig, *, background=False):
 
 
 def locked():
-    return subprocess.run(["pgrep", "-xu", str(os.getuid()), "swaylock|gtklock|waylock"],
-                          stdout=subprocess.DEVNULL).returncode == 0
+    # Check live processes on every call without spawning pgrep between GUI operations.
+    uid = os.getuid()
+    with os.scandir("/proc") as entries:
+        for entry in entries:
+            if not entry.name.isdecimal():
+                continue
+            try:
+                if entry.stat().st_uid == uid:
+                    with open(entry.path + "/comm", "rb") as name:
+                        if name.readline().rstrip() in (b"swaylock", b"gtklock", b"waylock"):
+                            return True
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                continue
+    return False
 
 
 def guard_lock(done):
@@ -1071,7 +1083,7 @@ def conversation(cfg, display, once, image, dictate=False, task=None, *, audio=N
                         if step.question:
                             manual = True
                         elif result and step.state.get("url") and decision["op"] in (
-                                "read", "find", "search", "open", "link", "newlink", "relative"):
+                                "read", "find", "search", "open", "link", "newlink", "links", "relative"):
                             recent = automation.Context(step, result)
                         if decision["op"] in ("read", "find") and result:
                             result_context.remember(result)

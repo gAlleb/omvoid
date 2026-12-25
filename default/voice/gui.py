@@ -54,9 +54,7 @@ def screenshot(window):
 
 
 def _tree(api, window):
-    target, controls, labels = computer._snapshot(api, initial=True, title=window["title"])
-    if list(target[0]) != window["window"]:
-        raise FocusChanged("Window changed")
+    target, controls, labels = computer._snapshot(api, initial=True, title=window["title"], bound=tuple(window["window"]))
     items, nodes, paths = [], [], []
     for kind, name, node in controls:
         label = " ".join(name.split())
@@ -78,6 +76,10 @@ def _tree(api, window):
         items.append(dict(id=len(nodes), kind=kind, name=label[:160]))
         states = node.get_state_set().contains
         role = node.get_role().value_nick
+        if role in ("toggle-button", "switch", "check-box", "radio-button", "check-menu-item", "radio-menu-item"):
+            items[-1]["state"] = "checked" if states(api.StateType.CHECKED) else "unchecked"
+        elif role == "page-tab":
+            items[-1]["state"] = "selected" if states(api.StateType.SELECTED) else "unselected"
         link = node.get_hyperlink() if role == "link" else None
         paths.append((node.path, role, name, action, states(api.StateType.CHECKED),
                       link.get_uri(0) if link else None))

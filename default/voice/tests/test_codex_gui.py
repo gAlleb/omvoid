@@ -110,8 +110,19 @@ class CodexGUI(unittest.TestCase):
         self.assertEqual(events, [server.return_value, "close"] * 2)
         self.assertEqual(wait.call_args.args[-1], 120)
 
-    def test_existing_auth_and_image_paths_bypass_server(self):
-        self.assertIsNone(self.ask(b"image"))
+    def test_approved_image_is_removed_before_the_next_turn(self):
+        self.events(*reply(2), *reply(5))
+        self.assertEqual(self.ask(b"image"), "answer")
+        self.assertEqual(self.ask(), "answer")
+        self.spawn.assert_called_once()
+        first, second = [r["params"]["input"] for r in self.sent() if r["method"] == "turn/start"]
+        self.assertEqual(first[1]["type"], "localImage")
+        path = Path(first[1]["path"])
+        self.assertEqual(path.parent, Path(self.server.work.name))
+        self.assertFalse(path.exists())
+        self.assertEqual(second, first[:1])
+
+    def test_explicit_api_keys_bypass_server(self):
         for name in ("OPENAI_API_KEY", "CODEX_API_KEY"):
             with patch.dict(self.env, {name: "private"}):
                 self.assertIsNone(self.ask())
